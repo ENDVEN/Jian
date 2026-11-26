@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Iterable
 
+from data.scheduler import PRIORITY   # ★2.11：优先级单一真源
+
 __all__ = ["PlanTask", "PlanResult", "Planner"]
 
 
@@ -123,16 +125,18 @@ class Planner:
 
         tasks = []
         if buckets["daily"]:
-            tasks.append(PlanTask("daily", buckets["daily"], "只缺当天", priority=10))
+            tasks.append(PlanTask("daily", buckets["daily"], "只缺当天",
+                                  priority=PRIORITY["daily"]))
         if buckets["repair"]:
-            tasks.append(PlanTask("repair", buckets["repair"], "缺口 >1 个交易日", priority=20))
+            tasks.append(PlanTask("repair", buckets["repair"], "缺口 >1 个交易日",
+                                  priority=PRIORITY["repair"]))
         if buckets["bootstrap"]:
             tasks.append(PlanTask("bootstrap", buckets["bootstrap"],
-                                  "无历史/新股/新入册", priority=30))
+                                  "无历史/新股/新入册", priority=PRIORITY["bootstrap"]))
         minutes = [str(s) for s in (minute_symbols or []) if str(s).strip()]
         if minutes:
             tasks.append(PlanTask("minute", minutes, "用户/自选按需",
-                                  dataset="bar_minute", priority=5))
+                                  dataset="bar_minute", priority=PRIORITY["minute"]))
         return PlanResult(
             tasks=tuple(tasks), ready=tuple(ready), skipped=tuple(skipped),
             expected=expected_d.isoformat() if expected_d else "",
@@ -141,4 +145,4 @@ class Planner:
 
     def plan_minute(self, symbols: Iterable[str]) -> PlanTask:
         return PlanTask("minute", [str(s).strip() for s in symbols if str(s).strip()],
-                        "用户/自选按需", dataset="bar_minute", priority=5)
+                        "用户/自选按需", dataset="bar_minute", priority=PRIORITY["minute"])

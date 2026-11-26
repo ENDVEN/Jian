@@ -299,7 +299,7 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         self.form.set_running(True)
         job = self._guard.next()
         self._worker = ParamSweepWorker(job, df, spec, grid, iv, stage=stage,
-                                        done_keys=done_keys)
+                                        done_keys=done_keys, parent=self.form)
         self._worker.progress.connect(self.form.set_progress)
         self._worker.finished.connect(self._on_finished)
         self._worker.failed.connect(self._on_failed)

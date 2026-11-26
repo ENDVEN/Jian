@@ -26,17 +26,27 @@ from data.contracts import DATASETS, DatasetSpec, spec_for
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Catalog", "default_path"]
+__all__ = ["Catalog", "default_path", "catalog_enabled"]
+
+
+def catalog_enabled() -> bool:
+    """JIAN_CATALOG=0 ⇒ 禁用真实 catalog（测试/回滚路径），统一走内存库。"""
+    return os.environ.get("JIAN_CATALOG", "1") != "0"
 
 
 def default_path() -> str:
+    # ★2.11：开关必须在**默认路径**这一层生效，否则 UI 的只读调用
+    #   `Catalog()` 仍会在用户目录创建/读取 catalog.sqlite（测试污染）。
+    if not catalog_enabled():
+        return ":memory:"
     return os.path.join(settings.USER_DATA_DIR, "data_lake", "catalog.sqlite")
 
 
 class Catalog:
     def __init__(self, path: str = None):
         self.path = path or default_path()
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        if self.path != ":memory:":
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
         self._ensure()
 
     def _conn(self):

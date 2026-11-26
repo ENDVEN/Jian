@@ -47,6 +47,10 @@ from ui.widgets.styles import apply_ui_font           # ★1.69 / §10-15：界�
 
 logger = logging.getLogger(__name__)
 
+# ★2.11 退出治理：没有 cancel() 且超时未退的 QThread 只摘 parent、不销毁，
+#   由模块级列表持有到进程退出，杜绝 "QThread: Destroyed while thread is still running"。
+_SHUTDOWN_ORPHAN_THREADS: list[QThread] = []
+
 # ★1.61 / §7-B16 护栏6：函数总库浮窗的界面态偏好键（唯一真源 = `core.preferences.DEFAULTS`）。
 #   内容 = {"offset": [dx, dy], "open": bool, "asset_id": str}；**只存界面态，不存函数内容**。
 HUB_UI_KEY = 'hub_ui'
@@ -918,10 +922,10 @@ class JianMainWindow(QMainWindow):
         刚好落在"点完扫描就关窗"的时间窗里）。Qt 对"运行中的 QThread 被销毁"是**硬崩级**
         （与 §11.5-95 那次偶发 fastfail 同源），所以这里统一收口：
         `cancel()`（各 worker 自己实现，页与页之间生效）+ `wait()`（等它真退出）。
-        找不到的对象（无 parent 的线程）不在 `findChildren` 里 —— 那是它们自己的责任，
-        本函数至少保证**页面持有的**那些不会带病销毁。
+        ★2.11：所有长任务构造点都必须传 parent，才能进 `findChildren`；超时且没有
+        cancel() 的线程摘 parent 并持有引用，绝不带着运行线程去销毁。
         """
-        for thread in self.findChildren(QThread):
+        for thread in list(self.findChildren(QThread)):
             if not thread.isRunning():
                 continue
             cancel = getattr(thread, 'cancel', None)
@@ -932,7 +936,17 @@ class JianMainWindow(QMainWindow):
                     logger.warning(f"取消后台线程失败({type(thread).__name__}): {e}")
             if on_wait is not None:
                 on_wait()                 # ★v6.70 §9-F①：等之前先把“正在停止…”画出来
-            thread.wait(timeout_ms)
+            if thread.wait(timeout_ms):
+                continue
+            # ★2.11：没有 cancel() 的 worker 不能等在 3s 后带着运行线程被销毁。
+            #   摘掉 parent 并持有引用，跟 DownloadHub.shutdown 超时路径同一手法。
+            if not callable(cancel):
+                thread.setParent(None)
+                _SHUTDOWN_ORPHAN_THREADS.append(thread)
+                logger.warning("后台线程超时未退，已脱离窗口生命周期：%s",
+                               type(thread).__name__)
+            else:
+                logger.warning("后台线程取消后仍在运行：%s", type(thread).__name__)
 
     def send_formula_to_backtest(self, segments, params_text: str = "") -> int:
         """行情页 → 回测页：把函数送进①函数段编辑区并切页，返回段数（0 = 内容为空）。

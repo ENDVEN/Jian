@@ -77,7 +77,12 @@ def write_snapshot(df: pd.DataFrame, asof) -> str:
     return path
 
 
-def read_snapshot(asof) -> pd.DataFrame:
+def read_snapshot(asof):
+    """返回 DataFrame 或 `None`（**文件存在但读失败**）。
+
+    ★2.11：旧版读失败返回空表，latest_snapshot 会把它缓存住；文件后来修好
+    但 mtime/size 没变时永远读空，历史兜底静默失效。调用方均已吃 None。
+    """
     path = _path_for(asof)
     if not os.path.exists(path):
         return pd.DataFrame()
@@ -85,7 +90,7 @@ def read_snapshot(asof) -> pd.DataFrame:
         return pd.read_parquet(path, engine="pyarrow")
     except Exception as e:  # noqa: BLE001
         logger.warning("日快照读取失败 [%s]: %s", path, e)
-        return pd.DataFrame()
+        return None
 
 
 _LATEST_CACHE: dict = {}
@@ -113,8 +118,10 @@ def latest_snapshot() -> tuple[str, pd.DataFrame]:
     if cached == key and _LATEST_CACHE.get("df") is not None:
         return asof, _LATEST_CACHE["df"]
     df = read_snapshot(asof)
-    _LATEST_CACHE.update(key=key, df=df)
-    return asof, df
+    # ★2.11：读失败(None) 不进缓存，下次调用重新读；空文件也不缓存，避免陈旧空表。
+    if df is not None and not df.empty:
+        _LATEST_CACHE.update(key=key, df=df)
+    return asof, (df if df is not None else pd.DataFrame())
 
 
 def merge_row(history: pd.DataFrame, row: pd.Series) -> pd.DataFrame:

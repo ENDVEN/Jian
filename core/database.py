@@ -93,6 +93,15 @@ class DatabaseManager:
         检测旧版 trades 结构 (缺 internal_id，或仍为 entry_time/exit_time 双时间)，
         将其改名为备份表，等待随后重建新表并迁移数据。
         """
+        # ★2.11：上次迁移若在回填前中断，备份表会残留而 trades 已是新结构；
+        #   此时绝不能再改名（否则会把新表覆盖成备份名），交给 _restore_legacy_backup 重试。
+        backup_exists = conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' "
+            "AND name='trades_v1_backup'").fetchone()[0]
+        if backup_exists:
+            logger.info("检测到未完成的 v1.1 迁移备份表，跳过改名，等待回填重试")
+            return
+
         columns = cls._table_columns(conn, 'trades')
         if not columns:
             return
@@ -234,12 +243,19 @@ class DatabaseManager:
 
         columns_sql = ', '.join(dest for dest, _ in col_specs)
         select_sql = ', '.join(src for _, src in col_specs)
-        conn.execute(
-            f"INSERT INTO trades ({columns_sql}) "
-            f"SELECT {select_sql} FROM trades_v1_backup"
-        )
-        conn.execute("DROP TABLE trades_v1_backup")
-        conn.commit()
+        # ★2.11：回填必须幂等且不阻断启动。任何持久性错误都回滚整批，
+        #   保留 trades_v1_backup 供下次重启继续重试，绝不把用户锁在启动失败循环里。
+        try:
+            conn.execute(
+                f"INSERT OR IGNORE INTO trades ({columns_sql}) "
+                f"SELECT {select_sql} FROM trades_v1_backup"
+            )
+            conn.execute("DROP TABLE trades_v1_backup")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            logger.exception("v1.1 历史数据回填失败；已保留 trades_v1_backup，下次启动重试")
+            return
         logger.info("历史数据迁移完成！")
 
     # ==========================================

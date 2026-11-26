@@ -178,7 +178,7 @@ class ReadinessFlow:
             if old not in self._probes:
                 self._probes.append(old)
         self._probe = ReadinessWorker(job, kline_zone_dir('kline_daily'),  # 防被后续 start 重赋值穿透
-                                      scope, min_bars=min_bars)
+                                      scope, min_bars=min_bars, parent=self.page)
         self._probes.append(self._probe)
         self._probe.progress.connect(
             lambda d, t, n, s=scope: self._on_probe_progress(d, t, n, s))

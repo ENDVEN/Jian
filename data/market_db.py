@@ -57,20 +57,36 @@ class DataLakeManager:
 
     def save_data(self, zone: str, filename: str, df: pd.DataFrame) -> bool:
         """
-        通用极速落盘接口。
+        通用极速落盘接口（★2.11：**同目录临时文件 + os.replace 原子替换**）。
         例如：save_data("kline_daily", "600519", df)
              save_data("valuation", "600519", df)
+
+        旧版直接覆盖目标文件，进程被强杀/断电会留下半截 parquet，
+        而 load_data 读失败静默回空表 ⇒ 用户历史被当"没有"。
         """
         if df is None or df.empty:
             return False
-            
+
+        import tempfile
         filepath = self._get_filepath(zone, filename)
+        # 必须同目录：Windows 跨盘符 os.replace 会失败；后缀用 .tmp，
+        # 避免 list_zone/inventory/scan_store.data_version 把临时文件当成正式标的。
+        fd, tmp = tempfile.mkstemp(prefix=f".{filename}_", suffix=".tmp",
+                                   dir=os.path.dirname(filepath))
+        os.close(fd)
         try:
-            df.to_parquet(filepath, engine='pyarrow', index=False)
+            df.to_parquet(tmp, engine='pyarrow', index=False)
+            os.replace(tmp, filepath)
             return True
         except Exception as e:
             logger.error(f"数据湖落盘失败 [{zone}/{filename}]: {e}")
             return False
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
 
     def file_mtime(self, zone: str, filename: str) -> float:
         """某分区文件的最后修改时间（秒）；不存在 / 未注册分区 ⇒ `0.0`。

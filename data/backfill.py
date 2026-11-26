@@ -90,7 +90,7 @@ def plan_startup(report, expected, previous) -> StartupPlan:
     - 代表性最新日 == 上一交易日（或更新）⇒ snapshot（只补当天一根）；
     - 更旧 ⇒ backfill（低优先级补历史，绝不逐只 5000 次拖垮启动）。
     """
-    if expected is None:
+    if expected is None or (isinstance(expected, str) and not expected.strip()):
         return StartupPlan(action="none", reason="没有可用交易日历", expected=None)
     latest = getattr(report, "representative_latest", None) if report is not None else None
     if latest is None:
@@ -98,9 +98,24 @@ def plan_startup(report, expected, previous) -> StartupPlan:
                            latest=None, expected=expected)
     try:
         import pandas as pd
-        latest_ts = pd.Timestamp(latest).normalize()
-        expected_ts = pd.Timestamp(expected).normalize()
-        prev_ts = pd.Timestamp(previous).normalize() if previous is not None else None
+
+        def _ts(value):
+            # ★2.11：planner 等调用方用 "" 表示"无上一交易日"；pd.Timestamp("")=NaT
+            #   会让 latest >= prev 恒 False ⇒ 全池误判成缺口>1日。
+            if value is None or (isinstance(value, str) and not value.strip()):
+                return None
+            stamp = pd.Timestamp(value).normalize()
+            return None if pd.isna(stamp) else stamp
+
+        latest_ts = _ts(latest)
+        expected_ts = _ts(expected)
+        prev_ts = _ts(previous)
+        if expected_ts is None:
+            return StartupPlan(action="none", reason="没有可用交易日历", expected=None)
+        if prev_ts is None and latest_ts is not None:
+            # 无上一交易日基准 ⇒ 不猜"缺口>1日"，保守按只缺当天处理，
+            # 避免 planner 传 "" 时把全池丢进 backfill（★2.11）。
+            prev_ts = latest_ts
     except Exception:  # noqa: BLE001
         return StartupPlan(action="snapshot", reason="日期解析失败，先补当天",
                            latest=latest, expected=expected)

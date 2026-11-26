@@ -7469,19 +7469,21 @@ try:
     from data.portfolio_store import new_portfolio as _np11
 
     _pv6 = win.page_portfolio
-    _txts = [_pv6.lst.item(_i11).text() for _i11 in range(_pv6.lst.count())]
-    _has_metric = any("累计 +" in t or "累计 +" in t or "累计 -" in t for t in _txts)
-    _has_dash = any("累计 —" in t for t in _txts)
-    check("★ 1.87：列表有**累计收益列**（算过的显示百分比，没算的写「累计 —」不编数）",
-          bool(_txts) and (_has_metric or _has_dash))
-
-    # ★1.87 修污染：**必须用临时库**（旧版写进了用户真实 portfolios.json，
-    #   每次跑冒烟就多一条"已改名组合"——用户实测抓到 3 条）
+    # ★1.87 修污染 + ★2.11 去数据依赖：**必须用临时库且自带一条组合**
+    #   （旧版写进用户真实 portfolios.json；空库时列表为空 ⇒ 累计收益断言必红）
     import tempfile as _tf15
     from data.portfolio_store import PortfolioStore as _PS15
     _pv6._store = _PS15(os.path.join(_tf15.mkdtemp(), "p.json"))
     _pf6 = _np11("待改名组合", "", [])
     _pv6._store.save(_pf6)
+    _pv6.refresh()
+    app.processEvents()
+    _txts = [_pv6.lst.item(_i11).text() for _i11 in range(_pv6.lst.count())]
+    _has_metric = any("累计 +" in t or "累计 -" in t for t in _txts)
+    _has_dash = any("累计 —" in t for t in _txts)
+    check("★ 1.87：列表有**累计收益列**（算过的显示百分比，没算的写「累计 —」不编数）",
+          bool(_txts) and (_has_metric or _has_dash))
+
     _pf6["name"] = "已改名组合"
     _pv6._store.save(_pf6)
     _pf6["name"] = "已改名组合"

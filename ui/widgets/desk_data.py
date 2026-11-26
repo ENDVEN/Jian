@@ -25,7 +25,7 @@ from core.utils import (MINUTE_DEPTH_DAYS, MINUTE_PERIODS, is_minute_period,
 from data.sync_service import (ADJUST_QFQ, ZONE_KLINE, ZONE_KLINE_RAW, ZONE_MIN,
                                adjust_label, friendly_fetch_message, minute_key,
                                zone_for_adjust)
-from ui.download_jobs import SingleSyncGate   # ★1.59：真源直连（不再经 hub 再导出）
+from ui.download_jobs import SingleSyncGate, hub_of   # ★1.59/2.11：真源直连（不再经 hub 再导出）
 from ui.widgets import symbol_pick            # ★1.70 / §11.5-125：查标的的**唯一口径**（含代码直通）
 from ui.workers import SingleSyncWorker
 
@@ -201,17 +201,50 @@ class DeskData:
             return
         symbol = p.current_symbol
         zones = [ZONE_MIN] if is_minute_period(p.current_period) else list(self.SYNC_ZONES)
-        # 先问一句队列：这只标的正在批量下载时，重复抓它 = 白等 + 抢同一个文件
+        hub = hub_of(p)
+        # ★2.11（用户实测）：批量任务正在抓其中一档时，旧版会把那一档**静默过滤掉**
+        # ⇒ 点一次只抓到另一档（典型：全市场 qfq 日更在跑，点云端同步只来 raw）。
+        # 现在两档都改走 DownloadHub 的 user 优先级任务，串行执行（绝不并发写同一 parquet）。
+        bulk_busy = [z for z in zones if hub is not None and hub.is_busy_bulk(symbol, z)]
+        if bulk_busy:
+            labels = "、".join(self.SYNC_ZONE_LABELS.get(z, z) for z in zones)
+            submitted = []
+            for zone in zones:
+                # 已有**单只**在跑的那份不重复投递；它会自己走 _on_sync_finished 回执
+                if hub.is_busy_single(symbol, zone):
+                    continue
+                jid = hub.submit(
+                    f"云端同步 · {symbol} · {self.SYNC_ZONE_LABELS.get(zone, zone)}",
+                    [symbol], zone=zone, origin="user")
+                if jid and jid not in submitted:
+                    submitted.append(jid)
+            if not submitted:
+                p.lbl_sync_status.setText("该标的正在同步中，稍后再试")
+                return
+            queued = tuple(getattr(p, "_sync_queued_jobs", ()) or ())
+            p._sync_queued_jobs = queued + tuple(j for j in submitted if j not in queued)
+            if not getattr(p, "_sync_queue_hooked", False):
+                hub.job_finished.connect(self._on_queued_sync_finished)
+                p._sync_queue_hooked = True
+            p.btn_sync.setEnabled(True)
+            p.lbl_sync_status.setText(f"已加入后台队列：{labels}（完成后自动刷新）")
+            return
+
+        # 无批量在途：维持原来的双 worker 直连（秒级、回包直接喂当页）
         targets = [z for z in zones if not self._gate_for(z).blocked_by(symbol, z)]
         p.btn_sync.setEnabled(False)
         if not targets:
             p.btn_sync.setEnabled(True)
-            p.lbl_sync_status.setText("该标的正在后台下载队列里，稍后再试")
+            p.lbl_sync_status.setText("该标的正在同步中，稍后再试")
             return
         p.lbl_sync_status.setText(
             "正在同步 " + "、".join(self.SYNC_ZONE_LABELS.get(z, z) for z in targets) + " …")
         period = p.current_period if is_minute_period(p.current_period) else None
         # 本批状态留在页面（本模块只承载行为）：收齐才收尾
+        # ★2.11：每批一个 generation + 每次 hold 的 token —— 旧回包既不能计入新批，
+        #   也不能释放新批的占位；否则快速切标的/复权时会并发写同一个 parquet。
+        gen = int(getattr(p, "_sync_gen", 0) or 0) + 1
+        p._sync_gen = gen
         p._sync_zones = tuple(targets)
         p._sync_done = {}
         p._sync_seen = 0
@@ -219,30 +252,37 @@ class DeskData:
         for zone in targets:
             worker = SingleSyncWorker(symbol, zone=zone, force_full=False,
                                       parent=p, period=period)
-            worker.finished.connect(lambda res, _z=zone: self._on_sync_finished(res, _z))
-            self._gate_for(zone).hold(symbol, zone)   # 占位：这一份跑完才释放
+            token = self._gate_for(zone).hold(symbol, zone)
+            worker.finished.connect(
+                lambda res, _z=zone, _g=gen, _t=token: self._on_sync_finished(res, _z, _g, _t))
+            worker.finished.connect(worker.deleteLater)   # 结束后再删，绝不删运行中的 QThread
             p.fetch_threads.append(worker)
         for worker in p.fetch_threads:
             worker.start()
 
-    def _on_sync_finished(self, result: dict, zone_done: str = ""):
+    def _on_sync_finished(self, result: dict, zone_done: str = "",
+                          gen=None, token=None):
         """**单个口径**的取数回包 —— ★v6.67：一次同步会来两次，收齐才收尾。
 
-        【竞态防护】只认**本批发起**的那几个分区 + 标的仍是当前标的，其余丢弃（§9-O5）。
-          ⚠ 按钮恢复用 `_sync_seen` 计数（**含被丢弃的回包**）—— 否则竞态丢弃会让它永久禁用。
+        【竞态防护 ★2.11】generation 不同 = 上一批迟到回包 ⇒ 不计入本批、只释放自己的 token；
+          token 不同 = 占位已被新一批接管 ⇒ 旧回包无权释放。无参调用仍兼容旧测试桩。
         """
         p = self.page
         symbol = str(result.get("symbol", p.current_symbol) or p.current_symbol)
         done_zone = str(result.get("zone") or zone_done or "")
+        if gen is not None and gen != int(getattr(p, "_sync_gen", 0) or 0):
+            if token is not None and done_zone:
+                self._gate_for(done_zone).release(token)
+            return
         batch = tuple(getattr(p, "_sync_zones", ()) or ())
         p._sync_seen = int(getattr(p, "_sync_seen", 0) or 0) + 1
         if p._sync_seen >= max(1, len(batch)):
             p.btn_sync.setEnabled(True)
         if symbol != p.current_symbol or done_zone not in batch:
             if done_zone:
-                self._gate_for(done_zone).release()      # 幂等：防占位泄漏
+                self._gate_for(done_zone).release(token)  # 幂等：防占位泄漏
             return
-        self._gate_for(done_zone).release()
+        self._gate_for(done_zone).release(token)
         done = getattr(p, "_sync_done", None)
         if done is None:
             done = p._sync_done = {}
@@ -290,6 +330,25 @@ class DeskData:
             label, _zone, res = next((f for f in failed if f[1] == zone_now), failed[0])
             QMessageBox.warning(p, "行情同步失败",
                                 f"{label}：" + friendly_fetch_message(symbol, res))
+
+    def _on_queued_sync_finished(self, job_id: int, stats: dict):
+        """云端同步走下载队列时的回执：两档都跑完再刷新当前视图（★2.11）。"""
+        p = self.page
+        queued = tuple(getattr(p, "_sync_queued_jobs", ()) or ())
+        if job_id not in queued:
+            return
+        p._sync_queued_jobs = tuple(j for j in queued if j != job_id)
+        if (stats or {}).get("aborted"):
+            p.lbl_sync_status.setText("云端同步已取消（本地数据未动）")
+            return
+        hub = hub_of(p)
+        job = hub.get(job_id) if hub is not None else None
+        label = str(getattr(job, "label", "") or "云端同步")
+        fail = int((stats or {}).get("fail", 0) or 0)
+        p.lbl_sync_status.setText(
+            f"云端同步完成：{label}（{fail} 只失败）" if fail else f"云端同步完成：{label}")
+        if not p._sync_queued_jobs and not fail:
+            self._reload_for_current_view()
 
     # ==========================================
     # 周期（★STEP 3b：一级档位 + 分钟二级档位；UI 与测试走**同一个入口**）

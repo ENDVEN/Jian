@@ -37,6 +37,29 @@ class TestContracts(unittest.TestCase):
         self.assertIn("限流", q.summary_line())
 
 
+class TestCatalogSwitch(unittest.TestCase):
+    def test_disabled_defaults_to_memory_and_creates_no_file(self):
+        # ★2.11：JIAN_CATALOG=0 必须在 Catalog 默认路径层生效，
+        #   否则 UI 只读调用仍会在用户目录建真实 catalog.sqlite。
+        old_env = os.environ.get("JIAN_CATALOG")
+        old_data = settings.USER_DATA_DIR
+        tmp = tempfile.TemporaryDirectory(prefix="jian_catalog_off_")
+        settings.USER_DATA_DIR = tmp.name
+        os.environ["JIAN_CATALOG"] = "0"
+        try:
+            cat = Catalog()
+            self.assertEqual(cat.path, ":memory:")
+            self.assertFalse(os.path.exists(
+                os.path.join(tmp.name, "data_lake", "catalog.sqlite")))
+        finally:
+            settings.USER_DATA_DIR = old_data
+            if old_env is None:
+                os.environ.pop("JIAN_CATALOG", None)
+            else:
+                os.environ["JIAN_CATALOG"] = old_env
+            tmp.cleanup()
+
+
 class TestCatalog(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="jian_catalog_")

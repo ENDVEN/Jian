@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -74,6 +75,15 @@ class TestMarketStore(unittest.TestCase):
         self.assertEqual(self.store.latest_asof(), "")
         daily_store.write_snapshot(self._snap(), "2026-11-04")
         self.assertEqual(self.store.latest_asof(), "2026-11-04")
+
+    def test_read_failure_is_not_cached(self):
+        # ★2.11：读失败返回 None ⇒ latest_snapshot 交空表但不写缓存，下次还能重试。
+        daily_store.write_snapshot(self._snap(), "2026-11-04")
+        with patch.object(daily_store, "read_snapshot", return_value=None):
+            asof, got = daily_store.latest_snapshot()
+        self.assertEqual(asof, "2026-11-04")
+        self.assertTrue(got.empty)
+        self.assertIsNone(daily_store._LATEST_CACHE.get("df"))
 
 
 if __name__ == "__main__":

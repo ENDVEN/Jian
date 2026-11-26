@@ -467,7 +467,8 @@ capabilities:
 - **已落地**：主窗口收盘后 15:10 起每 5 分钟检查一次，当天只投一次；
   `JIAN_AUTO_DAILY=0` 仍可关闭；
 - **已接**：`em_market._http_get`、`sina_market`、`tencent_market` 三个 HTTP 边界都进 scheduler；
-  `DownloadHub` 队列按 用户 > 启动 > 普通 > backfill 排序；`JIAN_SCHEDULER=0` 回滚。
+  ★2.11 优先级单一真源 = `data/scheduler.PRIORITY`：`DownloadHub` 队列按 用户(10) > 普通(15) >
+  自选/启动(20/30) > backfill(40) 排序；`JIAN_SCHEDULER=0` 回滚为纯 FIFO（含队列）。
 - **边界**：`DownloadHub` 仍是一次只跑一个 job；scheduler 管通道级并发，不是多 job 并行。
 - 目标：连续 5 个交易日，用户不点下载，打开即最新。
 

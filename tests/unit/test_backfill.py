@@ -60,6 +60,11 @@ class TestStartupPlan(unittest.TestCase):
         plan = plan_startup(self._report("2026-11-04"), "2026-11-05", "2026-11-04")
         self.assertEqual(plan.action, "snapshot")
 
+    def test_empty_previous_string_is_treated_as_none(self):
+        # ★2.11：planner 用 "" 表示无上一交易日，不能因此把全池判成缺口>1日。
+        plan = plan_startup(self._report("2026-11-04"), "2026-11-05", "")
+        self.assertEqual(plan.action, "snapshot")
+
     def test_larger_gap_uses_backfill(self):
         plan = plan_startup(
             self._report("2026-11-01",

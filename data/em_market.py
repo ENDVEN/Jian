@@ -115,6 +115,10 @@ def budget_blocked() -> str:
         logger.warning(f"取数额度判据失败（本次不拦）: {type(e).__name__}: {e}")
         return ''
 
+# scheduler 准入最长等待（★2.11）：备源单次请求硬超时 20s，这里给 2s 足够，
+#   超时即抛 SchedulerBusy，交调用方走既有降级，不与网络超时叠加成长时间挂起。
+_SCHED_ACQUIRE_TIMEOUT = 2.0
+
 # 全市场 A 股（沪/深主板 + 创业板 + 科创板），与"快照 / 估值"同一 `fs`
 EM_FS_A = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"
 
@@ -141,12 +145,15 @@ _NUMERIC_COLUMNS = ('open', 'high', 'low', 'close', 'prev_close', 'volume', 'amo
 
 
 def secid(symbol: str) -> str:
-    """`600000 → 1.600000`（沪） / `000001 → 0.000001`（深、北）。
+    """`600000 → 1.600000`（沪） / `000001 → 0.000001`（深） / `920000 → 0.920000`（北）。
 
-    东财 `secids` 的约定：`1` = 沪市（含 5/6/9 开头的基金与 B 股），`0` = 深市（含北交所）。
+    东财 `secids` 的约定：`1` = 沪市（含 5/6/9 开头的基金与 B 股），`0` = 深市与北交所。
+    ★2.11：920 是北交所新代码段，必须先特判，否则会被 `9` 误判成沪市。
     本函数只服务**批量报价**这一条通道，不参与任何落库键的构造。
     """
     code = str(symbol).strip()
+    if code.startswith("920"):
+        return f"0.{code}"
     return f"1.{code}" if code[:1] in ('5', '6', '9') else f"0.{code}"
 
 
@@ -257,13 +264,19 @@ def _sched_begin(kind: str):
     # 已有通道冷却时不再进 scheduler 等待；交回原有 em_throttle 快速失败路径。
     if em_throttle.is_cooling(kind=kind):
         return None, 0.0
-    from data.scheduler import PRIORITY, Task
+    from data.scheduler import PRIORITY, Task, SchedulerBusy
     sch = _net_scheduler()
     task = Task(payload=None, channel=str(kind),
                 priority=PRIORITY["watchlist"])
+    # ★2.11：scheduler 并发位/冷却卡住时必须有时限，否则每 0.2s 无限轮询，
+    #   should_stop / 关窗都救不回来。超时抛错让调用方按既有失败口径降级。
+    deadline = time.monotonic() + _SCHED_ACQUIRE_TIMEOUT
     while not sch.acquire(task):
+        remain = deadline - time.monotonic()
+        if remain <= 0:
+            raise SchedulerBusy(f"{kind} 调度准入等待超过 {_SCHED_ACQUIRE_TIMEOUT:.1f}s")
         wait = sch.wait_for(task)
-        time.sleep(min(max(wait, 0.005), 0.2))
+        time.sleep(min(max(wait, 0.005), 0.2, remain))
     return task, time.perf_counter()
 
 
@@ -358,10 +371,16 @@ def fetch_market_quotes(pz: int = EM_PAGE_SIZE, should_stop=None) -> pd.DataFram
     while True:
         if should_stop is not None and should_stop():
             break
-        rows, total = clist_page(page, pz, fields=QUOTE_FIELDS)
+        try:
+            rows, total = clist_page(page, pz, fields=QUOTE_FIELDS)
+        except Exception as e:                 # noqa: BLE001 —— 与 fetch_quotes 同口径：记退避、回部分
+            logger.warning(f"全市场报价第 {page} 页失败: {e}")
+            _record_failure('clist', e)
+            break
         if not rows:
             break
         frames.append(rows_to_quotes(rows))
+        em_throttle.note_success('clist')
         if page * pz >= total:
             break
         page += 1

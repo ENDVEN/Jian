@@ -4605,9 +4605,10 @@ try:
           _asked7 == [['600000', '000001', '600999']])
     check("★ v6.69：无清单 ⇒ **不联网**回空表（本通道不做「全市场一把抓」，上层诚实回退逐只）",
           _AF7.fetch_market_spot_daily().empty and _AF7.fetch_market_spot_valuation().empty)
-    check("★ v6.69：`secid` 寻址（沪 1. / 深 0.）—— 批量报价的代码口径",
+    check("★ v6.69/2.11：`secid` 寻址（沪 1. / 深·北 0.）—— 批量报价的代码口径",
           _em7.secid('600000') == '1.600000' and _em7.secid('000001') == '0.000001'
-          and _em7.secid('300750') == '0.300750')
+          and _em7.secid('300750') == '0.300750'
+          and _em7.secid('920000') == '0.920000')
     _asked7b = []
     _em7.ulist_page = lambda codes: (_asked7b.append(list(codes)), list(_rows7))[1]
     try:
@@ -6183,6 +6184,13 @@ try:
     from core.preferences import preferences as _prefs81  # noqa: E402
 
     _orig81 = dict(_prefs81.get(COMMISSION_PREF_KEY) or {})
+    # ★2.11 防污染：本段会多次 set() ⇒ 必须像 overlay 一样重定向 + stub save，
+    #   否则 chart 冒烟并行跑时会把真实 preferences.json 写脏（overlay 的防污染自检会红）。
+    import tempfile as _tf81  # noqa: E402
+    from core import preferences as _prefmod81  # noqa: E402
+    _real_path81, _real_save81 = _prefs81.path, _prefmod81.Preferences.save
+    _prefs81.path = os.path.join(_tf81.mkdtemp(prefix="_tmp_pref81_"), "preferences.json")
+    _prefmod81.Preferences.save = lambda self: True
     # ⚠ 先**清空该键**再断言：这条验的是"没有这个偏好时回落万3"，不能读用户真实偏好
     #   （§11.5-90：冒烟不许依赖/污染用户真实偏好；本轮实测真实文件里有 commission_um=1.5
     #   ⇒ 老写法会红，红的是"用户设过值"而不是代码错）
@@ -6230,6 +6238,8 @@ try:
               abs(float(_r_def.commission_rate) - 0.0005) < 1e-12)
     finally:
         _prefs81.set(COMMISSION_PREF_KEY, _orig81)
+        _prefs81.path = _real_path81
+        _prefmod81.Preferences.save = _real_save81
     check("★ 1.81：参数研究**默认跟随**（`run_sweep(commission_rate=None)`），显式档位仍可覆盖",
           _insp81.signature(_rs81).parameters['commission_rate'].default is None)
     _src81 = ''

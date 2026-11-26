@@ -36,6 +36,7 @@ from typing import Iterable
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from core.preferences import preferences
+from data.scheduler import PRIORITY   # ★2.11：队列优先级单一真源
 from data.sync_service import (DEFAULT_DOWNLOAD_CONCURRENCY, MAX_DOWNLOAD_CONCURRENCY,
                                ZONE_KLINE, ThrottlePolicy, format_duration)
 from ui.workers import DailySnapshotWorker, SyncWorker
@@ -157,7 +158,7 @@ class DownloadHub(QObject):
         # ★v1.45：未传策略 ⇒ 读全局下载偏好（间隔/抖动/熍断/跳过/并发均一处真源）；
         #   传了策略（目前仅单测/去重验证会传）⇒ 完全尊重它，不再自动升档。
         policy = policy if policy is not None else download_policy_from_prefs()
-        dup = self._find_duplicate(syms, zone, force_full, min_date, policy)
+        dup = self._find_duplicate(syms, zone, force_full, min_date, policy, origin)
         if dup is not None:
             logger.info(f"重复的下载任务被合并（已在 #{dup.id} {dup.status}）：{label}")
             return dup.id
@@ -224,7 +225,8 @@ class DownloadHub(QObject):
                 # ★ 排队中的任务也必须发 `job_finished`：消费方（M2/M3 的 `_syncing`、
                 #   批量弹窗的 `_job_id`）**只靠它收尾** —— 漏发 = 页面永久卡在"进行中"，
                 #   连「更新到最新」都点不动（§11.5-82 新增坑）。
-                self._emit_finished(job, {"aborted": True, "aborted_by": "cancel"})
+                job.stats = {"aborted": True, "aborted_by": "cancel"}
+                self._emit_finished(job, job.stats)
             self._queue.clear()
             if self._worker is not None:
                 self._worker.cancel()
@@ -241,7 +243,8 @@ class DownloadHub(QObject):
             if job in self._queue:
                 self._queue.remove(job)
             job.status = STATUS_CANCELLED
-            self._emit_finished(job, {"aborted": True, "aborted_by": "cancel"})
+            job.stats = {"aborted": True, "aborted_by": "cancel"}
+            self._emit_finished(job, job.stats)
         self.jobs_changed.emit()
 
     def retry_failures(self, job_id: int) -> int:
@@ -302,24 +305,29 @@ class DownloadHub(QObject):
     def release_single(self, token: tuple) -> None:
         self._singles.discard(token)
 
-    def is_busy_for(self, symbol: str, zone: str = ZONE_KLINE) -> bool:
-        """这只标的是否已在批量任务里 / 正在被单只同步 —— 命中就别再抓一遍。"""
+    def is_busy_single(self, symbol: str, zone: str = ZONE_KLINE) -> bool:
+        """是否已有**单只同步**占着这只标的这一档（快速连点 / 别的页面补拉）。"""
+        return (str(symbol), zone) in self._singles
+
+    def is_busy_bulk(self, symbol: str, zone: str = ZONE_KLINE) -> bool:
+        """是否已在**批量队列/在跑任务**里（★2.11：与单只分开问，避免云端同步漏抓）。"""
         sym = str(symbol)
-        if (sym, zone) in self._singles:
-            return True
         pool = list(self._queue) + ([self._running] if self._running else [])
         return any(sym in job.symbols and job.zone == zone for job in pool)
+
+    def is_busy_for(self, symbol: str, zone: str = ZONE_KLINE) -> bool:
+        """这只标的是否已在批量任务里 / 正在被单只同步 —— 命中就别再抓一遍。"""
+        return self.is_busy_single(symbol, zone) or self.is_busy_bulk(symbol, zone)
 
     # ==========================================
     # 内部：串行执行
     # ==========================================
     def _find_duplicate(self, syms: list, zone: str, force_full: bool,
-                        min_date: str = None, policy=None):
-        """完全同参的在途任务（**起点与档力度也算"参"**）。
+                        min_date: str = None, policy=None, origin: str = ""):
+        """完全同参的在途任务（**起点、档力度、发起方都算"参"**）。
 
-        ⚠ 去重键漏了 `min_date` 就会出现"同样清单、不同起点被判成重复 ⇒ 第二个发起方的
-          数据范围被静默忽略"（属静默错值）；档力度（间隔/熔断）同理 —— 用户特意调慢的
-          那一轮不该被并进快的那一轮。
+        ⚠ 漏 `min_date` ⇒ 第二个发起方的数据范围被静默忽略；漏 `origin` ⇒ 用户点的一只
+          被并入后台 backfill 任务，既丢 user 优先级也丢回执归属（★2.11）。
         """
         pool = list(self._queue) + ([self._running] if self._running else [])
         want = self._policy_key(policy)
@@ -327,17 +335,25 @@ class DownloadHub(QObject):
             if (job.zone == zone and job.force_full == force_full
                     and job.min_date == min_date
                     and self._policy_key(job.policy) == want
+                    and str(job.origin or "") == str(origin or "")
                     and job.symbols == syms):
                 return job
         return None
 
     @staticmethod
     def _policy_key(policy) -> tuple:
-        """档力度的可比签名（去重用；`None` 与默认策略视为同档）。"""
+        """档力度签名（★2.11：补 jitter/concurrency/max_retries/backoff_base）。
+
+        测试桩常传只有部分字段的假策略 ⇒ 一律 getattr + 默认，不能硬取属性。
+        """
         if policy is None:
             return ()
-        return (float(getattr(policy, "interval", 0.0) or 0.0),
-                int(getattr(policy, "circuit_breaker", 0) or 0))
+        fields = (("interval", 0.0), ("jitter", 0.0),
+                  ("circuit_breaker", 0), ("concurrency", 1),
+                  ("max_retries", 0), ("backoff_base", 0.0),
+                  ("skip_fresh", False))
+        return tuple((name, getattr(policy, name, default))
+                     for name, default in fields)
 
     def _trim_finished(self) -> None:
         finished = [j for j in self._jobs if j.status in FINISHED_STATUSES]
@@ -349,17 +365,22 @@ class DownloadHub(QObject):
         """只有一个坑位：有任务在跑就等着；跑完再取下一个。"""
         if self._running is not None or not self._queue:
             return
-        # ★2.10 / P3-4：队列优先级与 scheduler 同口径；
-        #   用户任务 > 启动任务 > 普通任务 > 后台 backfill，同档保持 FIFO。
-        rank = {"user": 10, "": 15, "startup": 20, "backfill": 30}
-        best_i = 0
-        best_key = None
-        for i, queued in enumerate(self._queue):
-            key = (rank.get(str(queued.origin or ""), 20), i)
-            if best_key is None or key < best_key:
-                best_key, best_i = key, i
-        job = self._queue[best_i]
-        del self._queue[best_i]
+        # ★2.11：优先级从 data.scheduler.PRIORITY 单一真源取；未知 origin 落 watchlist(20)，
+        #   空 origin = 普通任务(15)，保持原有相对顺序。`JIAN_SCHEDULER=0` 按文档回滚为纯 FIFO。
+        if os.environ.get("JIAN_SCHEDULER", "1") == "0":
+            job = self._queue.popleft()
+        else:
+            best_i = 0
+            best_key = None
+            for i, queued in enumerate(self._queue):
+                origin = str(queued.origin or "")
+                rank = (PRIORITY["normal"] if not origin
+                        else PRIORITY.get(origin, PRIORITY["watchlist"]))
+                key = (rank, i)
+                if best_key is None or key < best_key:
+                    best_key, best_i = key, i
+            job = self._queue[best_i]
+            del self._queue[best_i]
         job.status = STATUS_RUNNING
         self._running = job
         self._set_active(True)

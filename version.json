@@ -1,5 +1,5 @@
 {
-  "version": "2.11",
-  "notes": "这一版完成数据平台 P3-4 收尾：\n· scheduler 接入东财/新浪/腾讯 HTTP 出口，带通道并发、优先级、自适应、熔断；\n· DownloadHub 队列按用户 > 启动 > 普通 > backfill 排序；\n· Catalog UI 与收盘后 15:10 检查；\n· 日更/单只写入增量更新 catalog；\n· 修正调度器并发锁与备源冷却过长等待。",
+  "version": "2.12",
+  "notes": "这一版做同步与数据硬化：\n· 云端同步一次点齐前复权 + 不复权，批量在途改走 user 队列串行；\n· 退出时统一收口 QThread，取消回执不再误报并完成重入；\n· 东财 920 路由 / scheduler 超时 / 单页失败部分回执；\n· 行情 parquet 原子写、v1.1 迁移中断恢复、快照缓存与权重舍入修复；\n· JIAN_CATALOG 统一内存库，优先级单一真源。",
   "url": "https://github.com/ENDVEN/Jian/releases"
 }

@@ -129,7 +129,11 @@ def members_from_entries(entries, mode: str = DEFAULT_WEIGHT_MODE) -> list:
 
 
 def normalize_weights(members, cash: float = 0.0) -> list:
-    """把成分权重归一到 `100 - cash`（并夹掉负数/NaN）—— **改现金时按比例缩放**。"""
+    """把成分权重归一到 `100 - cash`（并夹掉负数/NaN）—— **改现金时按比例缩放**。
+
+    ★2.11：逐项 round 会让合计漂出 `save()` 的 0.05 容差（18 只等权 ⇒ 100.08），
+    与 `members_from_entries` 同口径把余数补到第一只，保证合计恰为 target。
+    """
     rows = [dict(m) for m in (members or [])]
     if not rows:
         return []
@@ -139,6 +143,8 @@ def normalize_weights(members, cash: float = 0.0) -> list:
         return members_from_entries(rows)
     for m in rows:
         m["weight"] = round(max(0.0, float(m.get("weight") or 0.0)) / total * target, 2)
+    rows[0]["weight"] = round(
+        max(0.0, target - sum(float(m["weight"]) for m in rows[1:])), 2)
     return rows
 
 

@@ -364,7 +364,8 @@ class BacktestFlow:
             p.date_start.date().toString("yyyy-MM-dd"),
             p.date_end.date().toString("yyyy-MM-dd"),
             risk=risk,
-            fill_mode=fill.get("fill_mode"), trigger_tick=fill.get("trigger_tick"))
+            fill_mode=fill.get("fill_mode"), trigger_tick=fill.get("trigger_tick"),
+            parent=p)
         p._run_thread.finished_signal.connect(self._on_result)
         p._run_thread.start()
 

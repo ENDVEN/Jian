@@ -27,8 +27,17 @@ class SchedulerBusy(RuntimeError):
 
 
 # 数值越小越优先
-PRIORITY = {"user": 10, "watchlist": 20, "startup": 30,
-            "backfill": 40, "prefetch": 50}
+# ★2.11 单一真源：HTTP 通道调度 / Planner 任务 / DownloadHub 队列共用这一张表。
+#   原 scheduler 五个值不变；planner 与 hub 的别名映射到这里，不再三处各写一遍。
+PRIORITY = {
+    "minute": 5,
+    "user": 10, "daily": 10,
+    "normal": 15,          # DownloadHub 的空 origin（普通任务）
+    "watchlist": 20, "repair": 20,
+    "startup": 30, "bootstrap": 30,
+    "backfill": 40,
+    "prefetch": 50,
+}
 
 
 @dataclass(frozen=True)
@@ -212,12 +221,19 @@ class Scheduler:
         task = Task(payload=None, channel=str(channel),
                     priority=priority if priority is not None
                     else PRIORITY["watchlist"])
+        # ★2.11：用真实单调时钟做总时限；`wait_for()` 在并发满时固定 0.01，
+        #   旧判据 `wait > max_wait` 永不触发 ⇒ 备源被并发位占住时挂死。
+        deadline = None if max_wait is None else time.monotonic() + float(max_wait)
         while not self.acquire(task):
-            wait = self.wait_for(task)
-            if max_wait is not None and wait > max_wait:
+            remain = None if deadline is None else deadline - time.monotonic()
+            if remain is not None and remain <= 0:
                 raise SchedulerBusy(
-                    f"{channel} 需等待 {wait:.1f}s（上限 {max_wait:.1f}s）")
-            time.sleep(min(max(wait, 0.005), 0.2))
+                    f"{channel} 等待超过 {max_wait:.1f}s（并发/冷却仍满）")
+            wait = self.wait_for(task)
+            nap = min(max(wait, 0.005), 0.2)
+            if remain is not None:
+                nap = min(nap, remain)
+            time.sleep(nap)
         started = time.perf_counter()
         try:
             result = fn()

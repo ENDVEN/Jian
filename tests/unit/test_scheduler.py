@@ -1,6 +1,6 @@
 import unittest
 
-from data.scheduler import PRIORITY, ChannelPolicy, Scheduler, Task
+from data.scheduler import PRIORITY, ChannelPolicy, Scheduler, SchedulerBusy, Task
 
 
 class TestScheduler(unittest.TestCase):
@@ -79,6 +79,17 @@ class TestScheduler(unittest.TestCase):
         self.s.state("em").cooldown_until = self.now + 60
         with self.assertRaises(Exception):
             self.s.call("em", lambda: 1, max_wait=1.0)
+
+    def test_call_max_wait_also_caps_concurrency_full(self):
+        # ★2.11：并发满时 wait_for() 恒 0.01，旧判据 wait > max_wait 永不成立。
+        held = Task("held", "em", PRIORITY["user"])
+        self.s.add(held)
+        self.assertTrue(self.s.acquire(held))
+        try:
+            with self.assertRaises(SchedulerBusy):
+                self.s.call("em", lambda: 1, max_wait=0.1)
+        finally:
+            self.s.finish(held, ok=True, latency=0.1)
 
 
 if __name__ == "__main__":

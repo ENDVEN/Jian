@@ -10,6 +10,7 @@ import pandas as pd
 from core.cross_section import CrossSectionResult
 from core.portfolio_stats import (build_returns, cap_weights, holdings_rows,
                                    industry_mix, market_mix, nav_series)
+from data.portfolio_store import normalize_weights
 from data.scan_store import merge_tail
 
 
@@ -54,6 +55,17 @@ class TestNavSeries(unittest.TestCase):
         nav = nav_series(days, rets, {"A": 50, "B": 50}, cash=0.0, rebalance="buy_hold")
         self.assertAlmostEqual(float(nav.iloc[0]), 1.0)
         self.assertAlmostEqual(float(nav.iloc[1]), 1.05)
+
+
+class TestNormalizeWeights(unittest.TestCase):
+    def test_rounding_remainder_keeps_total_exactly_100(self):
+        # ★2.11：18 只等权逐项 round=5.56 ⇒ 合计 100.08，旧版会让 save() 抛 ValueError。
+        rows = normalize_weights([{"symbol": f"S{i}", "weight": 1.0} for i in range(18)])
+        self.assertAlmostEqual(sum(float(r["weight"]) for r in rows), 100.0, places=2)
+        rows_cash = normalize_weights([{"symbol": f"S{i}", "weight": 1.0} for i in range(18)],
+                                      cash=10.0)
+        self.assertAlmostEqual(sum(float(r["weight"]) for r in rows_cash) + 10.0,
+                               100.0, places=2)
 
 
 class TestHoldingsAndMix(unittest.TestCase):

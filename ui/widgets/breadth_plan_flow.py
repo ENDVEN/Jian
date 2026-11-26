@@ -243,6 +243,8 @@ class BreadthPlanFlowMixin:
             params=params, thresholds=th, asof=None, names=dict(p._names),
             force=bool(getattr(self, '_scan_force', False)),
             incremental=bool(getattr(self, '_scan_incremental', False)), store=p._store,
+            # ★2.11：必须传 parent，否则关窗时 findChildren 扫不到
+            parent=p,
             # ★1.73 期 1：把**属于这个方案**的判定变量一起算（一次读盘全部拿到）
             signal_names=list(step.get('signal_names') or []))
         p._worker.progress.connect(self._on_progress)

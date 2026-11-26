@@ -189,15 +189,21 @@ class SingleSyncGate:
         hub = self._hub
         return hub is not None and hub.is_busy_for(symbol, zone)
 
-    def hold(self, symbol: str, zone: str = ZONE_KLINE) -> None:
-        """占位；**幂等**：已有占位先释放 —— 换标的/重试时不会泄漏旧占位。"""
+    def hold(self, symbol: str, zone: str = ZONE_KLINE):
+        """占位；**幂等**：已有占位先释放 —— 换标的/重试时不会泄漏旧占位。
+
+        ★2.11：返回本次 token，回包必须带它 release，防止旧回包释放新占位。
+        """
         self.release()
         hub = self._hub
         if hub is not None:
             self._token = hub.note_single(symbol, zone)
+        return self._token
 
-    def release(self) -> None:
-        """释放占位（可重复调用；没有占位时是空操作）。"""
+    def release(self, expected=None) -> None:
+        """释放占位（可重复调用）；`expected` 不匹配时**不碰**当前占位。"""
+        if expected is not None and expected != self._token:
+            return
         hub = self._hub
         if hub is not None and self._token is not None:
             hub.release_single(self._token)
