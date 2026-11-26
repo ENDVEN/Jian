@@ -17,11 +17,11 @@ verified: 2026-11-02
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.13**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.13 场内基金接入 本地前复权 名称核验` |
-| 推送 | ⬜ **已提交、未推送**（`main` 领先 `origin/main` **2 个提交**：2.12、2.13） |
-| 工作区 | ✅ 干净（2.13 提交后） |
-| 最近三版 | `2.13` ETF/LOF 接入 / 本地前复权 / 名称核验 · `2.12` 云同步双档 / 调度硬化 / 数据修复 · `2.11` P3-4 调度器接线 / 队列优先级 |
+| 版本 | **2.14**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.14 财报估值接入 M2组合展示` |
+| 推送 | ⬜ **已提交、未推送**（`main` 领先 `origin/main` **1 个提交**：2.14；origin/main 已在 2.13） |
+| 工作区 | ✅ 干净（2.14 提交后） |
+| 最近三版 | `2.14` 财报估值接入 / M2组合展示 · `2.13` ETF/LOF 接入 / 本地前复权 / 名称核验 · `2.12` 云同步双档 / 调度硬化 / 数据修复 |
 
 ---
 
@@ -45,8 +45,8 @@ verified: 2026-11-02
 
 | 任务 | 方案书 | 状态 | 一句话 |
 |---|---|---|---|
-| **数据底层平台与下载提速** | `docs/plans/active/DATA-PLATFORM.md` | **P1/P2 完成**；**P3 内核完成**（2.10：contracts / catalog / planner / scheduler）；P3 完成（Catalog UI/收盘预取/scheduler 三源 HTTP 闸门/队列优先级）；P4 待开工 | 全市场日更 **117s** · 100 只 parity · catalog 5580 只 · planner 任务规划 · 调度器内核 |
-| **场内基金 ETF/LOF 接入** | `docs/plans/active/ETF-LOF.md` | ✅ **P1-1~P1-8 全部落地**（工作区，未提交） | 只做场内 ETF/LOF；`etf_daily` 独立分区；用新浪分红表**本地等比前复权**补跳空；不进 A 股扫描/广度 |
+| **数据底层平台与下载提速** | `docs/plans/active/DATA-PLATFORM.md` | **P1/P2/P3 完成**；**P4-1 完成（2.13）**；**P4-2 完成**（数据层/数据管理/M2/组合；登录后估值实测 5849 只） | 全市场日更 **117s** · 100 只 parity · catalog 5580 只 · 财报按报告期 · 估值按 asof 快照 |
+| **场内基金 ETF/LOF 接入** | `docs/plans/active/ETF-LOF.md` | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） | 只做场内 ETF/LOF；`etf_daily` 独立分区；用新浪分红表**本地等比前复权**补跳空；不进 A 股扫描/广度 |
 | **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· P1/P2 未做 | 构造 3.6s→0.27s；已建页面 9→1；真机探针 **2.145s**（目标 ≤2.2s） |
 | **测试基建** | `docs/plans/active/TEST-HARNESS.md` | **进行中**（2.02 已提交） | fastfail 10/10 绿；挂死已复现并收口（存活 QThread + `ExitProcess` 死锁 ⇒ 硬退出）；2 个 ScanWorker 来源另立 |
 

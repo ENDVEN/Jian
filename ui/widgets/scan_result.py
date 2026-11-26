@@ -30,10 +30,10 @@ MAX_TABLE_ROWS = 2000
 STATUS_BG = {HIT: '#E8F5E9', MISS: '#F5F6F8', INSUFFICIENT: '#FFF3E0', FILTERED: '#F0F3F8'}
 STATUS_FG = {HIT: '#2E7D32', MISS: '#8A94A6', INSUFFICIENT: '#E65100', FILTERED: '#B4BECB'}
 
-# ---- 列索引（与 `scan_layout.TABLE_COLUMNS` 严格同序；★P6 新增行业列）----
+# ---- 列索引（与 `scan_layout.TABLE_COLUMNS` 严格同序；★P4-2 新增 ROE 列）----
 (COL_NUM, COL_SYM, COL_NAME, COL_INDUSTRY, COL_CLOSE, COL_DAY, COL_MONTH, COL_YEAR,
- COL_AMOUNT, COL_VOL, COL_TURNOVER, COL_PE, COL_PB, COL_TOTAL_MKTCAP,
- COL_MKTCAP, COL_STATUS, COL_DETAIL) = range(17)
+ COL_AMOUNT, COL_VOL, COL_TURNOVER, COL_PE, COL_PB, COL_ROE, COL_TOTAL_MKTCAP,
+ COL_MKTCAP, COL_STATUS, COL_DETAIL) = range(18)
 # 涨幅三列（用 _signed_pct 显带符号百分数）
 _PCT_COLS = (COL_DAY, COL_MONTH, COL_YEAR)
 # 表头点击 → 排序取值（'sym'/'name' 走文本，其余走 snapshot 原始键；排序按原始值，与显示同序）。
@@ -230,7 +230,8 @@ class ScanResult:
         return rows
 
     def _render_table(self, status: dict, detail, snapshot, names: dict,
-                      valuation=None, industry=None, resize: bool = True) -> int:
+                      valuation=None, industry=None, roe=None, roe_date: str = "",
+                      resize: bool = True) -> int:
         """填表并返回**总行数**（可能大于实际上屏行数 —— 截断由调用方说清）。
 
         ⚠ 性能铁律（v6.42，用户实测"点 ◀▶ 软件卡死"的根因）：
@@ -273,6 +274,7 @@ class ScanResult:
                          if values.get('turnover') is not None else None),
                     _num(val.get('pe')),                  # ★P5 估值（valuation=None 时自然全 '—'）
                     _num(val.get('pb')),
+                    _num((roe or {}).get(sym)),            # ★P4-2 财报 ROE（报告期见 tooltip）
                     _num((val.get('total_mktcap') / 1e8) if val.get('total_mktcap') is not None else None),
                     _num((values.get('float_mktcap') / 1e8) if values.get('float_mktcap') is not None else None),
                     STATUS_LABELS.get(state, state),
@@ -287,6 +289,10 @@ class ScanResult:
                         item.setForeground(QColor(STATUS_FG.get(state, '#1F2430')))
                         item.setBackground(QColor(STATUS_BG.get(state, '#FFFFFF')))
                         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    elif col == COL_ROE:
+                        item.setToolTip(
+                            f"财报报告期 {roe_date}；未披露/缺失显示 —（不拿 0 冒充）"
+                            if roe_date else "本机暂无财报报告期数据")
                     elif col == COL_DETAIL and text:      # 说明列才有 tooltip
                         item.setForeground(QColor('#8A94A6'))
                         item.setToolTip(str(text))
@@ -300,11 +306,13 @@ class ScanResult:
     # ---------- 主入口 ----------
     def render(self, counts: dict, status: dict, detail, snapshot, names: dict,
                elapsed_ms: float, cached: bool, date_label: str, scope_label: str,
-               valuation=None, industry=None, resize: bool = True) -> None:
+               valuation=None, industry=None, roe=None, roe_date: str = "",
+               resize: bool = True) -> None:
         p = self.page
         self._render_kpis(counts, elapsed_ms, cached)
         total = self._render_table(status, detail, snapshot, names,
-                                   valuation=valuation, industry=industry, resize=resize)
+                                   valuation=valuation, industry=industry,
+                                   roe=roe, roe_date=roe_date, resize=resize)
         p.empty_box.hide()
         p.table.show()
         # 口径印在标题上（E 节）

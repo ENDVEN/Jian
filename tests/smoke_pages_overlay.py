@@ -2760,14 +2760,15 @@ try:
     # ---- ② 版式与口径不变量 ----
     check("★ 常驻行 ≤3（§10-14：L1 操作轴 + L2 摘要条 + L0 结果区；抽屉是**覆盖层**不占布局）",
           _scan.layout().count() == 3)
-    check("结果表 17 列 = #/代码/名称/行业/收盘/当日%/当月%/当年%/成交额(万)/成交量(万手)/换手率%/市盈率/市净率/总市值(亿)/流通市值(亿)/状态/说明（★P2 富字段 + ★P5 估值 + ★P6 行业；**用户量纲**，§10-10）",
-          _scan.table.columnCount() == 17
+    check("结果表 18 列 = #/代码/名称/行业/收盘/当日%/当月%/当年%/成交额(万)/成交量(万手)/换手率%/市盈率/市净率/ROE%(报告期)/总市值(亿)/流通市值(亿)/状态/说明（★P2 富字段 + ★P5 估值 + ★P6 行业 + ★P4-2 ROE；**用户量纲**，§10-10）",
+          _scan.table.columnCount() == 18
           and _scan.table.horizontalHeaderItem(0).text() == '#'
           and _scan.table.horizontalHeaderItem(3).text() == '行业'
           and _scan.table.horizontalHeaderItem(5).text() == '当日%'
           and _scan.table.horizontalHeaderItem(8).text() == '成交额(万)'
           and _scan.table.horizontalHeaderItem(11).text() == '市盈率'
-          and _scan.table.horizontalHeaderItem(14).text() == '流通市值(亿)')
+          and _scan.table.horizontalHeaderItem(13).text() == 'ROE%(报告期)'
+          and _scan.table.horizontalHeaderItem(15).text() == '流通市值(亿)')
     check("抽屉三张卡：ƒ 筛选条件 + 🎚 粗筛 + 🌐 统计范围（含「↺ 恢复默认」）；出厂示例已填好",
           [pane.key for pane in _scan._panes] == ['fn', 'filter', 'scope']
           and hasattr(_scan._filter_pane, 'btn_reset')
@@ -2903,7 +2904,7 @@ try:
         check("★ P1 首列行号随显示顺序连续（1,2,3…）",
               [_scan.table.item(r, 0).text() for r in range(_nrow)] == [str(i) for i in range(1, _nrow + 1)])
         _scan._flow.on_header_clicked(10)               # 点「换手率%」列 → 命中置顶 + 组内降序
-        _st = [_scan.table.item(r, 15).text() for r in range(_scan.table.rowCount())]
+        _st = [_scan.table.item(r, 16).text() for r in range(_scan.table.rowCount())]
         _tv = [_scan.table.item(r, 10).text() for r in range(_scan.table.rowCount())]
         _first_nonhit = next((i for i, s in enumerate(_st) if s != '命中'), len(_st))
         _hit_turn = [float(x.replace(',', '')) for x, s in zip(_tv, _st)
@@ -2913,13 +2914,13 @@ try:
               and not any(s == '命中' for s in _st[_first_nonhit:])
               and _hit_turn == sorted(_hit_turn, reverse=True))
         _scan._flow.on_header_clicked(10)               # 再点同列 → 组内升序
-        _st2 = [_scan.table.item(r, 15).text() for r in range(_scan.table.rowCount())]
+        _st2 = [_scan.table.item(r, 16).text() for r in range(_scan.table.rowCount())]
         _tv2 = [_scan.table.item(r, 10).text() for r in range(_scan.table.rowCount())]
         _hit_turn2 = [float(x.replace(',', '')) for x, s in zip(_tv2, _st2)
                       if s == '命中' and x not in ('', '—')]
         check("★ P1 再点同列 → 命中组内切升序（仍命中置顶）",
               _scan._sort_desc is False and _hit_turn2 == sorted(_hit_turn2))
-        _scan._flow.on_header_clicked(15)               # 点「状态」列 → 复位（组内回到按代码）
+        _scan._flow.on_header_clicked(16)               # 点「状态」列 → 复位（组内回到按代码）
         check("★ P1 点状态列 → 复位 _sort_col=None（命中置顶·组内按代码）",
               _scan._sort_col is None and _scan._sort_desc is False)
 
@@ -2927,11 +2928,20 @@ try:
         _scan._valuation = {s: {'pe': 30.0, 'pb': 2.0, 'total_mktcap': 1e10} for s in _probe}
         _scan._valuation_date = pd.Timestamp(_outcome4.result.asof).normalize()
         _scan.refresh()
-        check("★ P5：喂入估值快照后 市盈率/市净率/总市值 列出数（表头在 11/12/13 列）",
+        check("★ P5：喂入估值快照后 市盈率/市净率/总市值 列出数（表头在 11/12/14 列）",
               _scan.table.horizontalHeaderItem(11).text() == '市盈率'
-              and _scan.table.horizontalHeaderItem(13).text() == '总市值(亿)'
+              and _scan.table.horizontalHeaderItem(14).text() == '总市值(亿)'
               and _scan.table.item(0, 11).text() not in ('', '—')
-              and _scan.table.item(0, 13).text() == '100')
+              and _scan.table.item(0, 14).text() == '100')
+        _orig_roe4 = _scan._flow._roe_for
+        _scan._flow._roe_for = lambda stamp: (
+            {s: 12.34 for s in _probe}, "2026-09-30")
+        _scan.refresh()
+        check("★ P4-2：ROE 列按报告期填入，tooltip 写明报告期（不冒充实时值）",
+              _scan.table.horizontalHeaderItem(13).text() == 'ROE%(报告期)'
+              and _scan.table.item(0, 13).text() == '12.34'
+              and "2026-09-30" in _scan.table.item(0, 13).toolTip())
+        _scan._flow._roe_for = _orig_roe4
         _scan._valuation, _scan._valuation_date = None, None   # 清场（模拟历史基准日/未取）
         _scan.refresh()
         check("★ P5：无估值（历史基准日/未取）⇒ 估值列诚实留 '—'（不拿 0 冒充）",
@@ -4387,6 +4397,15 @@ try:
           _dm16._current_zone == "etf_daily"
           and "场内基金日线" in _dm16.lbl_zone_title.text()
           and not _dm16.btn_sync.isHidden() and not _dm16.btn_force.isHidden())
+    for _z_fund16, _btn_txt16 in (("fin_report", "抓取最新财报"),
+                                  ("valuation", "抓取当前估值")):
+        _dm16._current_zone = _z_fund16
+        _dm16._items = []
+        _dm16._sync_ops_enabled()
+        check(f"★ 2.13：{_z_fund16} 分区有专属抓取入口、股票式同步按钮隐藏",
+              not _dm16.btn_fund.isHidden()
+              and _btn_txt16 in _dm16.btn_fund.text()
+              and _dm16.btn_sync.isHidden())
     _dm16._current_zone = _ZKR16
 
     # ---- 「抓的是哪一份」必须**看得见**（用户实测反馈："点了云端同步，抓的不是我要的那份"）----
@@ -7609,8 +7628,10 @@ try:
     _root_etf = _tf_etf.mkdtemp(prefix="jian_pf_etf_")
     _lake_etf.zones["etf_daily"] = os.path.join(_root_etf, "etf", "daily")
     _lake_etf.zones["kline_daily"] = os.path.join(_root_etf, "kline", "daily")
-    os.makedirs(_lake_etf.zones["etf_daily"], exist_ok=True)
-    os.makedirs(_lake_etf.zones["kline_daily"], exist_ok=True)
+    _lake_etf.zones["valuation"] = os.path.join(_root_etf, "fundamentals", "value")
+    _lake_etf.zones["fin_report"] = os.path.join(_root_etf, "fundamentals", "report")
+    for _z_etf in ("etf_daily", "kline_daily", "valuation", "fin_report"):
+        os.makedirs(_lake_etf.zones[_z_etf], exist_ok=True)
     _days_etf = pd.bdate_range("2026-01-05", periods=10)
     _etf_df = pd.DataFrame({
         "date": _days_etf, "open": [4.0] * 10,
@@ -7626,6 +7647,14 @@ try:
     check("★ 2.12：ETF/股票样本落盘成功",
           _lake_etf.save_data("etf_daily", "510300", _etf_df)
           and _lake_etf.save_data("kline_daily", "600000", _stock_df))
+    _last_etf = _days_etf[-1].strftime("%Y-%m-%d")
+    _val_etf = pd.DataFrame({
+        "symbol": ["600000"], "date": [_last_etf], "pe": [33.0],
+        "pb": [0.8], "total_mktcap": [1e11]})
+    _fin_etf = pd.DataFrame({
+        "symbol": ["600000"], "report_date": ["2025-12-31"], "roe": [12.34]})
+    _lake_etf.save_data("valuation", _last_etf, _val_etf)
+    _lake_etf.save_data("fin_report", "2025-12-31", _fin_etf)
     _lake_etf.save_etf_adjust_meta("510300", {
         "adjust": "qfq", "reason": "", "div_last": "2026-01-19",
         "boundary": "", "events": 1})
@@ -7652,6 +7681,29 @@ try:
           "ETF 本地前复权" in _pv_etf.lbl_nav_note.text())
     check("★ 2.12：ETF 行业分布单独记「未分类（场内基金）」并说明",
           "ETF" in _pv_etf.lbl_ind_note.text())
+    _row_600000 = next((_i for _i in range(_pv_etf.tbl_hold.rowCount())
+                        if _pv_etf.tbl_hold.item(_i, 1).text() == "600000"), None)
+    _row_510300 = next((_i for _i in range(_pv_etf.tbl_hold.rowCount())
+                        if _pv_etf.tbl_hold.item(_i, 1).text() == "510300"), None)
+    _vals600 = ([_pv_etf.tbl_hold.item(_row_600000, _c).text() for _c in (7, 8, 9)]
+                if _row_600000 is not None else [])
+    _dbg_last = (_pv_etf._nav.index[-1] if _pv_etf._nav is not None and len(_pv_etf._nav)
+                 else _days_etf[-1])
+    _dbg_fund = _pv_etf._fundamentals_for(_dbg_last)
+    check(f"★ P4-2：持仓表有 PE/PB/ROE 三列，股票取同日快照/报告期"
+          f"（实测列数={_pv_etf.tbl_hold.columnCount()} · 600000={_vals600}"
+          f" · 末日={_dbg_last} · helper={_dbg_fund[:2]}）",
+          _pv_etf.tbl_hold.columnCount() == 10
+          and _pv_etf.tbl_hold.horizontalHeaderItem(7).text() == "市盈率"
+          and _row_600000 is not None
+          and _pv_etf.tbl_hold.item(_row_600000, 7).text() == "33.00"
+          and _pv_etf.tbl_hold.item(_row_600000, 8).text() == "0.80"
+          and _pv_etf.tbl_hold.item(_row_600000, 9).text() == "12.34"
+          and "2025-12-31" in _pv_etf.tbl_hold.item(_row_600000, 9).toolTip())
+    check("★ P4-2：ETF 的 PE/PB/ROE 明确留「—」，不拿股票口径硬套",
+          _row_510300 is not None
+          and all(_pv_etf.tbl_hold.item(_row_510300, _c).text() == "—"
+                  for _c in (7, 8, 9)))
 except Exception as _e_etf:  # noqa: BLE001
     check(f"★2.12 组合 ETF 连通性断言整段抛异常: {type(_e_etf).__name__}: {_e_etf}", False)
 

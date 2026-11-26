@@ -22,6 +22,8 @@
   真实的文件读写在 data/market_db.py，真实的网络与合并在 data/sync_service.py。
   这里绝不发网络请求、绝不直接 os.remove —— 与 §10-3 保持一致。
 """
+from datetime import datetime
+
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                              QFrame, QSplitter, QListWidget, QListWidgetItem,
@@ -31,12 +33,13 @@ from PyQt6.QtGui import QColor, QFont
 from ui.widgets.custom_widgets import (FLAT_QSS_WIDE,      # ★v6.70 §9-F③ 样式唯一出口
                                         ui_painter_font)    # ★v1.46 §10-15 开源字体栈
 
+from data.fundamentals import latest_report_date
 from data.market_db import DataLakeManager
 from data.scan_store import kline_zone_dir
-from data.sync_service import (MarketSyncService, ZONE_ETF, ZONE_KLINE,
-                               ZONE_KLINE_RAW, ZONE_INDEX)
+from data.sync_service import (MarketSyncService, ZONE_ETF, ZONE_FIN_REPORT,
+                               ZONE_KLINE, ZONE_KLINE_RAW, ZONE_INDEX, ZONE_VALUATION)
 from ui.dialogs.bulk_download import BulkDownloadDialog
-from ui.workers import ReadinessWorker, ScanWorker
+from ui.workers import FundamentalsWorker, ReadinessWorker, ScanWorker
 
 # 分区按“资产/用途”分组：同一类数据排在一起，不再把基金混进股票、把宏观混进财报。
 # 左栏会渲染组标题；组内顺序 = 日常使用频率（股票日线 → 基金 → 指数/分钟 → 基本面 → 另类）。
@@ -98,6 +101,7 @@ class DataManagerView(QWidget):
         self._scan_worker = None
         self._readiness_worker = None
         self._readiness_job = 0
+        self._fund_worker = None
         # ★v1.43 / §7-B11：批量下载不再在本页开线程 —— 任务归主窗口的队列，
         #   本页只是它的一个发起方 + 一个"跑完刷新清单"的订阅者。
         self._bulk_dialog = None          # 非模态 ⇒ 复用同一个实例，不堆窗口
@@ -247,6 +251,13 @@ class DataManagerView(QWidget):
         #   少一个按钮 = 少一处"两套值漂移"的面（§9-D）。下载设置的入口**只保留下载列表面板那一处**。
         ops.addStretch()
 
+        self.btn_fund = QPushButton("⬇ 抓取最新财报…")
+        self.btn_fund.setStyleSheet(FLAT_QSS_WIDE)
+        self.btn_fund.setToolTip("按报告期批量抓取全市场财报；一次请求覆盖全市场，不逐只打接口。")
+        self.btn_fund.clicked.connect(self._run_fundamentals)
+        self.btn_fund.hide()
+        ops.addWidget(self.btn_fund)
+
         self.btn_sync = QPushButton("🔄 更新到最新")
         self.btn_sync.setStyleSheet(FLAT_QSS_WIDE)
         self.btn_sync.setToolTip(
@@ -376,6 +387,16 @@ class DataManagerView(QWidget):
 
     def _update_coverage(self, zone: str, items: list) -> None:
         """先给文件计数，再由后台体检补正式三态（只读 footer，不联网）。"""
+        if zone == ZONE_FIN_REPORT:
+            _latest = max((str(i.get("name") or "") for i in items), default="")
+            self.lbl_coverage.setText(
+                f"本地 {len(items)} 期 · 最新 {_latest or '—'}")
+            return
+        if zone == ZONE_VALUATION:
+            _latest = max((str(i.get("name") or "") for i in items), default="")
+            self.lbl_coverage.setText(
+                f"本地 {len(items)} 个快照 · 最新 {_latest or '—'}")
+            return
         if zone == ZONE_ETF:
             # 基金没有“行业/就绪度”这套股票口径；这里只报本地基金数 vs 基金名册。
             try:
@@ -578,6 +599,14 @@ class DataManagerView(QWidget):
         available = self._current_zone in SYNCABLE
         for btn in (self.btn_sync, self.btn_force):
             btn.setVisible(available)
+        _fund_zone = self._current_zone in (ZONE_FIN_REPORT, ZONE_VALUATION)
+        self.btn_fund.setVisible(_fund_zone)
+        self.btn_fund.setText("⬇ 抓取最新财报…" if self._current_zone == ZONE_FIN_REPORT
+                              else "⬇ 抓取当前估值")
+        self.btn_fund.setToolTip(
+            "按报告期批量抓取全市场财报；一次请求覆盖全市场，不逐只打接口。"
+            if self._current_zone == ZONE_FIN_REPORT else
+            "抓取当前 PE/PB/总市值快照，按今天存一份；不会伪造历史估值。")
         # 非空分区才允许"清空"；不可同步的分区（如财报）也能清
         self.btn_clear.setEnabled(bool(self._items))
         # ★v6.66：**空分区**时必须把出路写出来 —— 旧版这里什么都不说，用户看到的是
@@ -588,6 +617,67 @@ class DataManagerView(QWidget):
                 ("本分区当前为空"
                  + (f"（过滤框里的 {_q} 还没下载过）" if _q else "")
                  + " —— 右下角的下载按钮可以把它从云端取进来。"))
+        elif _fund_zone and not self._items:
+            self.lbl_status.setText(
+                "本分区当前为空 —— 点「抓取最新财报…」或「抓取当前估值」建立第一份数据。")
+
+    def _run_fundamentals(self):
+        """按当前分区启动财报/估值抓取（网络在 data 层 worker 里）。"""
+        zone = self._current_zone
+        if self._fund_worker is not None and self._fund_worker.isRunning():
+            QMessageBox.information(self, "正在抓取", "上一轮抓取还没结束，请稍等。")
+            return
+        if zone == ZONE_FIN_REPORT:
+            default = latest_report_date().isoformat()
+            text, ok = QInputDialog.getText(
+                self, "抓取财报",
+                "报告期（YYYY-MM-DD，默认最近已过披露截止日的报告期）：",
+                text=default)
+            if not ok:
+                return
+            raw = str(text or "").strip().replace("/", "-")
+            try:
+                if len(raw) == 8 and raw.isdigit():
+                    key = datetime.strptime(raw, "%Y%m%d").strftime("%Y-%m-%d")
+                else:
+                    key = datetime.strptime(raw, "%Y-%m-%d").strftime("%Y-%m-%d")
+            except ValueError:
+                QMessageBox.warning(self, "报告期格式不对",
+                                    "请输入 YYYY-MM-DD（如 2026-09-30）或 YYYYMMDD。")
+                return
+            worker = FundamentalsWorker("fin_report", report_date=key, parent=self)
+            label = f"财报 {key}"
+        elif zone == ZONE_VALUATION:
+            try:
+                symbols = list(self.main_win.engine.list_stock_symbols())
+            except Exception:                  # noqa: BLE001
+                symbols = []
+            if not symbols:
+                QMessageBox.information(self, "没有标的",
+                                        "花名册为空，先同步花名册后再抓估值。")
+                return
+            key = datetime.now().strftime("%Y-%m-%d")
+            worker = FundamentalsWorker("valuation", symbols=symbols, asof=key, parent=self)
+            label = f"估值 {key}"
+        else:
+            return
+        self._fund_worker = worker
+        worker.finished_ok.connect(self._on_fundamentals_ok)
+        worker.failed.connect(self._on_fundamentals_failed)
+        self.btn_fund.setEnabled(False)
+        self.lbl_status.setText(f"正在抓取{label}…（网络请求，可能需要十几秒）")
+        worker.start()
+
+    def _on_fundamentals_ok(self, rep: dict):
+        self.btn_fund.setEnabled(True)
+        self._refresh_zones()
+        self._scan_current_zone()
+        self.lbl_status.setText(str(rep.get("message") or "抓取完成"))
+
+    def _on_fundamentals_failed(self, reason: str):
+        self.btn_fund.setEnabled(True)
+        self.lbl_status.setText(f"抓取失败：{reason}")
+        QMessageBox.warning(self, "抓取失败", str(reason))
 
     # ==========================================
     # 删除（单条/批量）

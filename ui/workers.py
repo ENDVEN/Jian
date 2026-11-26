@@ -41,9 +41,9 @@ from ui.workers_imports import FuturesImportWorker
 from ui.workers_scan import (CalendarWorker, ConstituentsWorker,
                              CrossSectionWorker, ReadinessWorker, ScanWorker,
                              StartupCheckWorker)
-from ui.workers_sync import (IndustryMapWorker, IndustryPoolWorker,
-                             RosterSyncWorker, SingleSyncWorker,
-                             SpotValuationWorker)
+from ui.workers_sync import (FundamentalsWorker, IndustryMapWorker,
+                             IndustryPoolWorker, RosterSyncWorker,
+                             SingleSyncWorker, SpotValuationWorker)
 from ui.workers_throttle import (RateGovernor, _CAL_UNSET, _load_calendar_safely,
                                  inject_expected_latest)
 
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "ScanWorker", "SyncWorker", "DailySnapshotWorker", "RosterSyncWorker", "SingleSyncWorker",
-    "SpotValuationWorker", "IndustryMapWorker", "IndustryPoolWorker",
+    "SpotValuationWorker", "FundamentalsWorker", "IndustryMapWorker", "IndustryPoolWorker",
     "NetSelfCheckWorker", "CacheCleanWorker", "UpdateCheckWorker",
     "BacktestRunWorker", "ParamSweepWorker", "PoolSweepWorker",
     "ConstituentsWorker", "FuturesImportWorker", "CrossSectionWorker",

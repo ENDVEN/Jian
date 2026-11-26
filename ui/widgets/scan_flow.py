@@ -30,6 +30,7 @@ from ui import settings_registry as reg             # ★v6.74：设置项默认
 from ui.widgets.scan_enrich_flow import ScanEnrichMixin
 from data.backtest_archive import KIND_M2, SOURCE_AUTO, BacktestArchive, build_scan_record
 from data.industry_store import get_industry_store
+from data.market_db import DataLakeManager
 from data.scan_store import kline_zone_dir
 from data.sync_service import MarketSyncService
 from data.watchlist_store import WatchlistStore
@@ -519,6 +520,34 @@ class ScanFlow(ScanEnrichMixin):
             return None
         return p._valuation if pd.Timestamp(stamp).normalize() == p._valuation_date else None
 
+    def _roe_for(self, stamp):
+        """读 <= 当前查看日的最近一期财报 ROE；返回 `(map, report_date)`。"""
+        p = self.page
+        try:
+            lake = DataLakeManager()
+            day = pd.Timestamp(stamp).strftime("%Y-%m-%d")
+            dates = [d for d in lake.list_zone("fin_report") if str(d) <= day]
+            if not dates:
+                return {}, ""
+            report = max(dates)
+            cache = getattr(p, "_roe_cache", None)
+            if cache and cache[0] == report:
+                return cache[1], report
+            df = lake.load_data("fin_report", report)
+            if df is None or df.empty or "symbol" not in df.columns or "roe" not in df.columns:
+                return {}, report
+            out = {}
+            for row in df[["symbol", "roe"]].itertuples(index=False):
+                try:
+                    if row.roe is not None and not pd.isna(row.roe):
+                        out[str(row.symbol)] = float(row.roe)
+                except (TypeError, ValueError):
+                    continue
+            p._roe_cache = (report, out)
+            return out, report
+        except Exception:                      # noqa: BLE001 —— 财报读不到不影响扫描
+            return {}, ""
+
     def _maybe_note_data_gap(self, outcome) -> None:
         """★v6.74 S2-4：**首次扫描提示**（设置页可关）——很多标的「数据不足」时给下一步建议。
 
@@ -554,6 +583,31 @@ class ScanFlow(ScanEnrichMixin):
             return
         if p._valuation_date == latest:                     # 这份最新日已取过，不重复请求
             return
+        # ★P4-2：优先用数据管理页已抓的**同日**估值快照（周末/节假日也可复用）。
+        try:
+            _snap = DataLakeManager().load_data("valuation", latest.strftime("%Y-%m-%d"))
+            if _snap is not None and not _snap.empty and "symbol" in _snap.columns:
+                p._valuation = {
+                    str(r.symbol): {"pe": getattr(r, "pe", None),
+                                    "pb": getattr(r, "pb", None),
+                                    "total_mktcap": getattr(r, "total_mktcap", None)}
+                    for r in _snap.itertuples(index=False)
+                }
+                p._valuation_date = latest
+                self.refresh()
+                return
+        except Exception:                                  # noqa: BLE001
+            pass
+        # 没有同日快照时，**只有行情基准日就是今天**才允许抓“当前值”；
+        # 否则当前 PE/PB 是今天/未来的值，贴到历史基准日就是伪造历史。
+        today = pd.Timestamp.today().normalize()
+        if latest != today:
+            p._valuation, p._valuation_date = None, None
+            _note = (f" · ⚠ 当前估值是 {today.date()} 值，行情基准日 {latest.date()} "
+                     f"不一致 ⇒ PE/PB 留 —")
+            if "当前估值是" not in (p.lbl_receipt.text() or ""):
+                p.lbl_receipt.setText((p.lbl_receipt.text() or "") + _note)
+            return
         if p._valuation_worker is not None and p._valuation_worker.isRunning():
             return
         job = p._valuation_guard.next()
@@ -570,10 +624,8 @@ class ScanFlow(ScanEnrichMixin):
         if not p._valuation_guard.accept(token):
             return                                          # 迟到的旧回包丢弃
         if data:
-            dates = getattr(p._outcome.result, 'dates', None) if p._outcome else None
             p._valuation = data
-            p._valuation_date = (pd.Timestamp(dates[-1]).normalize()
-                                 if dates is not None and len(dates) else None)
+            p._valuation_date = pd.Timestamp.today().normalize()   # 当前值只属于今天
             self.refresh()                                  # 重画带上估值（不重测列宽）
 
     # ★v6.74 补全调度 / 行业分批 / 补全回执 → `ui/widgets/scan_enrich_flow.py`
@@ -604,6 +656,7 @@ class ScanFlow(ScanEnrichMixin):
         same_day = (stamp == outcome.result.asof) or outcome.result.asof is None
         counts = outcome.counts_on(stamp)
         status = outcome.status_on(stamp)
+        roe_map, roe_date = self._roe_for(stamp) if same_day else ({}, "")
         p._result.render(
             counts, status,
             detail=outcome.result.detail if same_day else None,
@@ -611,7 +664,7 @@ class ScanFlow(ScanEnrichMixin):
             names=p._names, elapsed_ms=outcome.elapsed_ms, cached=outcome.cached,
             date_label=str(stamp.date()), scope_label=p.cb_scope.currentText().replace('…', ''),
             valuation=self._valuation_for(stamp), industry=get_industry_store().as_map(),
-            resize=resize)
+            roe=roe_map, roe_date=roe_date, resize=resize)
         p.lbl_day.setText(str(stamp.date()))
         p.lbl_cached.setText('缓存命中（未重算）' if outcome.cached else '')
         p.lbl_day.setToolTip('在交易日轴上 ◀ ▶ 移动是**零成本**的（读缓存矩阵，D3）。\n'

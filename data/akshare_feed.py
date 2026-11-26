@@ -11,6 +11,8 @@ from core.utils import MINUTE_PERIODS, normalize_period
 from data import em_market
 from data.asset_codes import is_fund_code
 from data.etf_adjust import compute_etf_qfq
+from data.fundamentals import (normalize_fin_report, normalize_valuation,
+                               report_date_arg)
 from data.quality import check_ohlcv
 
 # ==========================================
@@ -364,6 +366,35 @@ class AkShareFeed:
                      int((out["kind"] == "etf").sum()),
                      int((out["kind"] == "lof").sum()), len(out))
         return out
+
+    @staticmethod
+    def fetch_fin_report(report_date) -> pd.DataFrame:
+        """按**报告期**批量拉东财业绩报表（`stock_yjbb_em`）→ 标准财报列。
+
+        只做一次全市场请求（接口内部约 12 页）；失败返回空表并写错误回执。
+        不下沉到逐只股票请求，避免 5000 次额度消耗。
+        """
+        note_fetch_error("")
+        try:
+            arg = report_date_arg(report_date)
+            df = ak.stock_yjbb_em(date=arg)
+        except Exception as e:                  # noqa: BLE001
+            logging.warning("财报批量拉取失败 [%s]: %s", report_date, e)
+            note_fetch_error(f"财报源: {e}")
+            return pd.DataFrame()
+        if df is None or df.empty:
+            return pd.DataFrame()
+        out = normalize_fin_report(df, report_date)
+        if out.empty:
+            note_fetch_error("财报源返回空表（报告期可能尚未披露）")
+        return out
+
+    @staticmethod
+    def fetch_valuation_snapshot(symbols, asof=None) -> pd.DataFrame:
+        """当前估值快照（PE/PB/总市值）→ 标准列；`date` 固定为 asof，不补历史。"""
+        ts = pd.Timestamp(asof) if asof is not None else pd.Timestamp.today()
+        raw = AkShareFeed.fetch_market_spot_valuation(symbols)
+        return normalize_valuation(raw, ts)
 
     @staticmethod
     def fetch_market_spot_daily(symbols=None) -> pd.DataFrame:

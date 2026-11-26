@@ -61,6 +61,7 @@ class ScanView(QWidget):
         self._valuation = None                         # ★P5 全市场当前估值快照 {symbol:{pe,pb,total_mktcap}}
         self._valuation_date = None                    # 这份估值对应的基准日（= 数据最新交易日）
         self._valuation_worker = None                  # 后台估值拉取线程
+        self._roe_cache = None                         # (报告期, {symbol: roe}) 懒读缓存
         self._valuation_guard = JobGuard()             # 估值回包竞态守卫（与扫描互不干扰）
         self._industry_worker = None                   # ★P6 后台行业映射拉取线程
         self._industry_guard = JobGuard()

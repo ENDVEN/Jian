@@ -494,6 +494,14 @@ capabilities:
 - 独立 `fin_report` / `valuation_daily`；带 `report_date / announce_date`；
 - PE/PB 是“当前值”，只在与最新交易日一致时展示；历史估值不伪造。
 
+**P4-2 数据层已落地（2.13 后续工作区）**：`data/fundamentals.py` 纯整形 + 报告期推导；
+`AkShareFeed.fetch_fin_report()` 按报告期拉全市场；`MarketSyncService.refresh_fin_report()` /
+`refresh_valuation_daily()` 写 `fin_report/<report_date>.parquet` / `valuation/<asof>.parquet`；
+数据管理页提供「抓取最新财报…」「抓取当前估值」入口。
+**M2 + 组合展示层已接**：M2 新增 `ROE%(报告期)` 列（tooltip 写明报告期），并优先读取本地
+`valuation/<asof>.parquet`；缺失才走原来的后台上网。组合持仓表追加 PE/PB/ROE 三列：
+估值只认组合末日同日快照，ROE 取报告期 ≤ 组合末日的最近一期；ETF/缺失一律 `—`。
+
 #### P4-3 港股 / P4-4 期货
 
 - 港股：`hk_daily` 独立；港历、港币、汇率字段；不混 A 股；
@@ -620,8 +628,8 @@ capabilities:
 - [x] P3-3：scheduler 内核（独立 channel、优先级、自适应、熔断；预算不绕过）
 - [x] P3-4：Catalog UI + 盘后 15:10 检查 + scheduler（东财/Sina/Tencent）+ DownloadHub 优先级
 - [ ] P3-4：盘后 15:10 预取 + catalog 驱动的启动检查 + 数据管理页
-- [ ] P4-1：ETF/LOF 独立 `etf_daily` + 本地等比前复权
-- [ ] P4-2：财报/ROE/PE/PB 按报告期批量
+- [x] P4-1：ETF/LOF 独立 `etf_daily` + 本地等比前复权
+- [x] P4-2：财报/ROE/PE/PB 数据层 + 数据管理入口 + M2/组合展示；登录后全市场估值实测 5849 只
 - [ ] P4-3：港股独立 `hk_daily`（港历/港币/汇率）
 - [ ] P4-4：期货独立 `futures_daily`（主力/合约、无复权）
 - [ ] P4-5：分钟线只做自选/当前标的按需

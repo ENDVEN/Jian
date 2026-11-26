@@ -15,7 +15,7 @@ from data.sync_service import (MarketSyncService, ThrottlePolicy, ZONE_KLINE,
 from ui.workers_throttle import inject_expected_latest
 
 __all__ = ["RosterSyncWorker", "SingleSyncWorker", "SpotValuationWorker",
-           "IndustryMapWorker", "IndustryPoolWorker"]
+           "IndustryMapWorker", "IndustryPoolWorker", "FundamentalsWorker"]
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +100,36 @@ class SingleSyncWorker(QThread):
                 "message": f"同步失败：{type(e).__name__}: {e}",
             }
         self.finished.emit(result)
+
+
+class FundamentalsWorker(QThread):
+    """按报告期抓财报 / 按 asof 抓当前估值（DATA-PLATFORM P4-2）。"""
+
+    finished_ok = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, kind: str, report_date: str = "", symbols=None,
+                 asof=None, parent=None):
+        super().__init__(parent)
+        self._kind = str(kind)
+        self._report_date = report_date
+        self._symbols = list(symbols or [])
+        self._asof = asof
+
+    def run(self):
+        try:
+            svc = MarketSyncService()
+            if self._kind == "fin_report":
+                rep = svc.refresh_fin_report(self._report_date)
+            else:
+                rep = svc.refresh_valuation_daily(self._symbols, asof=self._asof)
+        except Exception as e:                  # noqa: BLE001 —— 异常绝不穿透 QThread
+            self.failed.emit(f"{type(e).__name__}: {e}")
+            return
+        if rep.get("ok"):
+            self.finished_ok.emit(rep)
+        else:
+            self.failed.emit(str(rep.get("message") or rep.get("reason") or "未知原因"))
 
 
 class SpotValuationWorker(QThread):

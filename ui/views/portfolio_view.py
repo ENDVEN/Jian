@@ -23,6 +23,7 @@ import os
 import time as _time
 
 import numpy as np
+import pandas as pd
 from PyQt6.QtCore import QSize, Qt
 from ui.widgets.custom_widgets import COMBO_QSS_SMALL, NoWheelComboBox
 from PyQt6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
@@ -326,16 +327,18 @@ class PortfolioView(QWidget):
         _hseg.addStretch(1)
         hl.addLayout(_hseg)
         hl.addWidget(self.hold_head)
-        # ★1.87：与样板对齐 —— 序号 / 代码 / 名称 / 仓位 / 成本 / 最新 / 盈亏（7 列）
-        self.tbl_hold = QTableWidget(0, 7)
+        # ★1.87：与样板对齐 —— 序号 / 代码 / 名称 / 仓位 / 成本 / 最新 / 盈亏
+        # ★P4-2：追加 PE / PB / ROE（财报报告期见 tooltip），不挤占原有 0–6 列。
+        self.tbl_hold = QTableWidget(0, 10)
         self.tbl_hold.setHorizontalHeaderLabels(
-            ["序号", "代码", "名称", "仓位 %", "成本", "最新", "盈亏 %"])
+            ["序号", "代码", "名称", "仓位 %", "成本", "最新", "盈亏 %",
+             "市盈率", "市净率", "ROE%(报告期)"])
         self.tbl_hold.verticalHeader().setVisible(False)
         self.tbl_hold.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tbl_hold.setStyleSheet(TABLE_HEAD_QSS)
         self.tbl_hold.setMinimumHeight(140)
         _h = self.tbl_hold.horizontalHeader()
-        for _c in (0, 1, 3, 4, 5, 6):
+        for _c in (0, 1, 3, 4, 5, 6, 7, 8, 9):
             _h.setSectionResizeMode(_c, QHeaderView.ResizeMode.ResizeToContents)
         _h.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         hl.addWidget(self.tbl_hold, 1)
@@ -952,6 +955,51 @@ class PortfolioView(QWidget):
         self._cache[key] = out
         return out
 
+    def _latest_valuation_date(self) -> str:
+        """本机最新一份估值快照日期（只读；没有 ⇒ 空串）。"""
+        try:
+            dates = [str(d) for d in self._lake.list_zone("valuation")]
+            return max(dates) if dates else ""
+        except Exception:                      # noqa: BLE001
+            return ""
+
+    def _fundamentals_for(self, asof):
+        """读组合末日对应的估值快照与最近一期财报 ⇒ `(val, roe, roe_date, val_date)`。
+
+        只认 `valuation/<组合末日>.parquet`：没有就留空（绝不拿别的日期冒充）。
+        财报取 **报告期 ≤ 组合末日** 的最近一期，并用 tooltip 写明报告期。
+        """
+        val, roe = {}, {}
+        roe_date = ""
+        if asof is None or pd.isna(asof):
+            return val, roe, roe_date, ""
+        day = pd.Timestamp(asof).strftime("%Y-%m-%d")
+        try:
+            vdf = self._lake.load_data("valuation", day)
+            if vdf is not None and not vdf.empty and "symbol" in vdf.columns:
+                for row in vdf.itertuples(index=False):
+                    val[str(row.symbol)] = {
+                        "pe": getattr(row, "pe", None),
+                        "pb": getattr(row, "pb", None),
+                    }
+        except Exception:                      # noqa: BLE001 —— 快照缺失不阻断组合
+            val = {}
+        try:
+            dates = [str(d) for d in self._lake.list_zone("fin_report") if str(d) <= day]
+            if dates:
+                roe_date = max(dates)
+                fdf = self._lake.load_data("fin_report", roe_date)
+                if fdf is not None and not fdf.empty and "roe" in fdf.columns:
+                    for row in fdf[["symbol", "roe"]].itertuples(index=False):
+                        try:
+                            if row.roe is not None and not pd.isna(row.roe):
+                                roe[str(row.symbol)] = float(row.roe)
+                        except (TypeError, ValueError):
+                            continue
+        except Exception:                      # noqa: BLE001
+            roe, roe_date = {}, ""
+        return val, roe, roe_date, (day if val else "")
+
     def caps_of(self, symbols) -> tuple:
         """`({symbol: 流通市值(元)}, [缺市值的 symbol])` —— 编辑框「市值」档的取数口（只读日线）。
 
@@ -1076,6 +1124,7 @@ class PortfolioView(QWidget):
         members = p.get("members") or []
         symbols = [str(m.get("symbol")) for m in members]
         _has_fund = any(is_fund_code(s) for s in symbols)
+        _fund_syms = {s for s in symbols if is_fund_code(s)}
         _etf_metas = {}
         if _has_fund:
             for _s in symbols:
@@ -1085,6 +1134,7 @@ class PortfolioView(QWidget):
                     _etf_metas[_s] = self._lake.etf_adjust_meta(_s) or {}
                 except Exception:              # noqa: BLE001
                     _etf_metas[_s] = {}
+        _val_map, _roe_map, _roe_date, _val_date = {}, {}, "", ""
         names = {str(m.get("symbol")): self.name_of(m.get("symbol"), m.get("name"))
                  for m in members}
         weights = {str(m.get("symbol")): float(m.get("weight") or 0.0) for m in members}
@@ -1103,6 +1153,8 @@ class PortfolioView(QWidget):
             return
 
         days, rets = build_returns(frames)
+        if days:
+            _val_map, _roe_map, _roe_date, _val_date = self._fundamentals_for(days[-1])
         missing = [s for s in symbols if s not in frames]
         if not days:
             self.nav_head.meta_label.setText("数据不足")
@@ -1111,7 +1163,9 @@ class PortfolioView(QWidget):
             self.lbl_nav_note.setText("")
             self.hold_head.meta_label.setText(f"{len(symbols)} 只 · 全部缺数据")
             self._fill_holdings(holdings_rows(symbols, names, weights, {}, {}),
-                                float(p.get("cash") or 0.0))
+                                float(p.get("cash") or 0.0),
+                                valuation=_val_map, roe=_roe_map, roe_date=_roe_date,
+                                fund_symbols=_fund_syms)
             self._render_changes_only(p)
             self._set_ov()
             return
@@ -1136,7 +1190,9 @@ class PortfolioView(QWidget):
                     except Exception:      # noqa: BLE001
                         pass
             self._fill_holdings(holdings_rows(symbols, names, weights, _fc, _lc),
-                                float(p.get("cash") or 0.0))
+                                float(p.get("cash") or 0.0),
+                                valuation=_val_map, roe=_roe_map, roe_date=_roe_date,
+                                fund_symbols=_fund_syms)
             self.hold_head.meta_label.setText(
                 f"{len(symbols)} 只 · 有数据 {len(_fc)} 只 · 合计 "
                 f"{sum(float(w) for w in weights.values()):.2f}%")
@@ -1308,7 +1364,9 @@ class PortfolioView(QWidget):
                 _imap = {}
             rows = self._group_rows(rows, lambda r: _imap.get(str(r["symbol"])) or "未分类",
                                     "未分类")
-        self._fill_holdings(rows, float(p.get("cash") or 0.0))
+        self._fill_holdings(rows, float(p.get("cash") or 0.0),
+                            valuation=_val_map, roe=_roe_map, roe_date=_roe_date,
+                            fund_symbols=_fund_syms)
         # ★1.87：指标算完**立刻回写列表那一行**（否则要再点一次才看到收益）
         _cur = str(p.get("id") or "")
         for _i in range(self.lst.count()):
@@ -1334,36 +1392,71 @@ class PortfolioView(QWidget):
         self.lbl_hold_foot.setText(
             "权重：" + _weight_label(p.get("weight_mode"))
             + "（可改 等权 / 市值 / 自定义）　·　成本价 = 组合基期收盘　·　"
-              "现金可调（默认 0%，不参与再平衡）　·　盈亏 = 最新 / 成本 − 1（区间涨跌）")
+              "现金可调（默认 0%，不参与再平衡）　·　盈亏 = 最新 / 成本 − 1（区间涨跌）"
+            + "　·　PE/PB = " + (
+                f"{_val_date} 快照" if _val_date else
+                ("本机无同日快照（最新 " + self._latest_valuation_date() + "）→ —"
+                 if self._latest_valuation_date() else "本机无估值快照 → —"))
+            + "　·　ROE = " + (f"{_roe_date} 报告期" if _roe_date else "本机无财报 → —"))
 
-    def _fill_holdings(self, rows, cash: float = 0.0) -> None:
-        """填持仓表；**现金单独一行**（样板如此，且用户强调"现金也能跑赢"）。"""
+    def _fill_holdings(self, rows, cash: float = 0.0, valuation=None, roe=None,
+                       roe_date: str = "", fund_symbols=()) -> None:
+        """填持仓表；**现金单独一行**（样板如此，且用户强调"现金也能跑赢"）。
+
+        ★P4-2：PE/PB 只认组合末日同一天的估值快照；ROE 用报告期 ≤ 组合末日的
+        最近一期财报。缺失与 ETF 一律 `—`，绝不填 0。
+        """
         rows = list(rows or [])
+        funds = {str(s) for s in (fund_symbols or ())}
         self.tbl_hold.setRowCount(len(rows) + 1)
         for r, row in enumerate(rows):
             _has_price = row.get("cost") is not None
             ok = bool(row.get("data_ok")) and _has_price
+            sym = str(row.get("symbol") or "")
             # 聚合行（按行业/按市场）本身没有单一成本价 ⇒ 显示「—」
             _cost_txt = "数据不足" if not row.get("data_ok") else (
                 f"{row['cost']:.3f}" if _has_price else "—")
             _last_txt = "数据不足" if not row.get("data_ok") else (
                 f"{row['last']:.3f}" if _has_price else "—")
-            vals = [str(r + 1), row.get("symbol") or "", row.get("name") or "",
+            _is_fund = sym in funds or is_fund_code(sym)
+            _v = (valuation or {}).get(sym) or {}
+            _pe = _v.get("pe")
+            _pb = _v.get("pb")
+            _roe = (roe or {}).get(sym)
+
+            def _fmt_num(value):
+                try:
+                    return "—" if value is None or pd.isna(value) else f"{float(value):.2f}"
+                except (TypeError, ValueError):
+                    return "—"
+
+            vals = [str(r + 1), sym, row.get("name") or "",
                     f"{float(row.get('weight') or 0):.2f}",
                     _cost_txt, _last_txt,
-                    self._pct(row.get("pnl")) if row.get("pnl") is not None else "—"]
+                    self._pct(row.get("pnl")) if row.get("pnl") is not None else "—",
+                    "—" if _is_fund else _fmt_num(_pe),
+                    "—" if _is_fund else _fmt_num(_pb),
+                    "—" if _is_fund else _fmt_num(_roe)]
             for c, txt in enumerate(vals):
                 it = QTableWidgetItem(txt)
                 if c >= 3:
                     it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                if not ok and c >= 4:
+                if not ok and 4 <= c <= 6:
                     it.setToolTip("这只票在本机数据湖里没有日线 —— 不拿 0 冒充（§10-4）")
+                elif _is_fund and c >= 7:
+                    it.setToolTip("ETF/LOF 没有 PE/PB/ROE 口径 —— 不是数据缺失")
+                elif c in (7, 8):
+                    it.setToolTip("估值快照：仅当组合末日与该快照同日时显示；没有就 —")
+                elif c == 9:
+                    it.setToolTip(
+                        f"财报报告期 {roe_date}；没有财报就 —（不拿 0 冒充）"
+                        if roe_date else "本机暂无财报报告期数据")
                 self.tbl_hold.setItem(r, c, it)
         # 现金行（永远在最后一行；0% 也显示，避免"看不见现金"）
         _cash = float(cash or 0.0)
         _cr = len(rows)
         for c, txt in enumerate(["—", "现金", "现金",
-                                 f"{_cash:.2f}", "—", "—", "—"]):
+                                 f"{_cash:.2f}", "—", "—", "—", "—", "—", "—"]):
             _it = QTableWidgetItem(txt)
             if c >= 3:
                 _it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)

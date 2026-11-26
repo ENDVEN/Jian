@@ -55,7 +55,9 @@ ZONE_INDEX = "index_daily"
 ZONE_KLINE_RAW = "kline_daily_raw"
 # ★2.12 / ETF-LOF P1-4：场内 ETF/LOF 日线独立分区。
 ZONE_ETF = "etf_daily"
-
+# ★2.13 / DATA-PLATFORM P4-2：财报按报告期、估值按 asof 日存。
+ZONE_FIN_REPORT = "fin_report"
+ZONE_VALUATION = "valuation"
 # ★v6.21 / §7-B6 STEP 3（= §7 D3 分钟周期）：**分钟线分区**。
 # 【为什么单独分区 + 按档位分键】分钟各档位的历史深度不同（实测 1m≈9 天 / 60m≈493 天），
 # 同一标的的 1m 与 5m **无法互相推导** ⇒ 必须各存一份。
@@ -66,7 +68,8 @@ MINUTE_KEY_SEP = "@"
 # ⚠ ui/ 必须从这里 import，**禁止**直接 import data.akshare_feed（§9-H 红线）
 __all__ = ["MarketSyncService", "ThrottlePolicy", "ADJUST_QFQ", "ADJUST_NONE",
            "ADJUST_CHOICES", "ADJUST_LABELS", "adjust_label", "zone_for_adjust",
-           "ZONE_KLINE", "ZONE_KLINE_RAW", "ZONE_ETF", "ZONE_INDEX", "ZONE_MIN",
+           "ZONE_KLINE", "ZONE_KLINE_RAW", "ZONE_ETF", "ZONE_FIN_REPORT",
+           "ZONE_VALUATION", "ZONE_INDEX", "ZONE_MIN",
            "estimate_seconds",
            "format_duration", "DEFAULT_DOWNLOAD_CONCURRENCY", "MAX_DOWNLOAD_CONCURRENCY",
            "short_fetch_reason", "friendly_fetch_message", "friendly_constituent_message",
@@ -692,6 +695,47 @@ class MarketSyncService:
             reason="ok", rescaled=rescaled,
             message=("OK（检测到除权/除息，已重算整段前复权历史）" if rescaled else "OK"),
         )
+        return result
+
+    def refresh_fin_report(self, report_date) -> dict:
+        """按报告期抓取全市场财报 → `fin_report/<YYYY-MM-DD>.parquet`。"""
+        result = {"ok": False, "zone": ZONE_FIN_REPORT, "key": "", "rows": 0,
+                  "reason": "", "message": ""}
+        try:
+            key = pd.Timestamp(report_date).strftime("%Y-%m-%d")
+        except Exception:
+            result.update(reason="bad_date", message=f"无效报告期: {report_date!r}")
+            return result
+        df = AkShareFeed.fetch_fin_report(key)
+        if df is None or df.empty:
+            result.update(reason="no_data", message="该报告期没有可用财报数据")
+            return result
+        if not self.lake.save_data(ZONE_FIN_REPORT, key, df):
+            result.update(reason="save_failed", message="财报落盘失败")
+            return result
+        result.update(ok=True, key=key, rows=len(df), reason="ok",
+                      message=f"已写入 {len(df)} 只（报告期 {key}）")
+        return result
+
+    def refresh_valuation_daily(self, symbols, asof=None) -> dict:
+        """抓取**当前** PE/PB/总市值 → `valuation/<asof>.parquet`（不补历史）。"""
+        result = {"ok": False, "zone": ZONE_VALUATION, "key": "", "rows": 0,
+                  "reason": "", "message": ""}
+        want = [str(s).strip() for s in (symbols or []) if str(s).strip()]
+        if not want:
+            result.update(reason="no_symbols", message="没有标的清单，无法抓取估值")
+            return result
+        key = pd.Timestamp(asof).strftime("%Y-%m-%d") if asof is not None \
+            else datetime.now().strftime("%Y-%m-%d")
+        df = AkShareFeed.fetch_valuation_snapshot(want, asof=key)
+        if df is None or df.empty:
+            result.update(reason="no_data", message="估值源没有返回数据（可能被限流/未登录）")
+            return result
+        if not self.lake.save_data(ZONE_VALUATION, key, df):
+            result.update(reason="save_failed", message="估值落盘失败")
+            return result
+        result.update(ok=True, key=key, rows=len(df), reason="ok",
+                      message=f"已写入 {len(df)} 只（{key} 当前估值快照）")
         return result
 
     @staticmethod

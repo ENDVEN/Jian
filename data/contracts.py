@@ -98,11 +98,13 @@ DATASETS = {
     "fin_report": DatasetSpec(
         "fin_report", partition="month", adjust="raw",
         required=("symbol", "report_date"),
-        optional=("announce_date", "roe", "revenue", "net_profit")),
+        optional=("announce_date", "name", "eps", "revenue", "revenue_yoy",
+                  "net_profit", "profit_yoy", "net_assets_ps", "roe",
+                  "ocf_ps", "gross_margin", "industry", "source", "fetched_at")),
     "valuation_daily": DatasetSpec(
         "valuation_daily", partition="date", adjust="raw",
         required=("symbol", "date"),
-        optional=("pe", "pb", "total_mktcap")),
+        optional=("pe", "pb", "total_mktcap", "source", "fetched_at")),
 }
 
 
