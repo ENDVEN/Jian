@@ -7,6 +7,9 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 from config import settings
+from data.asset_codes import is_fund_code
+from data.etf_adjust import (delete_etf_adjust_meta, read_etf_adjust_meta,
+                             write_etf_adjust_meta)
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +33,8 @@ class DataLakeManager:
             # 两者永远无法互相推导；放同一个文件里就只能"二选一覆盖"（切一次复权重下一遍全历史）。
             # 分区隔离还能让用户在「数据管理」里单独查看/删除其中一份（数据主权）。
             "kline_daily_raw": os.path.join(self.lake_root, "kline", "daily_raw"),
+            # ★2.12 / ETF-LOF P1-1：场内 ETF/LOF 独立分区（不复用股票日线）。
+            "etf_daily": os.path.join(self.lake_root, "etf", "daily"),
             "kline_min": os.path.join(self.lake_root, "kline", "minute"),        # 未来预留：高频分时
             
             # 2. 宏观与指数区 (Macro & Indexes)
@@ -55,6 +60,30 @@ class DataLakeManager:
             raise ValueError(f"架构错误：未注册的存储区 '{zone}'。请先在 init 中规划！")
         return os.path.join(self.zones[zone], f"{filename}.parquet")
 
+    @staticmethod
+    def daily_zone_for(symbol: str, asset_type: str = "") -> str:
+        """日线分区**唯一路由**：股票 → `kline_daily`，场内基金 → `etf_daily`。
+
+        `asset_type` 显式给出时以它为准（"etf"/"fund"/"lof"）；为空才按代码段判断。
+        这样数据管理/下载入口可先用名单确认资产类型，不靠猜。
+        """
+        kind = str(asset_type or "").strip().lower()
+        if kind in ("etf", "fund", "lof") or (not kind and is_fund_code(symbol)):
+            return "etf_daily"
+        return "kline_daily"
+
+    def load_daily(self, symbol: str, asset_type: str = "") -> pd.DataFrame:
+        """按资产类型读日线（股票 qfq / 场内基金 etf_daily）—— 组合/回测统一读口。"""
+        return self.load_data(self.daily_zone_for(symbol, asset_type), symbol)
+
+    def etf_adjust_meta(self, symbol: str) -> dict:
+        """读某只 ETF 的前复权元数据（缺失/坏文件 ⇒ 空 dict）。"""
+        return read_etf_adjust_meta(self.zones["etf_daily"], symbol)
+
+    def save_etf_adjust_meta(self, symbol: str, meta: dict) -> bool:
+        """原子写 ETF 前复权元数据；失败不影响行情文件。"""
+        return write_etf_adjust_meta(self.zones["etf_daily"], symbol, meta)
+
     def save_data(self, zone: str, filename: str, df: pd.DataFrame) -> bool:
         """
         通用极速落盘接口（★2.11：**同目录临时文件 + os.replace 原子替换**）。
@@ -65,6 +94,12 @@ class DataLakeManager:
         而 load_data 读失败静默回空表 ⇒ 用户历史被当"没有"。
         """
         if df is None or df.empty:
+            return False
+        # ★2.12 / P1-8 护栏：场内基金绝不允许再写进股票日线分区。
+        #   旧云端同步曾把 510300 同时写进 kline_daily 与 kline_daily_raw，
+        #   会污染股票清点/扫描；这里在落盘唯一入口直接拒绝。
+        if zone in ("kline_daily", "kline_daily_raw") and is_fund_code(filename):
+            logger.error("拒绝将场内基金写入股票分区 [%s/%s]；请走 etf_daily", zone, filename)
             return False
 
         import tempfile
@@ -157,6 +192,8 @@ class DataLakeManager:
             return False
         try:
             os.remove(path)
+            if zone == "etf_daily":
+                delete_etf_adjust_meta(self.zones["etf_daily"], filename)
             return True
         except PermissionError:
             logger.error(f"数据湖删除失败（文件被占用）[{zone}/{filename}]")
@@ -169,6 +206,15 @@ class DataLakeManager:
         """清空整个分区，返回 (成功删除数, 总数)"""
         names = self.list_zone(zone)
         ok = sum(1 for name in names if self.delete_data(zone, name))
+        if zone == "etf_daily":
+            # 清空时连孤儿 meta 一起收掉（delete_data 已按标的删过一遍）
+            folder = self.folder_of(zone)
+            try:
+                for name in os.listdir(folder):
+                    if name.endswith(".meta.json"):
+                        os.remove(os.path.join(folder, name))
+            except OSError:
+                pass
         return ok, len(names)
 
     def inventory(self, zone: str, with_dates: bool = True) -> list[dict]:

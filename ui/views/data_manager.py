@@ -22,10 +22,10 @@
   真实的文件读写在 data/market_db.py，真实的网络与合并在 data/sync_service.py。
   这里绝不发网络请求、绝不直接 os.remove —— 与 §10-3 保持一致。
 """
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                             QFrame, QSplitter, QListWidget, QTableWidget,
-                             QTableWidgetItem, QHeaderView, QPushButton,
+                             QFrame, QSplitter, QListWidget, QListWidgetItem,
+                             QTableWidget, QTableWidgetItem, QHeaderView, QPushButton,
                              QLineEdit, QMessageBox, QInputDialog)
 from PyQt6.QtGui import QColor, QFont
 from ui.widgets.custom_widgets import (FLAT_QSS_WIDE,      # ★v6.70 §9-F③ 样式唯一出口
@@ -33,27 +33,35 @@ from ui.widgets.custom_widgets import (FLAT_QSS_WIDE,      # ★v6.70 §9-F③ �
 
 from data.market_db import DataLakeManager
 from data.scan_store import kline_zone_dir
-from data.sync_service import (MarketSyncService, ZONE_KLINE, ZONE_KLINE_RAW,
-                               ZONE_INDEX)
+from data.sync_service import (MarketSyncService, ZONE_ETF, ZONE_KLINE,
+                               ZONE_KLINE_RAW, ZONE_INDEX)
 from ui.dialogs.bulk_download import BulkDownloadDialog
 from ui.workers import ReadinessWorker, ScanWorker
 
-# 分区中文名（顺序即左侧清单顺序）
-ZONE_ORDER = ["kline_daily", "kline_daily_raw", "index_daily", "kline_min", "macro_eco",
-              "fin_report", "valuation", "sentiment", "hot_topic"]
+# 分区按“资产/用途”分组：同一类数据排在一起，不再把基金混进股票、把宏观混进财报。
+# 左栏会渲染组标题；组内顺序 = 日常使用频率（股票日线 → 基金 → 指数/分钟 → 基本面 → 另类）。
+ZONE_GROUPS = (
+    ("股票行情", ("kline_daily", "kline_daily_raw")),
+    ("场内基金", ("etf_daily",)),
+    ("指数与分钟", ("index_daily", "kline_min")),
+    ("基本面", ("fin_report", "valuation", "macro_eco")),
+    ("另类数据", ("sentiment", "hot_topic")),
+)
+ZONE_ORDER = [zone for _group, zones in ZONE_GROUPS for zone in zones]
 ZONE_LABELS = {
-    "kline_daily": "日线行情",
-    "kline_daily_raw": "日线行情 (不复权)",
+    "kline_daily": "股票日线 (前复权)",
+    "kline_daily_raw": "股票日线 (不复权)",
+    "etf_daily": "场内基金日线",
     "index_daily": "大盘/行业指数",
-    "kline_min": "分钟行情 (1/5/15/30/60 分)",
-    "macro_eco": "宏观经济",
+    "kline_min": "股票分钟线",
     "fin_report": "财务报表",
     "valuation": "每日估值",
+    "macro_eco": "宏观经济",
     "sentiment": "市场情绪",
     "hot_topic": "热门题材",
 }
-# 当前具备"联网同步"能力的区（v6.13 起含"不复权日线"：它同样走 MarketSyncService）
-SYNCABLE = (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_INDEX)
+# 当前具备"联网同步"能力的区（v6.13 起含"不复权日线"；★2.12 起含场内基金）
+SYNCABLE = (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF, ZONE_INDEX)
 
 _COLUMNS = ["☑", "标的", "行数", "起始", "结束", "大小", "更新时间"]
 _COL_CHECK, _COL_NAME = 0, 1
@@ -293,19 +301,38 @@ class DataManagerView(QWidget):
         stats = self.lake.zone_stats()
         self.zone_list.blockSignals(True)
         self.zone_list.clear()
-        for zone in ZONE_ORDER:
-            info = stats.get(zone, {"count": 0, "bytes": 0})
-            label = ZONE_LABELS.get(zone, zone)
-            self.zone_list.addItem(f"{label}  ({zone})\n{info['count']} 项 · {_fmt_bytes(info['bytes'])}")
+        self._zone_rows = {}
+        row = 0
+        for group, zones in ZONE_GROUPS:
+            head = QListWidgetItem(group)
+            head.setFlags(Qt.ItemFlag.NoItemFlags)      # 组标题不可选，避免被当成分区
+            head.setForeground(QColor("#8A94A6"))
+            _f = head.font()
+            _f.setBold(True)
+            head.setFont(_f)
+            head.setSizeHint(QSize(0, 24))
+            self.zone_list.addItem(head)
+            row += 1
+            for zone in zones:
+                info = stats.get(zone, {"count": 0, "bytes": 0})
+                label = ZONE_LABELS.get(zone, zone)
+                item = QListWidgetItem(
+                    f"{label}  ({zone})\n{info['count']} 项 · {_fmt_bytes(info['bytes'])}")
+                item.setData(Qt.ItemDataRole.UserRole, zone)
+                self.zone_list.addItem(item)
+                self._zone_rows[zone] = row
+                row += 1
         self.zone_list.blockSignals(False)
-        self.zone_list.setCurrentRow(ZONE_ORDER.index(self._current_zone))
+        self.zone_list.setCurrentRow(self._zone_rows.get(self._current_zone, 0))
         total = sum(v["bytes"] for v in stats.values())
         self.lbl_root.setText(f"{self.lake.lake_root}　·　总占用 {_fmt_bytes(total)}")
 
     def _on_zone_changed(self, row: int):
-        if row < 0 or row >= len(ZONE_ORDER):
-            return
-        self._current_zone = ZONE_ORDER[row]
+        item = self.zone_list.item(row) if row >= 0 else None
+        zone = str(item.data(Qt.ItemDataRole.UserRole) or "") if item is not None else ""
+        if zone not in ZONE_LABELS:
+            return                                      # 组标题/空行：不触发扫描
+        self._current_zone = zone
         self._scan_current_zone()
 
     def _rescan(self):
@@ -349,6 +376,19 @@ class DataManagerView(QWidget):
 
     def _update_coverage(self, zone: str, items: list) -> None:
         """先给文件计数，再由后台体检补正式三态（只读 footer，不联网）。"""
+        if zone == ZONE_ETF:
+            # 基金没有“行业/就绪度”这套股票口径；这里只报本地基金数 vs 基金名册。
+            try:
+                total = len(self.main_win.engine.list_fund_symbols())
+            except Exception:                  # noqa: BLE001
+                total = 0
+            if total > 0:
+                self.lbl_coverage.setText(
+                    f"本地覆盖 {len(items)}/{total} 只 · 场内基金")
+            else:
+                self.lbl_coverage.setText(
+                    f"本地 {len(items)} 只 · 场内基金（基金名册为空，先同步花名册）")
+            return
         if zone != ZONE_KLINE:
             self.lbl_coverage.setText(f"本地 {len(items)} 只")
             return

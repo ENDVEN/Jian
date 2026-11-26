@@ -23,8 +23,6 @@ import re
 
 from PyQt6.QtWidgets import QMessageBox
 
-from data.akshare_feed import is_stock_code
-
 __all__ = ["CACHED_SUFFIX", "ROSTER_EMPTY_GUIDE", "decide_keyword",
            "normalize_stock_code", "offer_roster_sync", "pick_symbol",
            "roster_empty", "symbol_hint"]
@@ -78,9 +76,12 @@ def decide_keyword(keyword: str, hits, *, roster_empty: bool) -> tuple[str, str,
 
 
 def roster_empty(page) -> bool:
-    """花名册（A 股那半边）是否为空 —— 走门面；**异常一律当"空"**（宁可多给引导，也别给死路）。"""
+    """股票与基金名册都为空才算空 —— 只缺基金时仍可按 ETF 名称搜。"""
     try:
-        return not page.main_win.engine.list_stock_symbols()
+        eng = page.main_win.engine
+        stocks = eng.list_stock_symbols()
+        funds = eng.list_fund_symbols() if callable(getattr(eng, "list_fund_symbols", None)) else []
+        return not stocks and not funds
     except Exception:  # noqa: BLE001 —— 门面抽风不该把"给用户的出口"也一起弄没
         return True
 
@@ -105,8 +106,11 @@ def offer_roster_sync(page) -> bool:
 
     def _on_ok(rep: dict) -> None:
         state["ok"] = True
+        fund_txt = (f" + {rep.get('fund_total', 0)} 只场内基金"
+                    if rep.get("fund_ok") else "")
         state["msg"] = (f"已同步 {rep.get('a_share', 0)} 只 A 股 + "
-                        f"{rep.get('futures', 0)} 只期货（{rep.get('elapsed', 0):.1f} 秒）。")
+                        f"{rep.get('futures', 0)} 只期货{fund_txt}"
+                        f"（{rep.get('elapsed', 0):.1f} 秒）。")
         dlg.close()
 
     def _on_bad(reason: str) -> None:
@@ -149,7 +153,13 @@ def pick_symbol(page, keyword: str, *, lake=None):
         QMessageBox.information(page, "提示", "请输入股票代码或名称。")
         return None
     try:
-        hits = page.main_win.engine.search_symbol(keyword)
+        engine = page.main_win.engine
+        hits = engine.search_symbol(keyword)
+        if hits is None or hits.empty:
+            fund_hits = (engine.search_fund_symbol(keyword)
+                         if callable(getattr(engine, "search_fund_symbol", None)) else None)
+            if fund_hits is not None and not fund_hits.empty:
+                hits = fund_hits
     except Exception as e:                       # noqa: BLE001 —— 查询失败也要给出路
         QMessageBox.warning(page, "查询失败",
                             f"查花名册时出错：{e}\n\n可以直接输 6 位代码（如 600519）试试。")
@@ -166,12 +176,30 @@ def pick_symbol(page, keyword: str, *, lake=None):
                             f"花名册里没有 '{keyword}'。\n\n"
                             "试试 6 位代码（如 600519），或核对名称是否写全。")
         return None
-    if not is_stock_code(symbol):
-        QMessageBox.warning(page, "仅支持A股", f"'{name or symbol}' 不是A股标的。")
+    if not str(symbol or "").isdigit():
+        QMessageBox.warning(page, "仅支持A股/场内基金", f"'{name or symbol}' 不支持。")
         return None
 
-    cached = bool(lake.exists("kline_daily", symbol)) if lake is not None else False
+    # ★2.12：直通代码也查一次股票+基金名册，510300 能补出「沪深300ETF」。
+    resolved = None
+    if callable(getattr(engine, "resolve_symbol", None)):
+        try:
+            resolved = engine.resolve_symbol(symbol)
+        except Exception:                       # noqa: BLE001
+            resolved = None
+    if resolved:
+        name = str(resolved.get("name") or name or "")
+
+    zone = "kline_daily"
+    if lake is not None and callable(getattr(lake, "daily_zone_for", None)):
+        try:
+            zone = lake.daily_zone_for(symbol)
+        except Exception:                       # noqa: BLE001
+            zone = "kline_daily"
+    cached = bool(lake.exists(zone, symbol)) if lake is not None else False
     if state == "direct":
+        if resolved:
+            return symbol, name or symbol, symbol_hint(name or symbol, symbol, cached)
         # 名称待补：**绝不编造**（§10-4）——直通给的是代码，名字等花名册同步后自然补齐
         return symbol, name or symbol, (f"{symbol}（花名册未命中 ⇒ 按代码直通；"
                                         f"同步花名册后名称会自动补齐）"

@@ -201,11 +201,20 @@ def market_mix(members, cash: float = 0.0) -> list:
     return out
 
 
-def industry_mix(members, industry_map: dict = None, cash: float = 0.0) -> list:
-    """行业分布：`[(行业名, pct)]`，**找不到行业 ⇒ 「未分类」**（不猜、不丢）。"""
+def industry_mix(members, industry_map: dict = None, cash: float = 0.0,
+                 fund_symbols=()) -> list:
+    """行业分布：`[(行业名, pct)]`，找不到行业 ⇒ 「未分类」（不猜、不丢）。
+
+    ★2.12：场内基金没有行业口径 ⇒ 单独记「未分类（场内基金）」，
+    与普通个股的「未分类」分开，界面不再把 ETF 当成"行业数据缺失"。
+    """
     agg = {}
+    funds = {str(s) for s in (fund_symbols or ())}
     for m in (members or []):
-        name = str((industry_map or {}).get(str(m.get("symbol"))) or "").strip() or "未分类"
+        sym = str(m.get("symbol") or "")
+        name = str((industry_map or {}).get(sym) or "").strip()
+        if not name:
+            name = "未分类（场内基金）" if sym in funds else "未分类"
         agg[name] = agg.get(name, 0.0) + float(m.get("weight") or 0.0)
     out = sorted(agg.items(), key=lambda kv: -kv[1])
     out.append(("现金", max(0.0, float(cash or 0.0))))

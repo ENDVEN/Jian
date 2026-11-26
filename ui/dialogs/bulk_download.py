@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
 
 from config import settings
 from data.akshare_feed import INDEX_PRESETS
-from data.sync_service import (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_INDEX,
+from data.sync_service import (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF, ZONE_INDEX,
                                abort_reason_text, estimate_seconds,
                                format_duration, friendly_constituent_message)
 from ui.download_hub import download_policy_from_prefs
@@ -154,6 +154,7 @@ class BulkDownloadDialog(QDialog):
             ("constituent", "指数成分股"),
             ("paste", "粘贴代码列表"),
             ("all", "全市场 A 股（来自花名册 · 数量最多）"),
+            ("fund", "场内基金 ETF/LOF（来自基金名册 · 约 2100 只）"),
         ]
         for key, text in sources:
             radio = QRadioButton(text)
@@ -335,18 +336,26 @@ class BulkDownloadDialog(QDialog):
         self.btn_resolve.setEnabled(key == "constituent")
         self.lbl_cons.setVisible(key == "constituent")
         self.txt_paste.setVisible(key == "paste")
-        # ★v6.66：指数预设走 `index_daily`，没有复权概念 ⇒ 口径选择对它无效（不是隐藏，是禁用 + 说明）
+        # ★v6.66：指数预设走 `index_daily`；ETF 源只有不复权价 ⇒ 两者都不吃口径选择
         _is_index = (key == "index_preset")
-        self.cmb_adjust.setEnabled(not _is_index)
-        self.lbl_adjust_note.setText(
-            "指数只有一种口径（指数点位本身不复权），本项不适用"
-            if _is_index else "不复权那份必须单独下 —— 否则行情页切过去只能现取")
+        _is_fund = (key == "fund")
+        self.cmb_adjust.setEnabled(not (_is_index or _is_fund))
+        if _is_index:
+            _note = "指数只有一种口径（指数点位本身不复权），本项不适用"
+        elif _is_fund:
+            _note = "ETF 源只有不复权价；本地等比前复权（P1-7）接入后再谈口径"
+        else:
+            _note = "不复权那份必须单独下 —— 否则行情页切过去只能现取"
+        self.lbl_adjust_note.setText(_note)
         self._refresh_estimate()
 
     def _zones_to_download(self) -> list:
-        """本次要写哪几个分区（★v6.66）：指数预设固定 `index_daily`；其它来源看**口径选择**。"""
-        if self._current_source() == "index_preset":
+        """本次要写哪几个分区：指数 → `index_daily`；基金 → `etf_daily`；其它看口径。"""
+        key = self._current_source()
+        if key == "index_preset":
             return [ZONE_INDEX]
+        if key == "fund":
+            return [ZONE_ETF]
         key = str(self.cmb_adjust.currentData() or "qfq")
         if key == "raw":
             return [ZONE_KLINE_RAW]
@@ -357,7 +366,7 @@ class BulkDownloadDialog(QDialog):
     @staticmethod
     def _zone_label(zone: str) -> str:
         return {ZONE_KLINE: "前复权", ZONE_KLINE_RAW: "不复权",
-                ZONE_INDEX: "指数"}.get(zone, zone)
+                ZONE_ETF: "场内基金", ZONE_INDEX: "指数"}.get(zone, zone)
 
     def _apply_scan_ready_preset(self):
         """「全市场扫描就绪」预设（D6-2）：只**填控件**，不替用户点开始 —— 下载永远手动发起。"""
@@ -382,6 +391,9 @@ class BulkDownloadDialog(QDialog):
         if key == "index_preset":
             self._zone = ZONE_INDEX
             return list(INDEX_PRESETS.keys())
+        if key == "fund":
+            self._zone = ZONE_ETF
+            return self.main_win.engine.list_fund_symbols()
 
         self._zone = ZONE_KLINE
         if key == "constituent":
@@ -441,6 +453,8 @@ class BulkDownloadDialog(QDialog):
             return "请先点击「解析成分股」"
         if key == "all":
             return "花名册为空 —— 请先运行 scripts/sync_roster.py 同步 A 股名册"
+        if key == "fund":
+            return "基金名册为空 —— 请先点「同步花名册」或运行 scripts/sync_roster.py"
         return "请先粘贴至少一个代码"
 
     def _refresh_estimate(self, *_):
@@ -469,7 +483,7 @@ class BulkDownloadDialog(QDialog):
         if not symbols:
             QMessageBox.information(self, "提示", self._empty_source_hint())
             return
-        if self._current_source() == "all" and len(symbols) > 1000:
+        if self._current_source() in ("all", "fund") and len(symbols) > 1000:
             reply = QMessageBox.question(
                 self, "确认",
                 f"即将下载 {len(symbols)} 只标的，耗时可能达到数十分钟。\n"
@@ -519,8 +533,8 @@ class BulkDownloadDialog(QDialog):
     def _source_label(self) -> str:
         """任务名（出现在下载条与队列面板里，必须让用户认得出是谁提交的）。"""
         return {"index_preset": "指数预设", "constituent": "指数成分股",
-                "paste": "粘贴代码列表", "all": "全市场 A 股"}.get(self._current_source(),
-                                                                    "批量")
+                "paste": "粘贴代码列表", "all": "全市场 A 股",
+                "fund": "场内基金 ETF/LOF"}.get(self._current_source(), "批量")
 
     # ==========================================
     # 队列回包（本弹窗只是其中一个视图：只认自己提交的那个任务）

@@ -20,8 +20,8 @@ verified: auto
 | `core/backtest.py` | 单股事件模式回测引擎 (A股仅做多 LONG)。 | 14 | 558 |
 | `core/conditions.py` | 买卖条件配置 → DSL 表达式（**唯一真源**，§7-B15 SW-3 补）。 | 4 | 90 |
 | `core/cross_section.py` | M2 全市场横截面筛选 / M3 广度统计 —— 纯计算内核（§7-B1/B2 主案 · D2 / D5） | 15 | 661 |
-| `core/database.py` | — | 1 | 461 |
-| `core/engine.py` | — | 1 | 169 |
+| `core/database.py` | — | 1 | 558 |
+| `core/engine.py` | — | 1 | 246 |
 | `core/formula/__init__.py` | 通达信(优先)/Pine 兼容 公式引擎。 | 3 | 41 |
 | `core/formula/draw.py` | 公式绘图的契约层（IR）—— 引擎侧唯一「绘图语义」定义处（§7-B3 B① · P1）。 | 6 | 143 |
 | `core/formula/parser.py` | 通达信(兼容类 Pine)公式方言的 语法分析器 (Parser)。 | 10 | 180 |
@@ -31,7 +31,7 @@ verified: auto
 | `core/index_regimes.py` | 参数稳健性研究（§7-B15）· 上证指数切块（SW-2）。 | 19 | 277 |
 | `core/indicators.py` | — | 1 | 71 |
 | `core/param_sweep.py` | 参数稳健性研究（§7-B15）· 编排层（SW-3）。 | 10 | 277 |
-| `core/portfolio_stats.py` | 🧺 组合的**统计内核**（★1.85 / §7-B17 **P1**）—— 纯计算，零 Qt、零 IO。 | 15 | 293 |
+| `core/portfolio_stats.py` | 🧺 组合的**统计内核**（★1.85 / §7-B17 **P1**）—— 纯计算，零 Qt、零 IO。 | 15 | 301 |
 | `core/portfolio_sweep.py` | 组合层级的**池化研究**（★1.85 / §7-B17 **P4**）—— 纯计算，零 Qt、零 IO。 | 6 | 131 |
 | `core/preferences.py` | 用户偏好持久化 (User Preferences Store)。 | 1 | 153 |
 | `core/relation_stats.py` | ★1.73 / §7-B16 期 0：把 M3「与指数的关系」这件事的**判据与切分**收成纯函数。 | 13 | 381 |
@@ -41,19 +41,21 @@ verified: auto
 | `core/updater.py` | — | 1 | 57 |
 | `core/utils.py` | 通用无副作用工具函数集合 (Pure Helpers)。 | 24 | 369 |
 | `data/__init__.py` | — | 0 | 0 |
-| `data/akshare_feed.py` | — | 8 | 716 |
+| `data/akshare_feed.py` | — | 8 | 882 |
 | `data/annotations.py` | 用户手绘标注：对象模型 + 持久化 CRUD（§7-B3 ④ · P6）。 | 19 | 524 |
-| `data/backfill.py` | 历史补全计划（★2.05 / DATA-PLATFORM P1）。 | 4 | 109 |
+| `data/asset_codes.py` | 资产代码分类（★2.12 / ETF-LOF P1-1）。 | 2 | 22 |
+| `data/backfill.py` | 历史补全计划（★2.05 / DATA-PLATFORM P1）。 | 4 | 122 |
 | `data/backtest_archive.py` | 回测结果历史存档 (v1.37 / §7-A4) —— 每次回测落一份**不可变快照**。 | 9 | 556 |
 | `data/bootstrap_once.py` | 一次性全历史 bootstrap 授权（★2.06 / DATA-PLATFORM P2）。 | 8 | 67 |
-| `data/catalog.py` | 数据目录（★2.09 / DATA-PLATFORM P3-1）。 | 2 | 167 |
-| `data/contracts.py` | 数据平台契约（★2.09 / DATA-PLATFORM P3-1）。 | 4 | 94 |
-| `data/daily_store.py` | 日快照中转（★2.05 / DATA-PLATFORM P1）。 | 7 | 116 |
+| `data/catalog.py` | 数据目录（★2.09 / DATA-PLATFORM P3-1）。 | 3 | 175 |
+| `data/contracts.py` | 数据平台契约（★2.09 / DATA-PLATFORM P3-1）。 | 4 | 95 |
+| `data/daily_store.py` | 日快照中转（★2.05 / DATA-PLATFORM P1）。 | 7 | 122 |
 | `data/data_feed.py` | 交易账单解析层 (Bill Parsing Layer)。 | 9 | 365 |
 | `data/em_auth.py` | 东财**登录态凭据**的唯一出口（★v6.73）—— 存储、有效性判据、Cookie 头、每日预算。 | 17 | 206 |
 | `data/em_history.py` | 东财单只历史直连（登录档，★2.06 / DATA-PLATFORM P2）。 | 2 | 83 |
-| `data/em_market.py` | 东财 `push2` 的**两条取数通道**（★v6.69）—— 全仓库唯一的东财行情明细出口。 | 31 | 572 |
+| `data/em_market.py` | 东财 `push2` 的**两条取数通道**（★v6.69）—— 全仓库唯一的东财行情明细出口。 | 31 | 590 |
 | `data/em_throttle.py` | 东财取数的**退避闸门**（★v6.69 起；★v6.74 改为**按通道**）—— 全仓库唯一出处。 | 16 | 169 |
+| `data/etf_adjust.py` | 场内 ETF/LOF 的**本地等比前复权**（★2.12 / ETF-LOF P1-7）。 | 9 | 160 |
 | `data/feed_cells.py` | 交割单解析的**单元格 / 工作表工具层**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 12 | 208 |
 | `data/feed_fifo.py` | 交割单解析的**数据模型 + FIFO 配对引擎**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 7 | 218 |
 | `data/feed_months.py` | 交割单的**月份推断与资金链对账**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 3 | 63 |
@@ -63,26 +65,26 @@ verified: auto
 | `data/hub_assets.py` | ƒ 函数总库的**数据层助手**（★1.61 / §7-B16 · 实现方案书 `docs/plans/done/HUB.md`）。 | 10 | 190 |
 | `data/hub_migration.py` | ƒ 函数总库的**一次性资产收编**（★1.61 / §7-B16 · H1 · 方案书 `docs/plans/done/HUB.md` §3）。 | 4 | 97 |
 | `data/industry_store.py` | M2 结果表「细分行业」本地缓存 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 79 |
-| `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 69 |
-| `data/market_db.py` | — | 2 | 208 |
+| `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 77 |
+| `data/market_db.py` | — | 2 | 264 |
 | `data/market_store.py` | 统一读门面（★2.05 / DATA-PLATFORM P1）。 | 1 | 50 |
 | `data/net_env.py` | 行情取数的**网络环境策略**（★v6.72）—— **地址族**与**代理指纹**两件事的唯一出处。 | 11 | 175 |
-| `data/planner.py` | 数据补全计划器（★2.09 / DATA-PLATFORM P3-2）。 | 4 | 123 |
-| `data/portfolio_store.py` | 🧺 组合的**存储层**（★1.85 / §7-B17 P0）。 | 7 | 216 |
+| `data/planner.py` | 数据补全计划器（★2.09 / DATA-PLATFORM P3-2）。 | 4 | 126 |
+| `data/portfolio_store.py` | 🧺 组合的**存储层**（★1.85 / §7-B17 P0）。 | 7 | 221 |
 | `data/provider_caps.py` | 匿名 / 登录能力表（★2.06 / DATA-PLATFORM P2）。 | 5 | 57 |
 | `data/provider_registry.py` | Provider 能力注册表（★2.06 / DATA-PLATFORM P2）。 | 2 | 35 |
 | `data/provider_router.py` | 历史取数 provider 顺序（★2.06 / DATA-PLATFORM P2）。 | 3 | 33 |
 | `data/quality.py` | 日线数据质量闸门（★2.07 修复 bootstrap 污染）。 | 1 | 46 |
 | `data/readiness.py` | 就绪度体检（§7-B1/B2 主案 D6-1 · v6.39）—— 扫描之前，先告诉用户 | 6 | 228 |
-| `data/roster_sync.py` | 花名册同步的**唯一入口**（app 内一键按钮 / 运维脚本共用 · ★1.70 / §11.5-125）。 | 2 | 54 |
+| `data/roster_sync.py` | 花名册同步的**唯一入口**（app 内一键按钮 / 运维脚本共用 · ★1.70 / §11.5-125）。 | 3 | 93 |
 | `data/scan_store.py` | M2 / M3 的**会话内存缓存**（§7-B1/B2 主案 D3 · v6.35） | 14 | 406 |
 | `data/scan_strategy_store.py` | M2/M3「筛选方案」本地持久化 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 90 |
-| `data/scheduler.py` | 按 provider/channel 的调度器内核（★2.09 / DATA-PLATFORM P3-3）。 | 5 | 210 |
+| `data/scheduler.py` | 按 provider/channel 的调度器内核（★2.09 / DATA-PLATFORM P3-3）。 | 5 | 226 |
 | `data/sina_market.py` | 新浪批量报价（★2.06 / DATA-PLATFORM P2 备源）。 | 5 | 95 |
 | `data/storage_maintenance.py` | 存储与维护（★v6.75 · §7-B13 · **S2-5**）—— 数据目录 / 缓存清理 / 配置导出导入的**唯一实现处**。 | 9 | 143 |
 | `data/strategy_store.py` | 回测策略本地持久化 (JSON, 位于用户数据目录，物理隔离不随代码分发)。 | 8 | 183 |
 | `data/sweep_archive.py` | 参数研究快照存档（§7-B15 SW-4）· 照抄 `data/backtest_archive.py` 范式。 | 6 | 281 |
-| `data/sync_service.py` | 行情同步服务 (Market Sync Service) —— 数据湖「增量维护」的统一门面 (v5.8)。 | 20 | 850 |
+| `data/sync_service.py` | 行情同步服务 (Market Sync Service) —— 数据湖「增量维护」的统一门面 (v5.8)。 | 20 | 866 |
 | `data/tencent_market.py` | 腾讯历史日线备源（★2.06 / DATA-PLATFORM P2）。 | 5 | 87 |
 | `data/trade_calendar.py` | A 股交易日历获取件（v6.45 / §7-B10 · 用户拍板引入真交易日历）。 | 9 | 134 |
 | `data/watchlist_change.py` | 自选分组的「组合当日涨跌」（§7-B8 R3）—— **零 Qt**：纯函数 + 一层带 TTL 的快照缓存。 | 7 | 155 |
@@ -97,31 +99,35 @@ verified: auto
 | `scripts/gen_codemap.py` | 生成 `docs/reference/MODULE_INDEX.md`：**每个 .py 一行**（路径 · 一句话 · 公共符号 · 行数）。 | 4 | 81 |
 | `scripts/probe_startup.py` | 启动耗时探针（★2.03 / ARCH-PERF P0-5）—— **同一把尺子**，不参与运行。 | 1 | 63 |
 | `scripts/repair_history.py` | 修复被 bootstrap 污染的日线（★2.07）。 | 1 | 97 |
-| `scripts/sync_roster.py` | — | 2 | 37 |
+| `scripts/sync_roster.py` | — | 2 | 48 |
 | `tests/run_smoke.py` | 一键跑两份冒烟（默认**并行**）+ 分段耗时 + 紧凑汇总（★2.04 / B1 测试提速）。 | 6 | 247 |
-| `tests/smoke_chart.py` | — | 14 | 5846 |
-| `tests/smoke_pages_overlay.py` | 「回测页 + 行情工作台」公式叠层 / 标注 / 配方 / 自选 / 周期 / 成交模型（§7-B5）的**页面级**验收（P3–P8）。 | 35 | 8929 |
-| `tests/unit/test_backfill.py` | — | 2 | 64 |
+| `tests/smoke_chart.py` | — | 14 | 5856 |
+| `tests/smoke_pages_overlay.py` | 「回测页 + 行情工作台」公式叠层 / 标注 / 配方 / 自选 / 周期 / 成交模型（§7-B5）的**页面级**验收（P3–P8）。 | 35 | 9085 |
+| `tests/unit/test_backfill.py` | — | 2 | 68 |
 | `tests/unit/test_bootstrap_once.py` | — | 1 | 33 |
-| `tests/unit/test_contracts_catalog.py` | — | 2 | 71 |
+| `tests/unit/test_contracts_catalog.py` | — | 4 | 153 |
 | `tests/unit/test_core_math_and_store.py` | 指标 / 净额 / 参数文本 / 组合成分 diff 的纯函数测试（★2.04 / B1 第四层）。 | 4 | 105 |
 | `tests/unit/test_core_p0.py` | 纯函数单元测试（★2.04 / B1 测试分层第一层）。 | 4 | 91 |
 | `tests/unit/test_daily_store.py` | — | 1 | 73 |
-| `tests/unit/test_db_isolation.py` | — | 1 | 19 |
+| `tests/unit/test_db_isolation.py` | — | 1 | 51 |
 | `tests/unit/test_em_history.py` | — | 1 | 23 |
-| `tests/unit/test_market_store.py` | — | 1 | 66 |
+| `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
+| `tests/unit/test_etf_feed.py` | — | 2 | 102 |
+| `tests/unit/test_fund_roster.py` | — | 3 | 108 |
+| `tests/unit/test_market_store.py` | — | 1 | 75 |
 | `tests/unit/test_planner.py` | — | 2 | 46 |
-| `tests/unit/test_portfolio_and_merge.py` | 组合统计 / 横截面增量续接的纯函数测试（★2.04 / B1 第三层）。 | 6 | 102 |
+| `tests/unit/test_portfolio_and_merge.py` | 组合统计 / 横截面增量续接的纯函数测试（★2.04 / B1 第三层）。 | 7 | 112 |
+| `tests/unit/test_portfolio_etf.py` | — | 2 | 68 |
 | `tests/unit/test_provider_caps.py` | — | 2 | 35 |
 | `tests/unit/test_quality.py` | — | 3 | 37 |
 | `tests/unit/test_scan_and_texts.py` | 缓存键 / 数据版本 / 批量耗时文案 / 交易日定稿的纯函数测试（★2.04 / B1 第二层）。 | 3 | 102 |
-| `tests/unit/test_scheduler.py` | — | 1 | 72 |
+| `tests/unit/test_scheduler.py` | — | 1 | 82 |
 | `tests/unit/test_scheduler_gate.py` | — | 1 | 19 |
 | `tests/unit/test_sina_market.py` | — | 1 | 54 |
 | `tests/unit/test_tencent_market.py` | — | 1 | 27 |
 | `ui/__init__.py` | — | 0 | 0 |
 | `ui/dialogs/__init__.py` | — | 0 | 0 |
-| `ui/dialogs/bulk_download.py` | 批量预下载弹窗 (v5.8 · §7-A3)。 | 2 | 524 |
+| `ui/dialogs/bulk_download.py` | 批量预下载弹窗 (v5.8 · §7-A3)。 | 2 | 538 |
 | `ui/dialogs/em_login.py` | 东财登录（**粘贴凭据**）对话框（★v6.73 / §7-B13 · S2-1）—— **唯一的登录入口**。 | 2 | 128 |
 | `ui/dialogs/fill_model_help.py` | 「成交模型怎么选？」用户教学弹窗 (v6.17 · §7-B5)。 | 1 | 139 |
 | `ui/dialogs/formula_overlay.py` | 行情页「公式叠加」编辑器（§7-B3 P4/P5 · v6.8 支持多副图）。 | 2 | 259 |
@@ -129,11 +135,11 @@ verified: auto
 | `ui/dialogs/indicator_params.py` | `⚙` 指标参数窗口（v6.24 · §7-B8 R16）—— **内置项与用户配方共用同一个组件**。 | 2 | 240 |
 | `ui/dialogs/list_manager.py` | — | 1 | 43 |
 | `ui/dialogs/manual_entry.py` | — | 1 | 181 |
-| `ui/dialogs/portfolio_edit.py` | 🧺 组合「编辑成分」对话框（★1.87 补漏：**手工增删改成分**）。 | 1 | 439 |
+| `ui/dialogs/portfolio_edit.py` | 🧺 组合「编辑成分」对话框（★1.87 补漏：**手工增删改成分**）。 | 1 | 478 |
 | `ui/dialogs/watchlist_picker.py` | 从自选股里挑选 → 批量移入某个分组（§7-B8 R2 的**第二种添加入口**）。 | 1 | 98 |
-| `ui/download_hub.py` | 全局后台下载调度器 (v1.43 · §7-B11) —— 把"下载任务"的归属从**弹窗**搬到**主窗口**。 | 2 | 458 |
-| `ui/download_jobs.py` | 下载任务的"数据与判据"件（★v6.70 / §4 体积债：从 `ui/download_hub.py` 拆出）。 | 3 | 168 |
-| `ui/main_window.py` | — | 2 | 993 |
+| `ui/download_hub.py` | 全局后台下载调度器 (v1.43 · §7-B11) —— 把"下载任务"的归属从**弹窗**搬到**主窗口**。 | 2 | 476 |
+| `ui/download_jobs.py` | 下载任务的"数据与判据"件（★v6.70 / §4 体积债：从 `ui/download_hub.py` 拆出）。 | 3 | 173 |
+| `ui/main_window.py` | — | 2 | 1006 |
 | `ui/settings_registry.py` | 设置项的**唯一真源**（★v6.73 / §7-B13 · S2 路径表 **S2-0**）。 | 37 | 579 |
 | `ui/views/__init__.py` | — | 0 | 0 |
 | `ui/views/backtest.py` | 📐 市场回测 视图 —— 策略工作台（UI 1.22 = 「样板 A」：摘要条 + 右侧遮罩抽屉 + 结果吃满）。 | 2 | 876 |
@@ -141,10 +147,10 @@ verified: auto
 | `ui/views/backtest_module.py` | 📐 市场回测 —— 模块容器（子页全部上线）： | 1 | 64 |
 | `ui/views/breadth_view.py` | 📊 M3「广度统计」—— 页面本体（§7-B1/B2 主案 STEP 5）。 | 1 | 330 |
 | `ui/views/dashboard.py` | — | 1 | 247 |
-| `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 606 |
+| `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 646 |
 | `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 115 |
 | `ui/views/param_sweep.py` | 🧪 参数研究 —— 页面装配（§7-B15 SW-5/6/7 · 薄壳 · ★v6.86 视觉返工版）。 | 1 | 397 |
-| `ui/views/portfolio_view.py` | 🧺 组合页（★1.85 / §7-B17 · **P0 已交付 + P1 净值/持仓**）。 | 2 | 1475 |
+| `ui/views/portfolio_view.py` | 🧺 组合页（★1.85 / §7-B17 · **P0 已交付 + P1 净值/持仓**）。 | 2 | 1538 |
 | `ui/views/records.py` | — | 1 | 346 |
 | `ui/views/review.py` | 🧭 复盘工作台（ReviewView）—— §9-U 版式收口 + §9-L 拆分（1.25）。 | 1 | 173 |
 | `ui/views/scan_view.py` | 🌐 M2「全市场筛选」—— 页面本体（§7-B1/B2 主案 STEP 4）。 | 1 | 215 |
@@ -162,7 +168,7 @@ verified: auto
 | `ui/widgets/annotation_shapes.py` | 画线类型的**图元规格表**（v6.25 · §7-B8 R11「30+ 类型」落地）。 | 23 | 297 |
 | `ui/widgets/annotation_tiles.py` | 画线类型目录的**可视件**（v6.24 · §7-B8 R10/R11）。 | 4 | 175 |
 | `ui/widgets/backtest_export.py` | 📐 回测结果导出（1.22 · 自 `ui/views/backtest.py` 拆出，§9-L 体积债）。 | 6 | 159 |
-| `ui/widgets/backtest_flow.py` | 📐 回测「运行流程」（1.22 自 `ui/views/backtest.py` 拆出 · §9-L 第二批后半）。 | 2 | 436 |
+| `ui/widgets/backtest_flow.py` | 📐 回测「运行流程」（1.22 自 `ui/views/backtest.py` 拆出 · §9-L 第二批后半）。 | 2 | 437 |
 | `ui/widgets/backtest_history_ui.py` | 🗂 运行历史「版式 + 渲染」（§7-A4 · v1.37 立 · **v1.46 按样板重做**）。 | 9 | 664 |
 | `ui/widgets/backtest_panes.py` | 📐 回测页「编辑卡片 + 配置抽屉」（1.22 · 样板 A 的 L3 层 · §9-L 拆分）。 | 9 | 460 |
 | `ui/widgets/backtest_preview.py` | 回测页的**只读回放 / 复用参数 / 手动存档**（★2.04 / P2 拆件）。 | 1 | 101 |
@@ -175,7 +181,7 @@ verified: auto
 | `ui/widgets/breadth_flow.py` | 📊 M3「广度统计」—— 运行流程（范围解析 / 扫描 / ⚡增量 / ⟳全量重算 / 区间切片 / 指数链）。 | 1 | 979 |
 | `ui/widgets/breadth_items.py` | 📋 M3「统计项」面板：一行一个**判定变量**（★1.73 / §7-B16 期 1）。 | 2 | 190 |
 | `ui/widgets/breadth_layout.py` | 📊 M3「广度统计」—— 版式装配（§7-B1/B2 主案 E 节 · 样板 A，与 M2 `scan_layout` 同款） | 5 | 490 |
-| `ui/widgets/breadth_plan_flow.py` | M3「多方案」流程（★1.77 从 `breadth_flow` 拆出 · RULES §4 拆件候选①）。 | 1 | 301 |
+| `ui/widgets/breadth_plan_flow.py` | M3「多方案」流程（★1.77 从 `breadth_flow` 拆出 · RULES §4 拆件候选①）。 | 1 | 303 |
 | `ui/widgets/breadth_relation_flow.py` | M3「与指数的关系」视图流程（★1.77 从 `breadth_flow` 拆出 · 拆件候选①）。 | 1 | 184 |
 | `ui/widgets/breadth_result.py` | 📊 M3「广度统计」—— 结果区状态（空态 / 忙碌态；L0 的图表本体在 `breadth_rows.BreadthRowsChart`）。 | 1 | 58 |
 | `ui/widgets/breadth_rows.py` | 📊 M3「多统计项」：**多行小图**（每项一行：柱 + 5 周均线）+ 底部固定指数副图（★1.73 / §7-B16 期 1）。 | 2 | 421 |
@@ -189,9 +195,9 @@ verified: auto
 | `ui/widgets/custom_widgets.py` | — | 24 | 781 |
 | `ui/widgets/desk_annotations.py` | ✎ 用户标注（画线）行为（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6）。 | 1 | 152 |
 | `ui/widgets/desk_chips.py` | 工具行 chips（"最近使用优先"）（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6）。 | 1 | 228 |
-| `ui/widgets/desk_data.py` | 行情取数与口径（周期 / 复权 / 分钟档位）（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6）。 | 1 | 585 |
+| `ui/widgets/desk_data.py` | 行情取数与口径（周期 / 复权 / 分钟档位）（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6）。 | 1 | 728 |
 | `ui/widgets/desk_formula.py` | ƒ 用户公式：编辑 / 编译 / 资产化 / 互送（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6）。 | 1 | 409 |
-| `ui/widgets/desk_layers.py` | 行情工作台的"渲染装配"：显示用行情 + 统一图层 + 自适应坐标轴（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6）。 | 1 | 340 |
+| `ui/widgets/desk_layers.py` | 行情工作台的"渲染装配"：显示用行情 + 统一图层 + 自适应坐标轴（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6）。 | 1 | 352 |
 | `ui/widgets/desk_layout.py` | 行情工作台的**版式装配**：顶栏两行 + 左栏（图标轨 + 四页）（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6）。 | 3 | 625 |
 | `ui/widgets/desk_panel.py` | 行情工作台的「图标轨 + 分页面板」（v6.21 · §7-B6 STEP 4）—— **纯容器、零业务**。 | 3 | 220 |
 | `ui/widgets/desk_readout.py` | 读数条的业务翻译（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 5/6）。 | 1 | 80 |
@@ -243,7 +249,7 @@ verified: auto
 | `ui/widgets/sweep_results.py` | 🧪 参数研究 —— **结果装配与渲染**（★R0 拆件；原 `ui/views/param_sweep.py` 的"统计装配 + 展示 + 存快照"）。 | 1 | 352 |
 | `ui/widgets/sweep_run_form.py` | 🧪 参数研究 —— **运行面板**（★R2 拆件；左栏第 ⑤ 步「交易次数门槛」+ 第 ⑥ 步「运行」）。 | 1 | 113 |
 | `ui/widgets/sweep_snap_card.py` | 🧪 参数研究 —— ⑨ **研究快照卡**（★R5b · 设计稿 p2 的 `#p2-hist`）。 | 2 | 294 |
-| `ui/widgets/symbol_pick.py` | 选标的的**共用件**（★用户 2026-10-01 追加需求：*"标的要像 M1 一样 —— 手输 + 额外一个「选择」按钮， | 6 | 142 |
+| `ui/widgets/symbol_pick.py` | 选标的的**共用件**（★用户 2026-10-01 追加需求：*"标的要像 M1 一样 —— 手输 + 额外一个「选择」按钮， | 6 | 170 |
 | `ui/widgets/watch_row_delegate.py` | 自选清单的**行绘制**（v6.24 · §7-B8 R15 / 2b 余项）：`名称 · 代码（右对齐）· 涨跌列`。 | 3 | 115 |
 | `ui/widgets/watch_sort_list.py` | 自选清单的**拖拽排序列表**（v6.24 · §7-B8 R15）—— 用"三道闸"防误触。 | 1 | 70 |
 | `ui/widgets/yearly_review.py` | — | 1 | 124 |
@@ -256,4 +262,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 6 | 158 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 242 个 .py 文件。
+> 共 248 个 .py 文件。

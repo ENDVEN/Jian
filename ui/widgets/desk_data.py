@@ -22,9 +22,11 @@ from PyQt6.QtWidgets import QMessageBox
 
 from core.utils import (MINUTE_DEPTH_DAYS, MINUTE_PERIODS, is_minute_period,
                         normalize_period, period_label)
-from data.sync_service import (ADJUST_QFQ, ZONE_KLINE, ZONE_KLINE_RAW, ZONE_MIN,
-                               adjust_label, friendly_fetch_message, minute_key,
-                               zone_for_adjust)
+from data.asset_codes import is_fund_code
+from data.etf_adjust import etf_adjust_reason_text
+from data.sync_service import (ADJUST_QFQ, ZONE_ETF, ZONE_KLINE, ZONE_KLINE_RAW,
+                               ZONE_MIN, adjust_label, friendly_fetch_message,
+                               minute_key, zone_for_adjust)
 from ui.download_jobs import SingleSyncGate, hub_of   # ★1.59/2.11：真源直连（不再经 hub 再导出）
 from ui.widgets import symbol_pick            # ★1.70 / §11.5-125：查标的的**唯一口径**（含代码直通）
 from ui.workers import SingleSyncWorker
@@ -53,6 +55,7 @@ class DeskData:
     #   两份数据**互推不出来**（前复权随除权整体漂移、不复权不动）⇒ 只同步一份，另一口径永远空着。
     SYNC_ZONES = (ZONE_KLINE, ZONE_KLINE_RAW)
     SYNC_ZONE_LABELS = {ZONE_KLINE: "前复权", ZONE_KLINE_RAW: "不复权",
+                        ZONE_ETF: "场内基金（本地前复权）",
                         ZONE_MIN: "分钟（真实成交价）"}
 
     def __init__(self, page):
@@ -108,8 +111,9 @@ class DeskData:
                                 f"花名册里没有 '{keyword}'。\n\n"
                                 "试试 6 位代码（如 600519），或核对名称是否写全。")
             return
-        # `hit` / `direct` 都要落进页面：直通时 name 可能是空 ⇒ 用代码当显示名（绝不编造名称）
-        p.load_symbol(symbol, name or symbol)
+        # `hit` / `direct` 都要落进页面：直通时 name 可能是空 ⇒ 交给 load_symbol
+        # 用股票/基金名册补名称（ETF 不能只显示 510300）。
+        p.load_symbol(symbol, name or "")
 
     # ==========================================
     # 取数：分区/键的**唯一入口**（防串档 · §11.5-19）
@@ -124,6 +128,9 @@ class DeskData:
         p = self.page
         if is_minute_period(p.current_period):
             return ZONE_MIN, minute_key(p.current_symbol or "", p.current_period)
+        if is_fund_code(p.current_symbol):
+            # ETF 只有 etf_daily 一份（本地前复权）；绝不能再落到 kline_daily。
+            return ZONE_ETF, str(p.current_symbol or "")
         return zone_for_adjust(p.current_adjust), str(p.current_symbol or "")
 
     def _loaded_is_minute(self) -> bool:
@@ -155,6 +162,16 @@ class DeskData:
             p.render_charts()
             p._refresh_adjust_hint()
             return False
+        if is_fund_code(p.current_symbol):
+            try:
+                _meta = p.data_lake.etf_adjust_meta(p.current_symbol) or {}
+            except Exception:                  # noqa: BLE001
+                _meta = {}
+            if not _meta:
+                _meta = {"adjust": "raw", "reason": "not_synced"}
+            _meta["is_etf"] = True
+            p.current_etf_meta = _meta
+        self._sync_period_widgets()      # ETF/股票切换时同步禁用/恢复复权控件
         zone, key = self._data_zone_and_key()
         if p.data_lake.exists(zone, key):
             df = p.data_lake.load_data(zone, key)
@@ -177,7 +194,29 @@ class DeskData:
         """
         p = self.page
         p.current_symbol = str(symbol)
-        p.current_name = str(name or p.watchlist.display_name(symbol))
+        p.current_etf_meta = {}
+        if is_fund_code(p.current_symbol):
+            try:
+                _meta = p.data_lake.etf_adjust_meta(p.current_symbol) or {}
+            except Exception:                  # noqa: BLE001
+                _meta = {}
+            if not _meta:
+                _meta = {"adjust": "raw", "reason": "not_synced"}
+            _meta["is_etf"] = True
+            p.current_etf_meta = _meta
+        _name = str(name or "").strip()
+        if not _name or _name == p.current_symbol:
+            _name = str(p.watchlist.display_name(p.current_symbol) or "").strip()
+        if not _name or _name == p.current_symbol:
+            # ★2.12：ETF 没有进入自选/花名册时，标题不能只剩代码。
+            try:
+                eng = getattr(getattr(p, "main_win", None), "engine", None)
+                resolved = eng.resolve_symbol(p.current_symbol) if eng is not None else None
+                if resolved:
+                    _name = str(resolved.get("name") or "").strip()
+            except Exception:                  # noqa: BLE001 —— 名称补不上也不阻断行情
+                _name = ""
+        p.current_name = _name or p.current_symbol
         # 顺手把自选里的名称刷新为花名册里的最新名称（旧名不当真相）
         if p.watchlist.update_name(p.current_symbol, p.current_name):
             p._refresh_watchlist()
@@ -200,7 +239,12 @@ class DeskData:
             QMessageBox.information(p, "提示", "请先搜索并选中一个标的，再进行云端同步。")
             return
         symbol = p.current_symbol
-        zones = [ZONE_MIN] if is_minute_period(p.current_period) else list(self.SYNC_ZONES)
+        if is_minute_period(p.current_period):
+            zones = [ZONE_MIN]
+        elif is_fund_code(symbol):
+            zones = [ZONE_ETF]
+        else:
+            zones = list(self.SYNC_ZONES)
         hub = hub_of(p)
         # ★2.11（用户实测）：批量任务正在抓其中一档时，旧版会把那一档**静默过滤掉**
         # ⇒ 点一次只抓到另一档（典型：全市场 qfq 日更在跑，点云端同步只来 raw）。
@@ -416,13 +460,20 @@ class DeskData:
             p.lbl_minute_depth.setText(
                 f"约可回溯 {MINUTE_DEPTH_DAYS.get(p.current_minute, 0)} 个交易日"
                 f"（新浪源上限 1970 根）")
-        # 分钟只有一种口径 ⇒ 复权**禁用 + 说明**（不是隐藏：藏起来用户会以为前复权也在生效）
-        p.seg_adjust.setEnabled(not minute_mode)
-        p.seg_adjust.setToolTip(
-            "分钟数据只有一种口径（真实成交价，不含复权），所以切到分钟时本控件不可用。"
-            if minute_mode else
-            "**前复权**（默认）：看长期趋势 / 算指标用它；**不复权**：看当年的真实价位。\n"
-            "两份数据**各存一个分区**，来回切换不覆盖、也不会重复下载。")
+        # 分钟 / ETF 都只有一份口径 ⇒ 复权**禁用 + 说明**（不是隐藏：藏起来会让人以为在生效）
+        fund_mode = is_fund_code(p.current_symbol)
+        p.seg_adjust.setEnabled(not minute_mode and not fund_mode)
+        if minute_mode:
+            _tip = "分钟数据只有一种口径（真实成交价，不含复权），所以切到分钟时本控件不可用。"
+        elif fund_mode:
+            _em = getattr(p, "current_etf_meta", {}) or {}
+            _tip = ("场内基金只有一份本地口径：" +
+                    ("本地前复权。" if _em.get("adjust") == "qfq"
+                     else "不复权（前复权闸门未通过）。"))
+        else:
+            _tip = ("**前复权**（默认）：看长期趋势 / 算指标用它；**不复权**：看当年的真实价位。\n"
+                    "两份数据**各存一个分区**，来回切换不覆盖、也不会重复下载。")
+        p.seg_adjust.setToolTip(_tip)
         p.lbl_caliber_note.setText("分钟：真实成交价口径（不含复权）" if minute_mode else "")
         # ★v6.67（用户拍板）：本按钮**一次点齐两份**（前复权 + 不复权）—— tooltip 必须说清，
         #   否则用户还会以为"只抓我当前看的那一份"（v6.66 的旧文案正是那么写的）。
@@ -443,6 +494,11 @@ class DeskData:
     def select_adjust(self, adjust: str) -> None:
         """切复权口径（分段控件与测试**同一入口**）。"""
         p = self.page
+        if is_fund_code(p.current_symbol):
+            # ETF 只有 etf_daily 一份，股票式复权切换对它无意义。
+            p.current_adjust = ADJUST_QFQ
+            p.seg_adjust.set_current(ADJUST_QFQ)
+            return
         adjust = ADJUST_QFQ if adjust is None else str(adjust)
         if adjust == p.current_adjust:
             p.seg_adjust.set_current(adjust)
@@ -462,6 +518,8 @@ class DeskData:
         硬搬过去会画在莫名其妙的位置）—— 面板会明确提示这一点。
         """
         p = self.page
+        if is_fund_code(p.current_symbol):
+            return
         p.current_adjust = adjust
         if p._annotations is not None:       # 构造期可能还没挂好（本函数先于 _build_chart_area）
             p._annotations.clear_view()       # 先清掉旧口径的线，避免"挂在错误价位"上闪一下
@@ -520,6 +578,35 @@ class DeskData:
                 "实测新浪分钟源的 adjust 参数不生效，所以不假装有'前复权分钟'。\n"
                 + (f"（本次本地命中：{zone}/{key}）\n" if loaded_from_lake else "")
                 + "「🗄 数据管理」页可单独查看/删除这一份；分钟不接批量预下载（避免高频轰炸）。")
+            return
+
+        # ---- ETF：只有 etf_daily 一份，口径由本地前复权元数据决定 ----
+        if is_fund_code(p.current_symbol):
+            zone, key = self._data_zone_and_key()
+            _em = getattr(p, "current_etf_meta", {}) or {}
+            if _em.get("adjust") == "qfq":
+                label = "本地前复权"
+                _bd = str(_em.get("boundary") or "")
+                if _bd:
+                    label += f"（{_bd} 之前不复权）"
+            else:
+                label = "不复权（" + etf_adjust_reason_text(
+                    str(_em.get("reason") or "")) + "）"
+            if failed:
+                text = f"{label} · 取数失败（可再同步一次重试）"
+            elif pending:
+                text = f"{label} · 正在从云端取这一份…"
+            elif rows:
+                text = f"{label} · {rows} 根"
+            else:
+                text = label
+            p.lbl_adjust_hint.setText(text)
+            p.lbl_adjust_hint.setToolTip(
+                f"数据湖分区：{zone}（键 {key}）\n"
+                f"复权口径：{label}\n"
+                f"分红最后事件日：{_em.get('div_last') or '—'}；"
+                f"分界日：{_em.get('boundary') or '—'}\n"
+                "场内基金只有这一份；不会与股票的前复权/不复权分区混写。")
             return
 
         zone = zone_for_adjust(p.current_adjust)

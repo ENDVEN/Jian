@@ -39,6 +39,8 @@ from core.portfolio_stats import (annualized, build_returns, holdings_rows, indu
                                   nav_with_costs,
                                   period_return)
 from core.preferences import preferences
+from data.asset_codes import is_fund_code
+from data.etf_adjust import etf_adjust_reason_text
 from data.market_db import DataLakeManager
 from ui.dialogs.portfolio_edit import PortfolioEditDialog
 from data.portfolio_store import (DEFAULT_BASE, REBALANCE_LABELS, WEIGHT_LABELS,
@@ -878,7 +880,10 @@ class PortfolioView(QWidget):
         if self._names_cache is None:
             try:
                 eng = getattr(self.main_win, "engine", None)
-                self._names_cache = dict(eng.roster_names() or {}) if eng is not None else {}
+                names = dict(eng.roster_names() or {}) if eng is not None else {}
+                if eng is not None and callable(getattr(eng, "fund_names", None)):
+                    names.update(eng.fund_names() or {})
+                self._names_cache = names
             except Exception:              # noqa: BLE001 —— 读不到就按"没名字"显示
                 self._names_cache = {}
         return self._names_cache
@@ -886,6 +891,14 @@ class PortfolioView(QWidget):
     def name_of(self, symbol: str, current: str = "") -> str:
         """名称优先用存量值，其次花名册，最后留空（不编）。"""
         return str(current or "").strip() or str(self._roster_names().get(str(symbol)) or "")
+
+    def resolve_symbol(self, code: str):
+        """组合编辑的代码核验：股票/基金名册都必须命中；异常按未命中处理。"""
+        try:
+            eng = getattr(self.main_win, "engine", None)
+            return eng.resolve_symbol(code) if eng is not None else None
+        except Exception:                          # noqa: BLE001
+            return None
 
     def _item_text(self, p: dict) -> str:
         """列表一行的文案：名称 / 累计·日 / 来源组（**没算过就写「—」**）。"""
@@ -913,14 +926,23 @@ class PortfolioView(QWidget):
         """
         syms = [str(s) for s in symbols]
         _mtime = getattr(self._lake, "file_mtime", None)      # 打桩的假湖可能没有它 ⇒ 退化为 0.0
-        key = tuple((s, float(_mtime("kline_daily", s)) if callable(_mtime) else 0.0)
+        _zone_fn = getattr(self._lake, "daily_zone_for", None)
+
+        def _zone(sym):
+            return _zone_fn(sym) if callable(_zone_fn) else "kline_daily"
+
+        # ★2.12 / ETF-LOF P1-5：缓存键必须带分区 —— 510300 在 etf_daily，600000 在 kline_daily；
+        #   只按标的 + 股票分区 mtime 会让 ETF 永远读不到（或读到旧缓存）。
+        key = tuple((s, _zone(s),
+                     float(_mtime(_zone(s), s)) if callable(_mtime) else 0.0)
                     for s in syms)
         if key in self._cache:
             return self._cache[key]
+        _loader = getattr(self._lake, "load_daily", None)
         out = {}
         for s in syms:
             try:
-                df = self._lake.load_data("kline_daily", s)
+                df = _loader(s) if callable(_loader) else self._lake.load_data(_zone(s), s)
             except Exception:                  # noqa: BLE001 —— 读失败按"没有数据"处理，如实显示
                 df = None
             if df is not None and len(df):
@@ -1006,23 +1028,37 @@ class PortfolioView(QWidget):
         except Exception:                  # noqa: BLE001 —— 读不到就全「未分类」
             _imap = {}
         _cash = float(p.get("cash") or 0.0)
+        _funds = [str(m.get("symbol")) for m in members
+                  if is_fund_code(m.get("symbol"))]
+        _equity = [str(m.get("symbol")) for m in members
+                   if not is_fund_code(m.get("symbol"))]
         self._fill_mix(self.ring_mkt, self.leg_mkt, market_mix(members, _cash), "合计")
-        self._fill_mix(self.ring_ind, self.leg_ind, industry_mix(members, _imap, _cash), "合计")
+        self._fill_mix(self.ring_ind, self.leg_ind,
+                       industry_mix(members, _imap, _cash, fund_symbols=_funds), "合计")
         try:
             # ★1.91：讲**本组合的覆盖率**（旧版只报"库内 N 条"，用户看不出自己缺几只）
-            _miss = [str(m.get("symbol")) for m in members if not _imap.get(str(m.get("symbol")))]
-            _have = len(members) - len(_miss)
-            if not _imap:
+            # ★2.12 / P1-5：ETF 无行业口径，单独说明；不把 ETF 混进"股票缺行业"分母。
+            _miss = [s for s in _equity if not _imap.get(s)]
+            _have = len(_equity) - len(_miss)
+            _fund_note = (f" · {len(_funds)} 只 ETF 无行业口径（未分类）"
+                          if _funds else "")
+            if not _equity:
                 self.lbl_ind_note.setText(
-                    f"本组合 0/{len(members)} 只有行业 ⇒ 点「↻ 同步行业」（按本组合补，1~3 个请求）")
+                    f"本组合 {len(_funds)} 只 ETF 无行业口径（未分类）")
+            elif not _imap:
+                self.lbl_ind_note.setText(
+                    f"本组合 0/{len(_equity)} 只股票有行业 ⇒ 点「↻ 同步行业」"
+                    f"（按本组合补，1~3 个请求）{_fund_note}")
             elif _miss:
                 _nm = "、".join(_miss[:3]) + ("…" if len(_miss) > 3 else "")
                 self.lbl_ind_note.setText(
-                    f"本组合 {_have}/{len(members)} 只有行业 · 缺 {len(_miss)} 只（{_nm}）"
-                    + ("" if self._em_logged_in() else " · 未登录东财（匿名档常被拒）"))
+                    f"本组合 {_have}/{len(_equity)} 只股票有行业 · 缺 {len(_miss)} 只（{_nm}）"
+                    + ("" if self._em_logged_in() else " · 未登录东财（匿名档常被拒）")
+                    + _fund_note)
             else:
                 self.lbl_ind_note.setText(
-                    f"本组合 {_have}/{len(members)} 只有行业 · 库内共 {len(_imap)} 条")
+                    f"本组合 {_have}/{len(_equity)} 只股票有行业 · 库内共 {len(_imap)} 条"
+                    + _fund_note)
         except Exception:                  # noqa: BLE001
             pass
 
@@ -1039,6 +1075,16 @@ class PortfolioView(QWidget):
         self._pf_cur = dict(p)
         members = p.get("members") or []
         symbols = [str(m.get("symbol")) for m in members]
+        _has_fund = any(is_fund_code(s) for s in symbols)
+        _etf_metas = {}
+        if _has_fund:
+            for _s in symbols:
+                if not is_fund_code(_s):
+                    continue
+                try:
+                    _etf_metas[_s] = self._lake.etf_adjust_meta(_s) or {}
+                except Exception:              # noqa: BLE001
+                    _etf_metas[_s] = {}
         names = {str(m.get("symbol")): self.name_of(m.get("symbol"), m.get("name"))
                  for m in members}
         weights = {str(m.get("symbol")): float(m.get("weight") or 0.0) for m in members}
@@ -1211,8 +1257,26 @@ class PortfolioView(QWidget):
             f"<span style='color:{BASE_COLORS['gross']}'>┅┅ 不含成本</span>"
             + (f"　<span style='color:{BASE_COLORS['base']}'>··· 基准（{base_name}）</span>"
                if base_name else "　<span style='color:#9E9E9E'>基准：本机无数据</span>"))
+        if not _has_fund:
+            _caliber = "日线收盘（前复权）"
+        else:
+            _missing_meta = [s for s in _etf_metas if not _etf_metas[s]]
+            _raw = [(s, m) for s, m in _etf_metas.items()
+                    if m and m.get("adjust") != "qfq"]
+            _bounds = sorted({str(m.get("boundary") or "") for m in _etf_metas.values()
+                              if m and m.get("boundary")})
+            if _missing_meta:
+                _caliber = "日线收盘（ETF 暂为不复权；待同步后自动前复权）"
+            elif _raw:
+                _why = "、".join(sorted({etf_adjust_reason_text(str(m.get("reason") or ""))
+                                          for _s, m in _raw}))
+                _caliber = f"日线收盘（ETF 不复权：{_why}）"
+            elif _bounds:
+                _caliber = f"日线收盘（ETF 本地前复权；{_bounds[0]} 之前不复权）"
+            else:
+                _caliber = "日线收盘（ETF 本地前复权）"
         self.lbl_nav_note.setText(
-            "口径：日线收盘（前复权）· 权重 = " + _weight_label(p.get("weight_mode"))
+            "口径：" + _caliber + " · 权重 = " + _weight_label(p.get("weight_mode"))
             + " · 再平衡 = " + REBALANCE_LABELS.get(p.get("rebalance"), "买入持有")
             + f" · 现金 {float(p.get('cash') or 0):.2f}%　·　<b>已含换手成本</b>"
               f"（每边 {commission_rate_from_prefs() * 10000:.2f} 万分之一 · 月末再平衡 · 买卖各收一次）"
@@ -1458,7 +1522,9 @@ class PortfolioView(QWidget):
         if not p:
             QMessageBox.information(self, "先选一个组合", "在左侧点一个组合，再编辑它的成分。")
             return
-        dlg = PortfolioEditDialog(p, self, name_lookup=self.name_of, cap_provider=self.caps_of)
+        dlg = PortfolioEditDialog(p, self, name_lookup=self.name_of,
+                                  cap_provider=self.caps_of,
+                                  symbol_lookup=self.resolve_symbol)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         updated = dlg.result_portfolio()

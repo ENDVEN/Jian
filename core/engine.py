@@ -8,6 +8,7 @@ from data.data_feed import (
     parse_cfmmc_files,
 )
 from config import settings
+from data.asset_codes import normalize_code
 
 
 class DataEngine:
@@ -138,6 +139,89 @@ class DataEngine:
             name = pd.Series('', index=df.index, dtype='string')
         mask = sym.notna() & sym.ne('')
         return dict(zip(sym[mask].tolist(), name[mask].tolist()))
+
+    def list_fund_symbols(self) -> list[str]:
+        """全量场内基金代码（6 位），供批量下载/组合入口使用。"""
+        try:
+            df = self.db.load_fund_roster()
+        except Exception:  # noqa: BLE001
+            return []
+        if df is None or df.empty or 'symbol' not in df.columns:
+            return []
+        return sorted({
+            str(s).strip() for s in df['symbol'].dropna()
+            if str(s).strip().isdigit() and len(str(s).strip()) == 6
+        })
+
+    def fund_names(self) -> dict:
+        """全量 `基金代码 → 名称` 映射；读不出来回空 dict。"""
+        try:
+            df = self.db.load_fund_roster()
+        except Exception:  # noqa: BLE001
+            return {}
+        if df is None or df.empty or 'symbol' not in df.columns:
+            return {}
+        sym = df['symbol'].astype('string').str.strip()
+        if 'name' in df.columns:
+            name = df['name'].astype('string').fillna('').str.strip()
+        else:
+            name = pd.Series('', index=df.index, dtype='string')
+        mask = sym.notna() & sym.ne('')
+        return dict(zip(sym[mask].tolist(), name[mask].tolist()))
+
+    def search_fund_symbol(self, keyword: str) -> pd.DataFrame:
+        """基金代码/名称检索；与股票检索分离，避免混入全 A 名单。"""
+        return self.db.search_fund_symbol(keyword)
+
+    def resolve_symbol(self, keyword: str) -> dict | None:
+        """按**精确代码**或名称解析股票/场内基金 ⇒ `{symbol,name,asset_type,kind}`。
+
+        代码必须命中 `market_symbols` 或 `fund_symbols`，否则返回 None ——
+        组合编辑用它拦住"随便输一个 6 位数字就能加"的假代码。
+        名称检索仍先股票、后基金，返回第一条。
+        """
+        def _name(row) -> str:
+            value = row.get("name")
+            return "" if pd.isna(value) else str(value).strip()
+
+        kw = str(keyword or "").strip()
+        if not kw:
+            return None
+        code = normalize_code(kw)
+        if code is not None:
+            for loader, asset_type in ((self.db.load_roster, "stock"),
+                                       (self.db.load_fund_roster, "fund")):
+                try:
+                    df = loader()
+                except Exception:                    # noqa: BLE001
+                    continue
+                if df is None or df.empty or "symbol" not in df.columns:
+                    continue
+                hit = df[df["symbol"].astype(str).str.strip() == code]
+                if hit.empty:
+                    continue
+                row = hit.iloc[0]
+                kind = ""
+                if "kind" in hit.columns:
+                    kind = "" if pd.isna(row.get("kind")) else str(row.get("kind")).strip()
+                return {"symbol": code, "name": _name(row),
+                        "asset_type": asset_type, "kind": kind}
+            return None
+
+        for finder, asset_type in ((self.search_symbol, "stock"),
+                                   (self.search_fund_symbol, "fund")):
+            try:
+                hits = finder(kw)
+            except Exception:                        # noqa: BLE001
+                hits = None
+            if hits is not None and not hits.empty:
+                row = hits.iloc[0]
+                kind = ""
+                if "kind" in hits.columns:
+                    kind = "" if pd.isna(row.get("kind")) else str(row.get("kind")).strip()
+                return {"symbol": str(row.get("symbol") or "").strip(),
+                        "name": _name(row), "asset_type": asset_type, "kind": kind}
+        return None
 
     def confirm_coverage_gap(self, account: str, month: str):
         """用户确认某月为"有意跳过"，此后不再重复提醒"""

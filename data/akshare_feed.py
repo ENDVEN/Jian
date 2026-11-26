@@ -9,6 +9,9 @@ from datetime import datetime
 
 from core.utils import MINUTE_PERIODS, normalize_period
 from data import em_market
+from data.asset_codes import is_fund_code
+from data.etf_adjust import compute_etf_qfq
+from data.quality import check_ohlcv
 
 # ==========================================
 # ★1.92：**「源报错」与「源没有这只票」必须分得开**
@@ -323,6 +326,46 @@ class AkShareFeed:
             return pd.DataFrame()
 
     @staticmethod
+    def fetch_fund_roster() -> pd.DataFrame:
+        """拉取场内 ETF/LOF 名单 ⇒ `[symbol, name, kind]`。
+
+        - 源：新浪 `fund_etf_category_sina('ETF基金'/'LOF基金')`；
+        - 代码去 `sh/sz` 前缀，统一 6 位；
+        - `kind` 只记 `etf` / `lof`，给后续下载入口和组合页区分；
+        - 任一分类失败只少一类，不整体失败；两类都空才返回空表。
+        """
+        frames = []
+        for kind, label in (("etf", "ETF基金"), ("lof", "LOF基金")):
+            try:
+                df = ak.fund_etf_category_sina(symbol=label)
+            except Exception as e:                  # noqa: BLE001
+                logging.warning("%s名单拉取失败（跳过）: %s", label, e)
+                continue
+            if df is None or df.empty:
+                logging.warning("%s名单为空（跳过）", label)
+                continue
+            if "代码" not in df.columns or "名称" not in df.columns:
+                logging.warning("%s名单缺 代码/名称 列（跳过）", label)
+                continue
+            part = df[["代码", "名称"]].copy()
+            part.columns = ["symbol", "name"]
+            part["symbol"] = (part["symbol"].astype(str).str.strip().str.lower()
+                              .str.replace(r"^(sh|sz|bj)", "", regex=True)
+                              .str.zfill(6))
+            part = part[part["symbol"].str.match(r"^\d{6}$")]
+            part["name"] = part["name"].astype(str).str.strip()
+            part["kind"] = kind
+            frames.append(part)
+        if not frames:
+            return pd.DataFrame(columns=["symbol", "name", "kind"])
+        out = pd.concat(frames, ignore_index=True).drop_duplicates(
+            "symbol", keep="last").reset_index(drop=True)
+        logging.info("场内基金名单：ETF %d + LOF %d = %d 条",
+                     int((out["kind"] == "etf").sum()),
+                     int((out["kind"] == "lof").sum()), len(out))
+        return out
+
+    @staticmethod
     def fetch_market_spot_daily(symbols=None) -> pd.DataFrame:
         """★v6.69 / §7-B11 后续：**按标的**批量取"当天"日线快照（供秒补当天这一根）。
 
@@ -619,16 +662,150 @@ class AkShareFeed:
         return pd.DataFrame()
 
     @staticmethod
+    def _etf_volume_amount_ok(df: pd.DataFrame, symbol: str,
+                              tol: float = 0.05) -> bool:
+        """校验收盘价 × 成交量 ≈ 成交额；不通过 ⇒ 拒写（防 100× 单位事故）。"""
+        if df is None or df.empty or "amount" not in df.columns:
+            return True                       # amount 是可选列，没有就不做这项判据
+        close = pd.to_numeric(df["close"], errors="coerce")
+        volume = pd.to_numeric(df["volume"], errors="coerce")
+        amount = pd.to_numeric(df["amount"], errors="coerce")
+        calc = close * volume
+        mask = calc.notna() & amount.notna() & (calc > 0) & (amount > 0)
+        if not mask.any():
+            return True
+        rel = (calc[mask] - amount[mask]).abs() / amount[mask]
+        bad = rel > float(tol)
+        if not bad.any():
+            return True
+        # 源端偶有零星空成交额/盘后修正行（实测 510300 4/3523、159920 2/3420），
+        # 不能因此整段拒收；100× 单位错误会是中位数/比例整体异常。
+        bad_ratio = float(bad.mean())
+        median_rel = float(rel.median())
+        if median_rel > float(tol) or bad_ratio > 0.01:
+            logging.warning(
+                "ETF 成交量/成交额整体不匹配 [%s]: %d/%d 行超 %.0f%%，中位偏差 %.1f%%（拒写）",
+                symbol, int(bad.sum()), int(mask.sum()), tol * 100, median_rel * 100)
+            return False
+        logging.warning(
+            "ETF 成交量/成交额少数行不匹配 [%s]: %d/%d 行超 %.0f%%（保留，已记录）",
+            symbol, int(bad.sum()), int(mask.sum()), tol * 100)
+        return True
+
+    @staticmethod
+    def fetch_etf_daily(symbol: str, start_date: str = None,
+                        end_date: str = None) -> pd.DataFrame:
+        """拉取场内 ETF/LOF 日线（新浪 `fund_etf_hist_sina`，不复权源）。
+
+        - 先按基金代码识别，**绝不走 `stock_zh_a_daily`**（那是 510300 画不出来的根因）；
+        - 裁掉 `postVol/postAmt`；`volume` 已是**股**，不乘 100；
+        - `date` 过滤、OHLCV 质量闸门、`close×volume≈amount` 单位闸门均通过才返回；
+        - 失败返回空表并写 `note_fetch_error`，上层按既有网络/质量失败口径处理。
+        """
+        if not is_fund_code(symbol):
+            logging.warning("非场内基金代码，拒绝走 ETF 日线接口: %s", symbol)
+            return pd.DataFrame()
+        sina_symbol = AkShareFeed._to_sina_stock_symbol(symbol)
+        if not sina_symbol:
+            logging.warning("ETF 代码无法映射市场前缀: %s", symbol)
+            return pd.DataFrame()
+        note_fetch_error("")
+        try:
+            df = ak.fund_etf_hist_sina(symbol=sina_symbol)
+        except Exception as e:                  # noqa: BLE001 —— 网络异常绝不外泄
+            logging.warning("ETF 日线拉取失败 [%s]: %s", sina_symbol, e)
+            note_fetch_error(f"ETF源: {e}")
+            return pd.DataFrame()
+        if df is None or df.empty:
+            return pd.DataFrame()
+
+        out = AkShareFeed._normalize_ohlcv(df, {}, symbol)
+        if out.empty:
+            return pd.DataFrame()
+        if start_date:
+            start_ts = pd.to_datetime(start_date, errors="coerce")
+            if pd.notna(start_ts):
+                out = out[out["date"] >= start_ts]
+        if end_date:
+            end_ts = pd.to_datetime(end_date, errors="coerce")
+            if pd.notna(end_ts):
+                out = out[out["date"] <= end_ts]
+        if out.empty:
+            return pd.DataFrame()
+
+        problems = check_ohlcv(out)
+        if problems:
+            logging.warning("ETF 日线质量拒收 [%s]: %s", symbol, "；".join(problems))
+            note_fetch_error("ETF质量: " + "；".join(problems))
+            return pd.DataFrame()
+        if not AkShareFeed._etf_volume_amount_ok(out, symbol):
+            note_fetch_error("ETF成交量与成交额不匹配（疑似单位错误）")
+            return pd.DataFrame()
+        return out.reset_index(drop=True)
+
+    @staticmethod
+    def fetch_etf_dividends(symbol: str) -> pd.DataFrame:
+        """拉取 ETF/LOF 累计分红表 ⇒ `[date, cumdiv]`；**网络失败抛异常**。
+
+        调用方 `fetch_etf_daily_adjusted()` 必须把异常转成「不复权 + 标注」，
+        绝不能把"分红表拿不到"伪装成"没有分红"。
+        """
+        if not is_fund_code(symbol):
+            return pd.DataFrame(columns=["date", "cumdiv"])
+        sina_symbol = AkShareFeed._to_sina_stock_symbol(symbol)
+        if not sina_symbol:
+            return pd.DataFrame(columns=["date", "cumdiv"])
+        df = ak.fund_etf_dividend_sina(symbol=sina_symbol)
+        if df is None or df.empty:
+            return pd.DataFrame(columns=["date", "cumdiv"])
+        if "日期" not in df.columns or "累计分红" not in df.columns:
+            raise ValueError("ETF 分红表缺 日期/累计分红 列")
+        out = df[["日期", "累计分红"]].copy()
+        out.columns = ["date", "cumdiv"]
+        out["date"] = pd.to_datetime(out["date"], errors="coerce").dt.normalize()
+        out["cumdiv"] = pd.to_numeric(out["cumdiv"], errors="coerce")
+        out = out.dropna(subset=["date", "cumdiv"]).sort_values("date")
+        return out.drop_duplicates("date", keep="last").reset_index(drop=True)
+
+    @staticmethod
+    def fetch_etf_daily_adjusted(symbol: str) -> pd.DataFrame:
+        """ETF 日线 + 本地等比前复权；结果 DataFrame.attrs 带 `etf_adjust` 元数据。
+
+        - 分红表网络失败/闸门不通过 ⇒ 返回**原始不复权** + `adjust=raw` + 原因；
+        - 闸门通过 ⇒ 返回前复权价 + `adjust=qfq` + `div_last/boundary`；
+        - 没有分红事件 ⇒ 价格等同不复权，但 `adjust=qfq, reason=no_dividends`。
+        """
+        raw = AkShareFeed.fetch_etf_daily(symbol)
+        if raw.empty:
+            return raw
+        try:
+            divs = AkShareFeed.fetch_etf_dividends(symbol)
+        except Exception as e:                  # noqa: BLE001 —— 分红表失败必须退回原始价
+            logging.warning("ETF 分红表拉取失败 [%s]: %s", symbol, e)
+            out = raw.copy()
+            out.attrs["etf_adjust"] = {
+                "adjust": "raw", "reason": "dividend_fetch_failed",
+                "detail": str(e), "div_last": "", "boundary": "", "events": 0}
+            return out
+        out, meta = compute_etf_qfq(raw, divs)
+        out.attrs["etf_adjust"] = meta
+        return out
+
+    @staticmethod
     def fetch_daily_auto(symbol: str, start_date: str = None, end_date: str = None,
                          adjust: str = ADJUST_QFQ) -> pd.DataFrame:
         """
         【智能路由】根据代码形态自动选择数据源。
-        纯数字 (600519) -> A股接口；含字母 (RB) -> 期货主力接口。
+        场内基金 (510300/159915) -> ETF 接口；A 股 (600519) -> A股接口；
+        含字母 (RB) -> 期货主力接口。
 
-        :param start_date: 增量拉取起点 (YYYYMMDD)。A股支持；期货主力接口不支持，
+        :param start_date: 增量拉取起点 (YYYYMMDD)。A股/ETF支持；期货主力接口不支持，
                            传入时会被忽略（仍返回全量），由上层统一做合并去重。
-        :param adjust: 仅对 A 股有效（期货无复权概念，参数被忽略）—— 见 `fetch_a_share_daily`。
+        :param adjust: 仅对 A 股有效（ETF 源本身不复权，期货无复权概念）。
         """
+        if is_fund_code(symbol):
+            return AkShareFeed.fetch_etf_daily(symbol, start_date=start_date,
+                                               end_date=end_date)
         if is_stock_code(symbol):
             return AkShareFeed.fetch_a_share_daily(symbol, start_date=start_date,
                                                    end_date=end_date, adjust=adjust)

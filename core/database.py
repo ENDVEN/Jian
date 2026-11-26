@@ -76,6 +76,7 @@ class DatabaseManager:
             self._ensure_open_legs_table(conn)
             self._ensure_coverage_tables(conn)
             self._ensure_roster_table(conn)
+            self._ensure_fund_table(conn)
             conn.commit()
         finally:
             conn.close()          # Windows：不关闭会锁住临时目录/文件
@@ -203,6 +204,17 @@ class DatabaseManager:
         ''')
 
     @classmethod
+    def _ensure_fund_table(cls, conn: sqlite3.Connection):
+        """场内基金名册**独立表**：绝不混进 `market_symbols`（防污染 A 股下载/扫描）。"""
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS fund_symbols (
+                symbol TEXT PRIMARY KEY,
+                name TEXT,
+                kind TEXT
+            )
+        ''')
+
+    @classmethod
     def _restore_legacy_backup(cls, conn: sqlite3.Connection):
         """将备份表历史数据迁移进新结构 (entry_time/exit_time -> trade_time)"""
         exists = conn.execute(
@@ -305,11 +317,14 @@ class DatabaseManager:
         return value
 
     def load_all_trades(self) -> pd.DataFrame:
-        with sqlite3.connect(self.db_path) as conn:
+        conn = sqlite3.connect(self.db_path)
+        try:
             df = pd.read_sql_query("SELECT * FROM trades", conn)
-            if not df.empty:
-                df['trade_time'] = pd.to_datetime(df['trade_time'])
-            return df
+        finally:
+            conn.close()
+        if not df.empty:
+            df['trade_time'] = pd.to_datetime(df['trade_time'])
+        return df
 
     # 注意：以下写操作全部返回受影响的真实行数，
     # 便于上层以“数据库实际发生了什么”为依据做反馈，而非凭内存状态猜测。
@@ -477,8 +492,12 @@ class DatabaseManager:
     def update_market_roster(self, df: pd.DataFrame):
         """一键覆写全市场股票/期货花名册"""
         if df.empty: return
-        with sqlite3.connect(self.db_path) as conn:
+        conn = sqlite3.connect(self.db_path)
+        try:
             df.to_sql('market_symbols', conn, if_exists='replace', index=False)
+            conn.commit()
+        finally:
+            conn.close()
 
     def merge_market_roster(self, df: pd.DataFrame) -> int:
         """只**增量加入**新股，不删除、不覆写旧名单；返回新增条数。"""
@@ -493,19 +512,84 @@ class DatabaseManager:
         if data.empty:
             return 0
         before = 0
-        with sqlite3.connect(self.db_path) as conn:
+        conn = sqlite3.connect(self.db_path)
+        try:
             before = int(conn.execute("SELECT COUNT(*) FROM market_symbols").fetchone()[0])
             conn.executemany(
                 "INSERT OR IGNORE INTO market_symbols (symbol, name) VALUES (?, ?)",
                 [(str(r.symbol), '' if pd.isna(r.name) else str(r.name)) for r in data.itertuples()])
             conn.commit()
             after = int(conn.execute("SELECT COUNT(*) FROM market_symbols").fetchone()[0])
+        finally:
+            conn.close()
         return max(0, after - before)
             
     def load_roster(self) -> pd.DataFrame:
         """读取全量花名册（供"全市场预下载"取代码列表；只读，不做任何改写）"""
-        with sqlite3.connect(self.db_path) as conn:
+        conn = sqlite3.connect(self.db_path)
+        try:
             return pd.read_sql_query("SELECT * FROM market_symbols", conn)
+        finally:
+            conn.close()
+
+    def update_fund_roster(self, df: pd.DataFrame) -> int:
+        """场内基金名册：**只 UPSERT，不删除旧行**；返回写入条数。
+
+        ⚠ 与 `update_market_roster` 的 `replace` 语义不同：基金名册是独立表，
+          且只增改不删除，避免一次残缺名单把已有基金冲掉。
+        """
+        if df is None or df.empty or 'symbol' not in df.columns:
+            return 0
+        data = df.copy()
+        data['symbol'] = (data['symbol'].astype(str).str.strip().str.lower()
+                          .str.replace(r'^(sh|sz|bj)', '', regex=True).str.zfill(6))
+        if 'name' not in data.columns:
+            data['name'] = ''
+        if 'kind' not in data.columns:
+            data['kind'] = 'fund'
+        data['name'] = data['name'].fillna('').astype(str).str.strip()
+        data['kind'] = data['kind'].fillna('fund').astype(str).str.strip().str.lower()
+        data = data[data['symbol'].str.match(r'^\d{6}$')]
+        data = data.drop_duplicates('symbol', keep='last')
+        if data.empty:
+            return 0
+        rows = [(r.symbol, r.name, r.kind) for r in data.itertuples()]
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.executemany(
+                "INSERT INTO fund_symbols (symbol, name, kind) VALUES (?, ?, ?) "
+                "ON CONFLICT(symbol) DO UPDATE SET name=excluded.name, kind=excluded.kind",
+                rows)
+            conn.commit()
+        finally:
+            conn.close()
+        return len(rows)
+
+    def load_fund_roster(self) -> pd.DataFrame:
+        """读取场内基金名册；只读，不改写。"""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return pd.read_sql_query("SELECT * FROM fund_symbols", conn)
+        finally:
+            conn.close()
+
+    def search_fund_symbol(self, keyword: str) -> pd.DataFrame:
+        """模糊检索基金代码或名称（与股票检索分离，避免混入全 A 名单）。"""
+        keyword = (keyword or "").strip()
+        if not keyword:
+            return pd.DataFrame()
+        escaped = keyword.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        pattern = f"%{escaped}%"
+        query = """
+            SELECT * FROM fund_symbols
+            WHERE symbol LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'
+            LIMIT 20
+        """
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return pd.read_sql_query(query, conn, params=(pattern, pattern))
+        finally:
+            conn.close()
 
     def search_symbol(self, keyword: str) -> pd.DataFrame:
         """
@@ -523,5 +607,8 @@ class DatabaseManager:
             WHERE symbol LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' 
             LIMIT 20
         """
-        with sqlite3.connect(self.db_path) as conn:
+        conn = sqlite3.connect(self.db_path)
+        try:
             return pd.read_sql_query(query, conn, params=(pattern, pattern))
+        finally:
+            conn.close()

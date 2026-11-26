@@ -17,11 +17,11 @@ verified: 2026-11-02
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.12**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.12 云同步双档 退出治理 调度硬化 数据修复` |
-| 推送 | ⬜ **已提交、未推送**（`main` 领先 `origin/main` **1 个提交**：2.12） |
-| 工作区 | ✅ 干净（2.12 提交后） |
-| 最近三版 | `2.12` 云同步双档 / 调度硬化 / 数据修复 · `2.11` P3-4 调度器接线 / 队列优先级 · `2.10` P3 契约 catalog planner |
+| 版本 | **2.13**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.13 场内基金接入 本地前复权 名称核验` |
+| 推送 | ⬜ **已提交、未推送**（`main` 领先 `origin/main` **2 个提交**：2.12、2.13） |
+| 工作区 | ✅ 干净（2.13 提交后） |
+| 最近三版 | `2.13` ETF/LOF 接入 / 本地前复权 / 名称核验 · `2.12` 云同步双档 / 调度硬化 / 数据修复 · `2.11` P3-4 调度器接线 / 队列优先级 |
 
 ---
 
@@ -46,7 +46,7 @@ verified: 2026-11-02
 | 任务 | 方案书 | 状态 | 一句话 |
 |---|---|---|---|
 | **数据底层平台与下载提速** | `docs/plans/active/DATA-PLATFORM.md` | **P1/P2 完成**；**P3 内核完成**（2.10：contracts / catalog / planner / scheduler）；P3 完成（Catalog UI/收盘预取/scheduler 三源 HTTP 闸门/队列优先级）；P4 待开工 | 全市场日更 **117s** · 100 只 parity · catalog 5580 只 · planner 任务规划 · 调度器内核 |
-| **场内基金 ETF/LOF 接入** | `docs/plans/active/ETF-LOF.md` | **未实现**，方案已拍板 | 只做场内 ETF/LOF；`etf_daily` 独立分区；用新浪分红表**本地等比前复权**补跳空；不进 A 股扫描/广度 |
+| **场内基金 ETF/LOF 接入** | `docs/plans/active/ETF-LOF.md` | ✅ **P1-1~P1-8 全部落地**（工作区，未提交） | 只做场内 ETF/LOF；`etf_daily` 独立分区；用新浪分红表**本地等比前复权**补跳空；不进 A 股扫描/广度 |
 | **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· P1/P2 未做 | 构造 3.6s→0.27s；已建页面 9→1；真机探针 **2.145s**（目标 ≤2.2s） |
 | **测试基建** | `docs/plans/active/TEST-HARNESS.md` | **进行中**（2.02 已提交） | fastfail 10/10 绿；挂死已复现并收口（存活 QThread + `ExitProcess` 死锁 ⇒ 硬退出）；2 个 ScanWorker 来源另立 |
 
@@ -76,10 +76,10 @@ verified: 2026-11-02
 - 关键实测：东财 `clist` 全市场 5563 行 **52.4s**；新浪单只日线 K=8 仍只有 **1.04 只/秒**。
 - 候选源（腾讯/网易/Baostock）允许引入实测；存储按 benchmark 直接选优。
 
-### P1 · ETF/LOF 接入（等数据层 P1 落定后，≈1.5 轮）
-- `docs/plans/active/ETF-LOF.md` §5 的 **P1-1 … P1-8**：分区/schema → 基金取数 → 名册独立表 →
-  下载入口 → 组合接入 → 数据管理分区名 → 本地等比前复权 → 10 条断言 + 文档。
-- 前置已具备：A 股日历复用、`load_daily` 统一出口、组合页已接 `load_daily`。
+### P1 · ETF/LOF 接入（✅ P1-1~P1-8 工作区完成，未提交）
+- `docs/plans/active/ETF-LOF.md` §5：分区/schema → 基金取数 → 名册独立表 →
+  下载入口 → 组合接入 → 数据管理分区名 → 本地等比前复权 → 断言/文档，全部落地。
+- 下一步：**P4-2 财报/估值**；港股暂列可选、今天不做。
 
 ### P2 · 启动优化第二批（ARCH-PERF P1，≈0.5 轮）
 1. `data/akshare_feed.py` 顶层 `import akshare` → 惰性（启动省 ~0.4s）；

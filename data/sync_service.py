@@ -53,6 +53,8 @@ ZONE_KLINE = "kline_daily"
 ZONE_INDEX = "index_daily"
 # ★v6.13/P8 复权切换：**不复权**日线单独一个分区（两份数据无法互相推导，只能各存一份）
 ZONE_KLINE_RAW = "kline_daily_raw"
+# ★2.12 / ETF-LOF P1-4：场内 ETF/LOF 日线独立分区。
+ZONE_ETF = "etf_daily"
 
 # ★v6.21 / §7-B6 STEP 3（= §7 D3 分钟周期）：**分钟线分区**。
 # 【为什么单独分区 + 按档位分键】分钟各档位的历史深度不同（实测 1m≈9 天 / 60m≈493 天），
@@ -64,7 +66,8 @@ MINUTE_KEY_SEP = "@"
 # ⚠ ui/ 必须从这里 import，**禁止**直接 import data.akshare_feed（§9-H 红线）
 __all__ = ["MarketSyncService", "ThrottlePolicy", "ADJUST_QFQ", "ADJUST_NONE",
            "ADJUST_CHOICES", "ADJUST_LABELS", "adjust_label", "zone_for_adjust",
-           "ZONE_KLINE", "ZONE_KLINE_RAW", "ZONE_INDEX", "ZONE_MIN", "estimate_seconds",
+           "ZONE_KLINE", "ZONE_KLINE_RAW", "ZONE_ETF", "ZONE_INDEX", "ZONE_MIN",
+           "estimate_seconds",
            "format_duration", "DEFAULT_DOWNLOAD_CONCURRENCY", "MAX_DOWNLOAD_CONCURRENCY",
            "short_fetch_reason", "friendly_fetch_message", "friendly_constituent_message",
            "looks_like_proxy_error", "abort_reason_text",
@@ -148,7 +151,7 @@ DEFAULT_MIN_DATE = "20100101"
 DAILY_SETTLE_HHMM = 1505
 
 # 受定稿守卫约束的日线类分区（分钟 `kline_min` 本就是盘中语义，不裁）
-DAILY_ZONES = (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_INDEX)
+DAILY_ZONES = (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF, ZONE_INDEX)
 
 # ★v1.46（2026-09-25 用户实测复权异常）：**前复权（qfq）增量拉取的重叠窗口**（自然日）。
 # 【为什么必须有】前复权的历史价**随每次除权整体漂移** ⇒ 若只从"本地末日 + 1 天"追加新行，
@@ -566,7 +569,9 @@ class MarketSyncService:
                     # ⚠ 分钟**不做"已最新就跳过"**：它的"最新"精确到分钟（盘中每分钟都在变），
                     # 而 `_is_fresh` 只比到"天" ⇒ 盘中会把 10:00 的旧快照当成"已是今天=最新"。
                     # 分钟快照单只约 5 秒，宁可每次都真拉一次（用户点同步就是要最新）。
-                    if zone != ZONE_MIN and not force_full \
+                    # ETF 即使本地末日已最新也要重算：分红表可能新增事件，而源端
+                    # 只给不复权价，必须整段重算才能把前复权因子刷新。
+                    if zone not in (ZONE_MIN, ZONE_ETF) and not force_full \
                             and self._is_fresh(last, policy.fresh_within_days,
                                                policy.expected_latest) \
                             and policy.skip_fresh:
@@ -593,18 +598,24 @@ class MarketSyncService:
         # 那不是失败，不该重试、更不该计入熔断 —— 直接按"已最新"返回。
         # ⚠ 分钟：新浪固定回吐"最近 1970 根"整段快照 ⇒ 永远按"首次拉取"语义对待
         # （空返回 = 真失败，保留退避重试 + 熔断计数），绝不把网络故障美化成"已是最新"。
-        incremental = (not force_full and not old.empty and zone != ZONE_MIN)
+        # ETF 的“增量”没有意义：源端永远回全量，且必须全量重算前复权。
+        incremental = (not force_full and not old.empty
+                       and zone not in (ZONE_MIN, ZONE_ETF))
 
         policy.sleep(sleep_fn)
         new = pd.DataFrame()
+        etf_meta = {}
         last_err = "未返回数据"
         last_reason = ""
         attempts = 1 if incremental else (policy.max_retries + 1)
         for attempt in range(attempts):
             try:
                 new = self._fetch(symbol, zone, start_date, period_key)
+                if zone == ZONE_ETF and not new.empty:
+                    etf_meta = dict(getattr(new, "attrs", {}).get("etf_adjust") or {})
             except Exception as e:  # noqa: BLE001 —— 网络层异常绝不外泄到 UI
                 new = pd.DataFrame()
+                etf_meta = {}
                 last_err = str(e)
                 last_reason = _classify_error(e)
             # ★1.92 / B：读一次"数据源到底有没有报错"（读完即清，绝不跨标的残留）
@@ -671,6 +682,8 @@ class MarketSyncService:
         if not self.lake.save_data(zone, key, merged):
             result["message"] = "落盘失败"
             return result
+        if zone == ZONE_ETF and etf_meta:
+            self.lake.save_etf_adjust_meta(symbol, etf_meta)
         _catalog_record(symbol, zone, merged, source="sync")
 
         result.update(
@@ -802,6 +815,9 @@ class MarketSyncService:
             return AkShareFeed.fetch_a_share_minute(symbol, period=period or "5m")
         if zone == ZONE_INDEX:
             return AkShareFeed.fetch_index_daily(symbol, min_date=start_date or DEFAULT_MIN_DATE)
+        if zone == ZONE_ETF:
+            # ETF 源只有不复权价；这里返回本地等比前复权结果，attrs 带 div_last/闸门原因。
+            return AkShareFeed.fetch_etf_daily_adjusted(symbol)
         if zone == ZONE_KLINE_RAW:
             # 复权切换（v6.13）：同一套源、换一个 adjust；期货无复权概念，参数被忽略
             return AkShareFeed.fetch_daily_auto(symbol, start_date=start_date,

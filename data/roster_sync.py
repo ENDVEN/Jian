@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 # ★数量安全闸：A 股正常规模 4500~5500；低于此一律判"残缺名单"，**拒绝覆写**。
 #   为什么不能只判"空"：官方三源里若只成功两家（例如上交所被拒），照样会拿残缺名单覆盖整表。
 MIN_A_SHARE_ROWS = 3000
+# 场内 ETF+LOF 实测约 2100 条；低于此判残缺，**只 UPSERT 也不拿残缺名单冲掉旧行**。
+MIN_FUND_ROWS = 1500
 
 
 def merge_snapshot_symbols(df) -> int:
@@ -36,6 +38,36 @@ def merge_snapshot_symbols(df) -> int:
     except Exception as e:  # noqa: BLE001 —— 名单增量失败不拖垮日更
         logger.warning("快照新股并入花名册失败: %s", e)
         return 0
+
+
+def sync_fund_roster() -> dict:
+    """拉取并**UPSERT**场内 ETF/LOF 名册 ⇒ 报告 dict（绝不抛）。
+
+    与股票花名册分表：`fund_symbols`；只增改不删除，残缺名单不写库。
+    """
+    _apply_net()
+    t0 = time.time()
+    try:
+        df = AkShareFeed.fetch_fund_roster()
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "reason": f"基金名单拉取异常：{type(e).__name__}: {e}",
+                "elapsed": time.time() - t0, "etf": 0, "lof": 0, "fund_total": 0}
+    total = 0 if df is None else len(df)
+    if total < MIN_FUND_ROWS:
+        return {"ok": False,
+                "reason": f"基金名单只有 {total} 条（正常 2000+）⇒ 已中止入库，旧名册保持原样",
+                "elapsed": time.time() - t0, "etf": 0, "lof": 0, "fund_total": total}
+    n_etf = int((df["kind"] == "etf").sum()) if "kind" in df.columns else 0
+    n_lof = int((df["kind"] == "lof").sum()) if "kind" in df.columns else 0
+    try:
+        DatabaseManager().update_fund_roster(df)
+    except Exception as e:  # noqa: BLE001 —— 基金名册失败不拖垮股票名册
+        return {"ok": False, "reason": f"基金名册入库失败：{type(e).__name__}: {e}",
+                "elapsed": time.time() - t0,
+                "etf": n_etf, "lof": n_lof, "fund_total": total}
+    logger.info("场内基金名册已同步：ETF %d + LOF %d = %d 条", n_etf, n_lof, total)
+    return {"ok": True, "reason": "", "elapsed": time.time() - t0,
+            "etf": n_etf, "lof": n_lof, "fund_total": total}
 
 
 def sync_roster() -> dict:
@@ -65,5 +97,16 @@ def sync_roster() -> dict:
     DatabaseManager().update_market_roster(pd.concat([df_a, df_f], ignore_index=True))
     total = n_a + n_f
     logger.info(f"花名册已同步：A股 {n_a} + 期货 {n_f} = {total} 条")
+
+    # 基金名册是**附加成功项**：失败只记字段，不把股票花名册判失败。
+    fund_rep = sync_fund_roster()
+    if not fund_rep.get("ok"):
+        logger.warning("场内基金名册同步失败（股票花名册不受影响）: %s",
+                       fund_rep.get("reason"))
     return {"ok": True, "reason": "", "elapsed": time.time() - t0,
-            "a_share": n_a, "futures": n_f, "total": total}
+            "a_share": n_a, "futures": n_f, "total": total,
+            "fund_ok": bool(fund_rep.get("ok")),
+            "etf": int(fund_rep.get("etf", 0) or 0),
+            "lof": int(fund_rep.get("lof", 0) or 0),
+            "fund_total": int(fund_rep.get("fund_total", 0) or 0),
+            "fund_reason": str(fund_rep.get("reason") or "")}

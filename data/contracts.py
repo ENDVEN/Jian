@@ -86,7 +86,8 @@ DATASETS = {
         required=("date", "open", "high", "low", "close", "volume")),
     "etf_daily": DatasetSpec(
         "etf_daily", asset_type="etf", partition="symbol", adjust="qfq",
-        optional=("amount", "turnover")),
+        # 场内基金没有换手率/流通股本口径：缺它们不是数据缺失，而是不可计算。
+        optional=("amount",)),
     "hk_daily": DatasetSpec(
         "hk_daily", market="HK", asset_type="stock", partition="symbol",
         adjust="qfq", calendar="HK", currency="HKD",

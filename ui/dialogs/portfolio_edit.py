@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QH
                              QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from core.portfolio_stats import cap_weights, market_of
+from data.asset_codes import is_fund_code, normalize_code
 from data.portfolio_store import (DEFAULT_BASE, REBALANCE_LABELS, WEIGHT_LABELS,
                                   diff_members, normalize_weights)
 from data.watchlist_store import WatchlistStore
@@ -45,11 +46,14 @@ _BTN_P = ("QPushButton { background:#1976D2; color:white; border:none; border-ra
 class PortfolioEditDialog(QDialog):
     """编辑一个组合的成分与权重（返回**新的** portfolio 字典，不改入参）。"""
 
-    def __init__(self, portfolio: dict, parent=None, name_lookup=None, cap_provider=None):
+    def __init__(self, portfolio: dict, parent=None, name_lookup=None, cap_provider=None,
+                 symbol_lookup=None):
         super().__init__(parent)
         self._pf = dict(portfolio)
         self._lookup = name_lookup        # 外部注入的"代码→名称"（组合页给的是花名册门面）
         self._cap_provider = cap_provider  # ★1.90：`symbols -> ({symbol: 流通市值}, [缺失])`（组合页注入）
+        # ★2.12：代码核验（股票/场内基金名册）；不传则兼容旧调用（不拦）
+        self._symbol_lookup = symbol_lookup
         self._members = [dict(m) for m in (portfolio.get("members") or [])]
         # ★1.90：打开时的**原始快照** —— 表格要显示"原来多少 → 现在多少"（用户 2026-10-28 要求）
         self._orig_members = [dict(m) for m in (portfolio.get("members") or [])]
@@ -352,24 +356,37 @@ class PortfolioEditDialog(QDialog):
                 self._revert_mode()
                 return
             _w = cap_weights(caps, _syms, float(self.sp_cash.value()))
+            _fund_miss = [s for s in miss if is_fund_code(s)]
+            _stock_miss = [s for s in miss if not is_fund_code(s)]
             if not _w:
-                QMessageBox.information(
-                    self, "这几只都没有流通股本",
-                    "本机日线里缺 `流通股本` 这一列（东财兜底源不给它）⇒ 没法算市值。\n"
-                    "换个数据源重新下载后再选这一档；现在先按自定义权重。")
+                if _fund_miss and not _stock_miss:
+                    QMessageBox.information(
+                        self, "ETF 没有市值权重口径",
+                        "场内 ETF/LOF 没有流通股本/流通市值这一口径 ⇒ 不能按市值分配。\n"
+                        "请改用等权或自定义权重；这不会影响 ETF 的曲线与持仓。")
+                else:
+                    QMessageBox.information(
+                        self, "这几只都没有流通股本",
+                        "本机日线里缺 `流通股本` 这一列（东财兜底源不给它）⇒ 没法算市值。\n"
+                        "换个数据源重新下载后再选这一档；现在先按自定义权重。")
                 self._revert_mode()
                 return
             for m in self._members:
                 m["weight"] = round(float(_w.get(str(m.get("symbol") or ""), 0.0)), 2)
             self._render_rows()
             self._refresh_total()
-            if miss:
+            if _stock_miss:
                 _nm = self._names()
-                _txt = "、".join(f"{s}（{_nm.get(s) or '—'}）" for s in miss[:5])
+                _txt = "、".join(f"{s}（{_nm.get(s) or '—'}）" for s in _stock_miss[:5])
                 QMessageBox.information(
-                    self, f"{len(miss)} 只缺流通股本",
+                    self, f"{len(_stock_miss)} 只缺流通股本",
                     f"{_txt}\n\n这几只**没有**市值数据 ⇒ 权重暂记 0%，"
                     "请手工补权重，或补数据后再选一次。其余票已按流通市值分配。")
+            elif _fund_miss:
+                QMessageBox.information(
+                    self, f"{len(_fund_miss)} 只 ETF 无市值口径",
+                    "ETF/LOF 没有流通股本，不能按市值分配 ⇒ 这几只权重暂记 0%。\n"
+                    "请手工补权重；其余股票已按流通市值分配。")
             return
         if mode == "equal":
             self._on_equal()
@@ -389,14 +406,36 @@ class PortfolioEditDialog(QDialog):
         self._refresh_total()
 
     def _on_add(self) -> None:
-        code, ok = QInputDialog.getText(self, "添加成分", "股票/ETF 代码（6 位）：")
-        code = str(code or "").strip()
-        if not ok or not code:
+        raw, ok = QInputDialog.getText(self, "添加成分", "股票/ETF 代码（6 位）：")
+        if not ok:
+            return
+        code = normalize_code(raw)
+        if not code:
+            QMessageBox.warning(
+                self, "代码格式不对",
+                "请输入 6 位数字代码（可带 sh/sz 前缀），例如 600519 或 510300。")
             return
         if any(str(m.get("symbol")) == code for m in self._members):
             QMessageBox.information(self, "已经在了", f"{code} 已在这个组合里。")
             return
-        name = str(self._names().get(code) or "")
+        resolved = None
+        if callable(self._symbol_lookup):
+            try:
+                resolved = self._symbol_lookup(code)
+            except Exception as e:                  # noqa: BLE001
+                QMessageBox.warning(self, "代码核验失败",
+                                    f"{type(e).__name__}: {e}\n\n请稍后重试。")
+                return
+            if not resolved:
+                tip = ("基金名册里没有这个代码" if is_fund_code(code)
+                       else "股票/基金名册里都没有这个代码")
+                QMessageBox.warning(
+                    self, "代码未通过核验",
+                    f"{code} 不在本地名册中（{tip}）。\n\n"
+                    "请先点「同步花名册」，或检查代码是否输错；"
+                    "不会再把随手输入的 6 位数字直接加进组合。")
+                return
+        name = str((resolved or {}).get("name") or self._names().get(code) or "")
         # ★1.90：市值权重已接（`_on_mode('cap')` 走 `cap_provider`）；新票权重先给"剩下的"，
         #   用户可再点「市值」档重算，或手改成自定义。
         # 新票权重先给"剩下的"，再由用户/等权调整

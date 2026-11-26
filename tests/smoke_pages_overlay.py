@@ -1324,6 +1324,31 @@ check("切周线：渲染根数 = 聚合后的周线根数", mkt.current_period 
       and mkt._layer_bars == weekly_bars < daily_bars)
 check("标题注明周期与根数", '周线' in mkt.main_plot.titleLabel.text
       and str(weekly_bars) in mkt.main_plot.titleLabel.text)
+
+# ★2.12 / ETF：载入 510300 时标题必须补出基金名称，不能只显示代码。
+_orig_resolve12 = win.engine.resolve_symbol
+_orig_reload12 = mkt._data._reload_for_current_view
+_orig_upd12 = mkt.watchlist.update_name
+try:
+    win.engine.resolve_symbol = lambda code: (
+        {"symbol": "510300", "name": "沪深300ETF", "asset_type": "fund"}
+        if code == "510300" else None)
+    mkt._data._reload_for_current_view = lambda: True
+    mkt.watchlist.update_name = lambda *a, **k: False
+    mkt.load_symbol("510300", "")
+finally:
+    win.engine.resolve_symbol = _orig_resolve12
+    mkt._data._reload_for_current_view = _orig_reload12
+    mkt.watchlist.update_name = _orig_upd12
+check("★ 2.12：行情工作台载入 ETF 后，`current_name` = 沪深300ETF（不再只有代码）",
+      mkt.current_symbol == "510300" and mkt.current_name == "沪深300ETF")
+mkt.current_etf_meta = {"is_etf": True, "adjust": "qfq", "div_last": "2026-01-19",
+                        "boundary": "", "events": 1}
+_title_etf = mkt._layers._title_text(df)
+check("★ 2.12：ETF 图表标题同时写名称与「本地前复权」",
+      "沪深300ETF" in _title_etf and "本地前复权" in _title_etf)
+mkt.current_etf_meta = {}
+mkt.current_symbol, mkt.current_name = 'sh600000', '测试股'
 check("标注层周期跟着切（日线的画线不串到周线）", mkt._annotations._period == 'W')
 
 mkt.select_tool('trend')
@@ -4251,7 +4276,8 @@ except Exception as _e:  # noqa: BLE001
 # ==========================================
 print("\n== v6.66 · 不复权分区下载入口（批量口径选择 + 空分区回落）==")
 try:
-    from data.sync_service import (ZONE_INDEX as _ZI16, ZONE_KLINE as _ZK16,
+    from data.sync_service import (ZONE_ETF as _ZE16, ZONE_INDEX as _ZI16,
+                                   ZONE_KLINE as _ZK16,
                                    ZONE_KLINE_RAW as _ZKR16)  # noqa: E402
     from ui.dialogs.bulk_download import BulkDownloadDialog as _BD16  # noqa: E402
 
@@ -4288,6 +4314,23 @@ try:
     _dlg16._radios["index_preset"].setChecked(True)
     check("★ v6.66：指数预设来源 ⇒ 口径选择**禁用并说明**（指数没有复权概念，不是藏起来）",
           _dlg16._zones_to_download() == [_ZI16] and not _dlg16.cmb_adjust.isEnabled())
+
+    # ★2.12 / ETF-LOF P1-4：场内基金来源 → etf_daily（不混股票分区）
+    _orig_funds16 = win.engine.list_fund_symbols
+    win.engine.list_fund_symbols = lambda: ["510300", "159915"]
+    try:
+        _dlg16._radios["fund"].setChecked(True)
+        check("★ 2.12：批量预下载有「场内基金 ETF/LOF」来源",
+              "基金" in _dlg16._radios["fund"].text())
+        check("★ 2.12：基金来源取基金名册、写 etf_daily，且口径选择禁用",
+              _dlg16._collect_symbols() == ["510300", "159915"]
+              and _dlg16._zones_to_download() == [_ZE16]
+              and not _dlg16.cmb_adjust.isEnabled())
+        check("★ 2.12：基金任务名与预估带「场内基金」",
+              "场内基金" in _dlg16._source_label()
+              and "场内基金" in _dlg16.lbl_estimate.text())
+    finally:
+        win.engine.list_fund_symbols = _orig_funds16
     _dlg16.close()
 
     # ---- 数据管理页：空分区也能把新标的下进来 ----
@@ -4314,6 +4357,37 @@ try:
           _dm16._sync_targets() == [])
     _dm16.txt_filter.setText("")
     _dm16._render_items()
+
+    # ---- ★2.12 / ETF-LOF P1-6：数据管理页按“资产/用途”分组，场内基金独立可见 ----
+    from ui.views.data_manager import (SYNCABLE as _SYNC16, ZONE_GROUPS as _ZG16,
+                                       ZONE_LABELS as _ZL16)
+    check("★ 2.12：数据分区按资产/用途分组（股票 → 场内基金 → 指数/分钟 → 基本面 → 另类）",
+          [g for g, _ in _ZG16] == ["股票行情", "场内基金", "指数与分钟", "基本面", "另类数据"]
+          and _ZL16.get("etf_daily") == "场内基金日线"
+          and "etf_daily" in _SYNC16)
+    _orig_scan16 = _dm16._scan_current_zone
+    _dm16._scan_current_zone = lambda: None       # 只验清单，不启动扫描线程
+    _dm16._refresh_zones()
+    _texts16 = [_dm16.zone_list.item(_i).text() for _i in range(_dm16.zone_list.count())]
+    _head16 = _dm16.zone_list.item(0)
+    check("★ 2.12：左栏有分组标题，且「场内基金日线」可见",
+          "场内基金日线" in " ".join(_texts16)
+          and any(t == "场内基金" for t in _texts16)
+          and _head16.flags() == Qt.ItemFlag.NoItemFlags)
+    _row_etf16 = _dm16._zone_rows.get("etf_daily")
+    check("★ 2.12：场内基金分区行可定位、标题正确",
+          _row_etf16 is not None
+          and _dm16.zone_list.item(_row_etf16).data(Qt.ItemDataRole.UserRole) == "etf_daily")
+    _dm16._scan_current_zone = _orig_scan16
+    _dm16._on_zone_changed(_row_etf16)
+    _dm16._sync_ops_enabled()
+    if _dm16._scan_worker is not None:
+        _dm16._scan_worker.wait(2000)
+    check("★ 2.12：选中场内基金分区后标题/同步入口正确",
+          _dm16._current_zone == "etf_daily"
+          and "场内基金日线" in _dm16.lbl_zone_title.text()
+          and not _dm16.btn_sync.isHidden() and not _dm16.btn_force.isHidden())
+    _dm16._current_zone = _ZKR16
 
     # ---- 「抓的是哪一份」必须**看得见**（用户实测反馈："点了云端同步，抓的不是我要的那份"）----
     import pathlib as _pl16b  # noqa: E402
@@ -7396,6 +7470,32 @@ try:
     check("★ 1.87 组合 P0.5：手改权重 ⇒ 模式自动降级「自定义」（不许标着等权却不等）",
           (lambda: (_dlg.tbl.item(0, 3).setText("70.00"),      # ★1.90：可编辑列 = 「新权重 %」
                     _dlg.cmb_mode.currentData() == "custom")[-1])())
+
+    # ★2.12：组合编辑的代码核验 —— 随手输的 6 位数字必须拦下；ETF 命中后要带名称。
+    from ui.dialogs import portfolio_edit as _pe12
+    _dlg12 = _PED(_np85u("核验组合", "", []), None,
+                  symbol_lookup=lambda c: ({"symbol": "510300", "name": "沪深300ETF"}
+                                           if c == "510300" else None))
+    _orig_get12, _orig_warn12 = _pe12.QInputDialog.getText, _pe12.QMessageBox.warning
+    _warned12 = []
+    _pe12.QMessageBox.warning = staticmethod(
+        lambda *a, **k: _warned12.append(a[2] if len(a) > 2 else ""))
+    try:
+        _pe12.QInputDialog.getText = staticmethod(lambda *a, **k: ("999999", True))
+        _dlg12._on_add()
+        check("★ 2.12：组合编辑拒绝随机 6 位代码（不会静默加进去）",
+              not _dlg12._members and bool(_warned12)
+              and "不在本地名册" in _warned12[-1])
+        _pe12.QInputDialog.getText = staticmethod(lambda *a, **k: ("510300", True))
+        _dlg12._on_add()
+        check("★ 2.12：ETF 代码命中名册后带上名称（不是只有 510300）",
+              len(_dlg12._members) == 1
+              and _dlg12._members[0]["symbol"] == "510300"
+              and _dlg12._members[0]["name"] == "沪深300ETF")
+    finally:
+        _pe12.QInputDialog.getText = _orig_get12
+        _pe12.QMessageBox.warning = _orig_warn12
+        _dlg12.close()
 except Exception as _e85u:  # noqa: BLE001
     check(f"★1.87 组合 P0.5 断言整段抛异常: {type(_e85u).__name__}: {_e85u}", False)
 
@@ -7495,6 +7595,65 @@ try:
 except Exception as _e11:  # noqa: BLE001
     check(f"★1.87 列表收益/改名断言整段抛异常: {type(_e11).__name__}: {_e11}", False)
 
+
+# ==========================================
+# ★2.12 / ETF-LOF P1-5：组合页真读 etf_daily + 净值/持仓/口径提示
+# ==========================================
+print("\n== ★2.12 组合 ETF 连通性 ==")
+try:
+    import tempfile as _tf_etf
+    from data.market_db import DataLakeManager as _DLM_etf
+
+    _pv_etf = win.page_portfolio
+    _lake_etf = _DLM_etf()
+    _root_etf = _tf_etf.mkdtemp(prefix="jian_pf_etf_")
+    _lake_etf.zones["etf_daily"] = os.path.join(_root_etf, "etf", "daily")
+    _lake_etf.zones["kline_daily"] = os.path.join(_root_etf, "kline", "daily")
+    os.makedirs(_lake_etf.zones["etf_daily"], exist_ok=True)
+    os.makedirs(_lake_etf.zones["kline_daily"], exist_ok=True)
+    _days_etf = pd.bdate_range("2026-01-05", periods=10)
+    _etf_df = pd.DataFrame({
+        "date": _days_etf, "open": [4.0] * 10,
+        "high": [4.1] * 10, "low": [3.9] * 10,
+        "close": [4.0 + i * 0.01 for i in range(10)],
+        "volume": [1000.0] * 10, "amount": [4000.0] * 10,
+        "symbol": ["510300"] * 10})
+    _stock_df = pd.DataFrame({
+        "date": _days_etf, "open": [10.0] * 10,
+        "high": [10.1] * 10, "low": [9.9] * 10,
+        "close": [10.0 + i * 0.01 for i in range(10)],
+        "volume": [2000.0] * 10, "symbol": ["600000"] * 10})
+    check("★ 2.12：ETF/股票样本落盘成功",
+          _lake_etf.save_data("etf_daily", "510300", _etf_df)
+          and _lake_etf.save_data("kline_daily", "600000", _stock_df))
+    _lake_etf.save_etf_adjust_meta("510300", {
+        "adjust": "qfq", "reason": "", "div_last": "2026-01-19",
+        "boundary": "", "events": 1})
+    check("★ 2.12：落盘护栏拒绝 ETF 写进股票分区（防 510300 污染 kline_daily）",
+          not _lake_etf.save_data("kline_daily", "510300", _etf_df)
+          and not _lake_etf.exists("kline_daily", "510300"))
+    _pf_etf = _np11("ETF 组合", "", [])
+    _pf_etf["members"] = [
+        {"symbol": "510300", "name": "沪深300ETF", "weight": 50.0},
+        {"symbol": "600000", "name": "浦发银行", "weight": 50.0}]
+    _pf_etf["cash"] = 0.0
+    _pv_etf._store.save(_pf_etf)
+    _pv_etf._current = _pf_etf["id"]
+    _pv_etf._lake = _lake_etf
+    _pv_etf._cache.clear()
+    _pv_etf.refresh()
+    app.processEvents()
+    _hold_syms = {_pv_etf.tbl_hold.item(_i, 1).text()
+                  for _i in range(_pv_etf.tbl_hold.rowCount())}
+    check("★ 2.12：组合页能同时读到 ETF 与股票，并算出净值/持仓",
+          _pv_etf._nav is not None and len(_pv_etf._nav) > 0
+          and {"510300", "600000"}.issubset(_hold_syms))
+    check("★ 2.12：组合含 ETF 时口径明确写「ETF 本地前复权」",
+          "ETF 本地前复权" in _pv_etf.lbl_nav_note.text())
+    check("★ 2.12：ETF 行业分布单独记「未分类（场内基金）」并说明",
+          "ETF" in _pv_etf.lbl_ind_note.text())
+except Exception as _e_etf:  # noqa: BLE001
+    check(f"★2.12 组合 ETF 连通性断言整段抛异常: {type(_e_etf).__name__}: {_e_etf}", False)
 
 
 # ==========================================
@@ -7743,8 +7902,9 @@ try:
           not _bad90)
     _pv90._frames(["600000"])
     _k90 = list(_pv90._cache.keys())[-1] if _pv90._cache else ()
-    check("★ 1.90：日线缓存键**带文件 mtime**（补下载后曲线自动更新，不用重启/换页）",
-          bool(_k90) and isinstance(_k90[0], tuple) and isinstance(_k90[0][1], float))
+    check("★ 1.90/2.12：日线缓存键带**分区 + 文件 mtime**（补下载后曲线自动更新，不用重启/换页）",
+          bool(_k90) and isinstance(_k90[0], tuple) and len(_k90[0]) >= 3
+          and _k90[0][1] == "kline_daily" and isinstance(_k90[0][2], float))
     check("★ 1.90：来源组与组合快照不一致时**有提示**（不静默跟随、也不静默忽略）",
           "symbols_in(" in _src90 and "不会自动改组合" in _src90)
     from core.portfolio_stats import nav_with_costs as _nwc90

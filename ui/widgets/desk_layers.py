@@ -25,6 +25,7 @@ from core.utils import (is_minute_period, parse_params_text, period_label,
                         resample_ohlcv)
 from core.formula.program import (FormulaProgramError,
                                   execute_programs_with_draws_grouped, parse_program)
+from data.etf_adjust import etf_adjust_reason_text
 from data.formula_store import segments_as_tuples
 from data.sync_service import adjust_label
 from ui.widgets.adaptive_axis import slice_span
@@ -325,7 +326,18 @@ class DeskLayers:
         minute_mode = is_minute_period(p.current_period)
         stamp_fmt = '%Y-%m-%d %H:%M' if minute_mode else '%Y-%m-%d'
         end_date = df['date'].iloc[-1].strftime(stamp_fmt)
-        caliber = "真实价(分钟)" if minute_mode else adjust_label(p.current_adjust)
+        _em = getattr(p, "current_etf_meta", {}) or {}
+        if minute_mode:
+            caliber = "真实价(分钟)"
+        elif _em.get("is_etf"):
+            if _em.get("adjust") == "qfq":
+                _bd = str(_em.get("boundary") or "")
+                caliber = "本地前复权" + (f"（{_bd} 之前不复权）" if _bd else "")
+            else:
+                caliber = "不复权（" + etf_adjust_reason_text(
+                    str(_em.get("reason") or "")) + "）"
+        else:
+            caliber = adjust_label(p.current_adjust)
         display_name = p.current_name or p.current_symbol
         return (f"<span style='color:#212121; font-size:16px; font-weight:bold;'>"
                 f"{display_name} ({p.current_symbol})</span> "

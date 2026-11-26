@@ -18,13 +18,19 @@ def _demo_search() -> None:
     from core.database import DatabaseManager
 
     db = DatabaseManager()
-    print("\n--- 🔍 搜索自检（A 股 + 期货）---")
+    print("\n--- 🔍 搜索自检（A 股 + 期货 + 场内基金）---")
     for kw in ("600519", "贵州茅台", "RB", "螺纹钢", "IF"):
         res = db.search_symbol(kw)
         if res is None or res.empty:
             print(f"  ❌ {kw!r} 搜不到")
         else:
             print(f"  ✅ {kw!r} -> {res.iloc[0]['symbol']} {res.iloc[0]['name']}")
+    for kw in ("510300", "沪深300ETF", "159915"):
+        res = db.search_fund_symbol(kw)
+        if res is None or res.empty:
+            print(f"  ❌ 基金 {kw!r} 搜不到")
+        else:
+            print(f"  ✅ 基金 {kw!r} -> {res.iloc[0]['symbol']} {res.iloc[0]['name']}")
 
 
 def main() -> None:
@@ -39,7 +45,12 @@ def main() -> None:
         return
     print(f"✅ A股 {rep['a_share']} 只 · 期货 {rep['futures']} 只（共 {rep['total']} 条）"
           f" · 耗时 {rep['elapsed']:.1f} 秒")
-    print("✅ 成功将双市场花名册写入底层数据库！")
+    if rep.get("fund_ok"):
+        print(f"✅ 场内基金 {rep.get('fund_total', 0)} 只"
+              f"（ETF {rep.get('etf', 0)} + LOF {rep.get('lof', 0)}）")
+    else:
+        print(f"⚠️ 基金名册未同步：{rep.get('fund_reason') or '未知原因'}")
+    print("✅ 成功将股期 + 场内基金名册写入底层数据库！")
     _demo_search()
 
 

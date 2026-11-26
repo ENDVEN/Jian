@@ -5,8 +5,10 @@ import unittest
 import pandas as pd
 
 from config import settings
+from data.asset_codes import is_fund_code
 from data.catalog import Catalog
 from data.contracts import AssetId, QualityReport, spec_for
+from data.lake_schema import schema_for
 from data.market_db import DataLakeManager
 from data.sync_service import ZONE_KLINE
 
@@ -101,6 +103,74 @@ class TestCatalog(unittest.TestCase):
         summary = self.cat.summary("bar_daily")
         self.assertEqual(summary["total"], 2)
         self.assertEqual(summary["last_date"], "2026-11-05")
+
+
+class TestEtfPartition(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="jian_etf_part_")
+        self._old = settings.USER_DATA_DIR
+        settings.USER_DATA_DIR = self._tmp.name
+
+    def tearDown(self):
+        settings.USER_DATA_DIR = self._old
+        self._tmp.cleanup()
+
+    def test_etf_zone_and_schema(self):
+        lake = DataLakeManager()
+        self.assertIn("etf_daily", lake.zones)
+        self.assertTrue(lake.zones["etf_daily"].endswith(
+            os.path.join("etf", "daily")))
+        self.assertTrue(os.path.isdir(lake.zones["etf_daily"]))
+
+        sch = schema_for("etf_daily")
+        self.assertEqual(set(sch.required), set(schema_for("kline_daily").required))
+        self.assertIn("amount", sch.optional)
+        self.assertNotIn("turnover", sch.optional)
+        self.assertNotIn("outstanding_share", sch.optional)
+        self.assertEqual(spec_for("etf_daily").optional, ("amount",))
+
+    def test_etf_parquet_without_turnover_is_not_error(self):
+        lake = DataLakeManager()
+        df = pd.DataFrame({
+            "date": pd.to_datetime(["2026-11-04"]),
+            "open": [4.0], "high": [4.1], "low": [3.9], "close": [4.0],
+            "volume": [1000.0], "amount": [4000.0], "symbol": ["510300"],
+        })
+        self.assertTrue(lake.save_data("etf_daily", "510300", df))
+        got = lake.load_data("etf_daily", "510300")
+        self.assertEqual(len(got), 1)
+        self.assertNotIn("turnover", got.columns)
+        from data.lake_schema import split_columns
+        parts = split_columns(got, "etf_daily")
+        self.assertEqual(parts["missing_required"], [])
+        self.assertNotIn("turnover", parts["missing_optional"])
+
+    def test_etf_cannot_be_saved_into_stock_zones(self):
+        lake = DataLakeManager()
+        df = pd.DataFrame({
+            "date": pd.to_datetime(["2026-11-04"]),
+            "open": [4.0], "high": [4.1], "low": [3.9], "close": [4.0],
+            "volume": [1000.0], "symbol": ["510300"],
+        })
+        self.assertFalse(lake.save_data("kline_daily", "510300", df))
+        self.assertFalse(lake.save_data("kline_daily_raw", "510300", df))
+        self.assertFalse(lake.exists("kline_daily", "510300"))
+        self.assertTrue(lake.save_data("etf_daily", "510300", df))
+
+    def test_fund_code_and_daily_zone_routing(self):
+        self.assertTrue(is_fund_code("510300"))
+        self.assertTrue(is_fund_code("sh510300"))
+        self.assertTrue(is_fund_code("sz159915"))
+        self.assertTrue(is_fund_code("161725"))
+        self.assertFalse(is_fund_code("600000"))
+
+        route = DataLakeManager.daily_zone_for
+        self.assertEqual(route("510300"), "etf_daily")
+        self.assertEqual(route("sz159915"), "etf_daily")
+        self.assertEqual(route("600000"), "kline_daily")
+        # 显式资产类型优先于代码段（名单确认后不靠猜）
+        self.assertEqual(route("510300", asset_type="stock"), "kline_daily")
+        self.assertEqual(route("600000", asset_type="etf"), "etf_daily")
 
 
 if __name__ == "__main__":
