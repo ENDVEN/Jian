@@ -3,7 +3,7 @@ status: active
 topic: 计划总表（哪份方案书是"在途"、哪份已经完成）
 read_when: 找"现在有哪几件事在办"或"某份方案书还算不算数"
 skip_if: 只想改一个具体文件（直接看 CODEMAP）
-verified: 2026-11-02
+verified: 2026-11-27
 ---
 
 # 计划总表（唯一清单）
@@ -21,10 +21,10 @@ verified: 2026-11-02
 
 | 计划 | 一句话 | 状态 |
 |---|---|---|
-| [`active/DATA-PLATFORM.md`](active/DATA-PLATFORM.md) | 数据底层平台与下载提速：provider 抽象 / 日更批量快照 / 目录与调度 / 存储 benchmark / 资产扩展 | **P1/P2 完成 + 2.09 日更覆盖**；P3 完成（2.11）；**P4-1 完成（2.13）**；**P4-2 完成**（数据层/入口/M2/组合；登录后估值实测 5849 只） |
+| [`active/DATA-PLATFORM.md`](active/DATA-PLATFORM.md) | 数据底层平台与下载提速：provider 抽象 / 日更批量快照 / 目录与调度 / 存储 benchmark / 资产扩展 | **P1/P2 完成 + 2.09 日更覆盖**；P3 完成（2.11）；**P4-1 完成（2.13）**；**P4-2 完成**（数据层/入口/M2/组合）；**P4-4 完成（2.15）**（期货独立分区 + 动态主连/合约名册） |
 | [`active/ETF-LOF.md`](active/ETF-LOF.md) | 场内 ETF/LOF 接入：`etf_daily` 独立分区 · 基金代码路由 · 名册分表 · **本地等比前复权补跳空** · 不进 A 股扫描/广度 | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） |
 | [`active/ARCH-PERF.md`](active/ARCH-PERF.md) | 架构与启动性能：4.05s → ≤2.2s 的 P0 四件 + 测试分层 + 文档分卷 | **P0 已完成**（2.03：构造 3.6s→0.27s；探针 2.145s）；P1/P2 未做 |
-| [`active/TEST-HARNESS.md`](active/TEST-HARNESS.md) | 测试基建：overlay 偶发 fastfail（`0xC0000409`）与"跑完不退出"的根因排查 | **进行中**：fastfail 已定位并修复（10/10 绿）；挂死未复现，退出路径已加观测 |
+| [`active/TEST-HARNESS.md`](active/TEST-HARNESS.md) | 测试基建：overlay 偶发 fastfail（`0xC0000409`）与"跑完不退出"的根因排查 | **进行中**：fastfail 已修复（10/10 绿）；挂死已复现并收口（硬退出 + 通用线程收尾），2 个 `ScanWorker` 来源另立 |
 
 ---
 
@@ -40,15 +40,15 @@ verified: 2026-11-02
 
 ---
 
-## 三、长期参考（reference / history，不是计划 —— **D2c 才搬**）
+## 三、长期参考（reference / history / archive，不是计划）
 
-| 文件 | 性质 | 目标位置 |
+| 文件 | 性质 | 现状 |
 |---|---|---|
-| `docs/reference/CODEMAP.md`（61k） | 逐文件职责地图 | `docs/reference/CODEMAP.md`（改脚本生成） |
-| `docs/reference/SETUP.md` | 换机迁移手册 | `docs/reference/SETUP.md` |
-| `docs/playbook/INDEX.md`（87k） | 149 条踩坑手册 | `docs/playbook/{INDEX,ui,data,process}.md` |
-| `docs/history/README.md`（173k） | 版本叙事 | `docs/history/2026.md`（按年分卷） |
-| `docs/archive/README.md`（242k） | 旧主案正文 / 旧审计 | `docs/archive/ARCHIVE-{1,2,3}.md` |
+| `docs/reference/CODEMAP.md` | 逐文件职责地图 | 由 `scripts/gen_codemap.py` 生成 |
+| `docs/reference/SETUP.md` | 换机迁移手册 | 保留 |
+| `docs/playbook/INDEX.md` + `ui.md` / `data.md` / `process.md` | 踩坑手册分册 | D2c 已分卷 |
+| `docs/history/README.md` + `recent.md` / `narrative.md` / `changelog-*.md` | 版本叙事 | D2c 已分卷 |
+| `docs/archive/README.md` + `1a/1b/2/3/4-*.md` | 旧主案正文 / 旧审计 | D2c 已分卷 |
 
 ---
 

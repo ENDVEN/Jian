@@ -41,6 +41,7 @@ from data.fetch_messages import (abort_reason_text, failure_hint,
                                 friendly_constituent_message, friendly_fetch_message)
 from data.akshare_feed import (ADJUST_NONE, ADJUST_QFQ, DAILY_KEEP_COLUMNS,
                                AkShareFeed, last_fetch_error)
+from data.futures import normalize_future_symbol, parse_future_symbol
 from data.market_db import DataLakeManager
 # ★v6.72：代理指纹的**定义**已搬 `data/net_env.py`（`em_market` 传输层也要用，反向 import 会成环）；
 #   这里只是把同一个对象再导出 ⇒ 老调用点与断言零改动。
@@ -55,6 +56,8 @@ ZONE_INDEX = "index_daily"
 ZONE_KLINE_RAW = "kline_daily_raw"
 # ★2.12 / ETF-LOF P1-4：场内 ETF/LOF 日线独立分区。
 ZONE_ETF = "etf_daily"
+# ★2.15 / P4-4：期货主连/合约独立分区，无复权。
+ZONE_FUTURES = "futures_daily"
 # ★2.13 / DATA-PLATFORM P4-2：财报按报告期、估值按 asof 日存。
 ZONE_FIN_REPORT = "fin_report"
 ZONE_VALUATION = "valuation"
@@ -68,8 +71,8 @@ MINUTE_KEY_SEP = "@"
 # ⚠ ui/ 必须从这里 import，**禁止**直接 import data.akshare_feed（§9-H 红线）
 __all__ = ["MarketSyncService", "ThrottlePolicy", "ADJUST_QFQ", "ADJUST_NONE",
            "ADJUST_CHOICES", "ADJUST_LABELS", "adjust_label", "zone_for_adjust",
-           "ZONE_KLINE", "ZONE_KLINE_RAW", "ZONE_ETF", "ZONE_FIN_REPORT",
-           "ZONE_VALUATION", "ZONE_INDEX", "ZONE_MIN",
+           "ZONE_KLINE", "ZONE_KLINE_RAW", "ZONE_ETF", "ZONE_FUTURES",
+           "ZONE_FIN_REPORT", "ZONE_VALUATION", "ZONE_INDEX", "ZONE_MIN",
            "estimate_seconds",
            "format_duration", "DEFAULT_DOWNLOAD_CONCURRENCY", "MAX_DOWNLOAD_CONCURRENCY",
            "short_fetch_reason", "friendly_fetch_message", "friendly_constituent_message",
@@ -345,7 +348,8 @@ class ThrottlePolicy:
 
 def _catalog_record(symbol, zone, merged, source: str = "sync") -> None:
     """单只落盘后增量更新 catalog；失败只记日志，绝不影响行情保存。"""
-    if zone != ZONE_KLINE or os.environ.get("JIAN_CATALOG", "1") == "0":
+    _catalog_dataset = {ZONE_KLINE: "bar_daily", ZONE_FUTURES: "futures_daily"}.get(zone)
+    if _catalog_dataset is None or os.environ.get("JIAN_CATALOG", "1") == "0":
         return
     try:
         from data.catalog import Catalog
@@ -353,7 +357,7 @@ def _catalog_record(symbol, zone, merged, source: str = "sync") -> None:
         if merged is not None and "date" in merged.columns and len(merged):
             last = pd.to_datetime(merged["date"], errors="coerce").max()
             last = "" if pd.isna(last) else last.strftime("%Y-%m-%d")
-        Catalog().record("bar_daily", symbol, last_date=last,
+        Catalog().record(_catalog_dataset, symbol, last_date=last,
                          rows=0 if merged is None else len(merged),
                          source=source)
     except Exception as e:  # noqa: BLE001
@@ -536,6 +540,17 @@ class MarketSyncService:
         """
         symbol = str(symbol or "").strip()
         policy = policy or ThrottlePolicy()
+        if zone == ZONE_FUTURES:
+            parsed = parse_future_symbol(symbol)
+            if parsed is None:
+                return {
+                    "ok": False, "symbol": symbol, "zone": zone, "key": symbol,
+                    "period": "", "rows": 0, "added": 0, "skipped": False,
+                    "reason": "bad_symbol", "first": None, "last": None,
+                    "message": f"无效期货代码：{symbol}（示例 RB0 / RB2605）",
+                    "rescaled": False,
+                }
+            symbol = normalize_future_symbol(symbol)
         # reason 供 UI 决定"怎么安抚用户"：
         #   "ok"/"fresh"/"no_new"  = 成功或视为成功；
         #   "proxy"                = **疑似本机代理问题**（v1.38/§7-E2：Requests 的
@@ -574,7 +589,8 @@ class MarketSyncService:
                     # 分钟快照单只约 5 秒，宁可每次都真拉一次（用户点同步就是要最新）。
                     # ETF 即使本地末日已最新也要重算：分红表可能新增事件，而源端
                     # 只给不复权价，必须整段重算才能把前复权因子刷新。
-                    if zone not in (ZONE_MIN, ZONE_ETF) and not force_full \
+                    # 期货有夜盘且交易日归属不能套 A 股日历；主动同步一律重取合并。
+                    if zone not in (ZONE_MIN, ZONE_ETF, ZONE_FUTURES) and not force_full \
                             and self._is_fresh(last, policy.fresh_within_days,
                                                policy.expected_latest) \
                             and policy.skip_fresh:
@@ -603,7 +619,7 @@ class MarketSyncService:
         # （空返回 = 真失败，保留退避重试 + 熔断计数），绝不把网络故障美化成"已是最新"。
         # ETF 的“增量”没有意义：源端永远回全量，且必须全量重算前复权。
         incremental = (not force_full and not old.empty
-                       and zone not in (ZONE_MIN, ZONE_ETF))
+                       and zone not in (ZONE_MIN, ZONE_ETF, ZONE_FUTURES))
 
         policy.sleep(sleep_fn)
         new = pd.DataFrame()
@@ -862,6 +878,8 @@ class MarketSyncService:
         if zone == ZONE_ETF:
             # ETF 源只有不复权价；这里返回本地等比前复权结果，attrs 带 div_last/闸门原因。
             return AkShareFeed.fetch_etf_daily_adjusted(symbol)
+        if zone == ZONE_FUTURES:
+            return AkShareFeed.fetch_futures_daily(symbol, start_date=start_date)
         if zone == ZONE_KLINE_RAW:
             # 复权切换（v6.13）：同一套源、换一个 adjust；期货无复权概念，参数被忽略
             return AkShareFeed.fetch_daily_auto(symbol, start_date=start_date,

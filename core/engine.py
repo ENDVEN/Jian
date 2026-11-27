@@ -9,6 +9,7 @@ from data.data_feed import (
 )
 from config import settings
 from data.asset_codes import normalize_code
+from data.futures import normalize_future_symbol, parse_future_symbol
 
 
 class DataEngine:
@@ -173,6 +174,38 @@ class DataEngine:
         """基金代码/名称检索；与股票检索分离，避免混入全 A 名单。"""
         return self.db.search_fund_symbol(keyword)
 
+    def list_futures_symbols(self, kind: str = "main") -> list[str]:
+        """期货代码列表（默认只主连）；供批量下载与行情页使用。"""
+        try:
+            df = self.db.load_futures_roster()
+        except Exception:  # noqa: BLE001
+            return []
+        if df is None or df.empty or "symbol" not in df.columns:
+            return []
+        want = str(kind or "").strip().lower()
+        if want and "kind" in df.columns:
+            df = df[df["kind"].astype(str).str.lower() == want]
+        return sorted({str(s).strip().upper() for s in df["symbol"].dropna()
+                       if parse_future_symbol(s) is not None})
+
+    def future_names(self) -> dict:
+        """期货 `代码 → 名称` 映射；读不出来回空 dict。"""
+        try:
+            df = self.db.load_futures_roster()
+        except Exception:  # noqa: BLE001
+            return {}
+        if df is None or df.empty or "symbol" not in df.columns:
+            return {}
+        sym = df["symbol"].astype("string").str.strip().str.upper()
+        name = (df["name"].astype("string").fillna("").str.strip()
+                if "name" in df.columns else pd.Series("", index=df.index, dtype="string"))
+        mask = sym.notna() & sym.ne("")
+        return dict(zip(sym[mask].tolist(), name[mask].tolist()))
+
+    def search_futures_symbol(self, keyword: str) -> pd.DataFrame:
+        """期货主连/合约检索；主连优先。"""
+        return self.db.search_futures_symbol(keyword)
+
     def resolve_symbol(self, keyword: str) -> dict | None:
         """按**精确代码**或名称解析股票/场内基金 ⇒ `{symbol,name,asset_type,kind}`。
 
@@ -208,8 +241,23 @@ class DataEngine:
                         "asset_type": asset_type, "kind": kind}
             return None
 
+        future_code = normalize_future_symbol(kw)
+        if future_code is not None:
+            try:
+                fdf = self.db.load_futures_roster()
+            except Exception:                        # noqa: BLE001
+                fdf = None
+            if fdf is not None and not fdf.empty and "symbol" in fdf.columns:
+                hit = fdf[fdf["symbol"].astype(str).str.upper() == future_code]
+                if not hit.empty:
+                    row = hit.iloc[0]
+                    kind = "" if pd.isna(row.get("kind")) else str(row.get("kind")).strip()
+                    return {"symbol": future_code, "name": _name(row),
+                            "asset_type": "future", "kind": kind}
+
         for finder, asset_type in ((self.search_symbol, "stock"),
-                                   (self.search_fund_symbol, "fund")):
+                                   (self.search_fund_symbol, "fund"),
+                                   (self.search_futures_symbol, "future")):
             try:
                 hits = finder(kw)
             except Exception:                        # noqa: BLE001

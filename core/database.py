@@ -7,6 +7,7 @@ import pandas as pd
 from models.trade import TradeRecord
 from core.preferences import TIME_SOURCE_MANUAL
 from config import settings
+from data.futures import parse_future_symbol
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ class DatabaseManager:
             self._ensure_coverage_tables(conn)
             self._ensure_roster_table(conn)
             self._ensure_fund_table(conn)
+            self._ensure_futures_table(conn)
             conn.commit()
         finally:
             conn.close()          # Windows：不关闭会锁住临时目录/文件
@@ -210,6 +212,19 @@ class DatabaseManager:
             CREATE TABLE IF NOT EXISTS fund_symbols (
                 symbol TEXT PRIMARY KEY,
                 name TEXT,
+                kind TEXT
+            )
+        ''')
+
+    @classmethod
+    def _ensure_futures_table(cls, conn: sqlite3.Connection):
+        """期货名册独立表：品种会新增，主连/具体合约也不能混进 A 股花名册。"""
+        conn.execute('''
+            CREATE TABLE IF NOT EXISTS futures_symbols (
+                symbol TEXT PRIMARY KEY,
+                name TEXT,
+                root TEXT,
+                exchange TEXT,
                 kind TEXT
             )
         ''')
@@ -588,6 +603,73 @@ class DatabaseManager:
         conn = sqlite3.connect(self.db_path)
         try:
             return pd.read_sql_query(query, conn, params=(pattern, pattern))
+        finally:
+            conn.close()
+
+    def update_futures_roster(self, df: pd.DataFrame) -> int:
+        """期货名册只 UPSERT，不删旧（老合约仍可回看历史）；返回写入条数。"""
+        if df is None or df.empty or 'symbol' not in df.columns:
+            return 0
+        data = df.copy()
+        data['symbol'] = data['symbol'].astype(str).str.strip().str.upper()
+        if 'name' not in data.columns:
+            data['name'] = ''
+        data['name'] = data['name'].fillna('').astype(str).str.strip()
+        data['root'] = data.get('root', '').fillna('').astype(str).str.upper() \
+            if 'root' in data.columns else ''
+        data['exchange'] = data.get('exchange', '').fillna('').astype(str).str.lower() \
+            if 'exchange' in data.columns else ''
+        data['kind'] = data.get('kind', '').fillna('main').astype(str).str.lower() \
+            if 'kind' in data.columns else 'main'
+        parsed = data['symbol'].map(parse_future_symbol)
+        data = data[parsed.notna()].copy()
+        if data.empty:
+            return 0
+        data['root'] = [
+            p['root'] if not r else r
+            for p, r in zip(data['symbol'].map(parse_future_symbol), data['root'])
+        ]
+        data = data.drop_duplicates('symbol', keep='last')
+        rows = [(r.symbol, r.name, r.root, r.exchange, r.kind)
+                for r in data.itertuples(index=False)]
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.executemany(
+                "INSERT INTO futures_symbols (symbol, name, root, exchange, kind) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(symbol) DO UPDATE SET name=excluded.name, "
+                "root=excluded.root, exchange=excluded.exchange, kind=excluded.kind",
+                rows)
+            conn.commit()
+        finally:
+            conn.close()
+        return len(rows)
+
+    def load_futures_roster(self) -> pd.DataFrame:
+        """读取期货主连/合约名册；只读。"""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return pd.read_sql_query("SELECT * FROM futures_symbols", conn)
+        finally:
+            conn.close()
+
+    def search_futures_symbol(self, keyword: str) -> pd.DataFrame:
+        """模糊检索期货代码/名称；主连排在同名合约前，避免按名称先命中远期月份。"""
+        keyword = (keyword or "").strip()
+        if not keyword:
+            return pd.DataFrame()
+        escaped = keyword.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        pattern = f"%{escaped}%"
+        query = """
+            SELECT * FROM futures_symbols
+            WHERE symbol LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'
+            ORDER BY CASE WHEN UPPER(symbol) = UPPER(?) THEN 0
+                          WHEN kind = 'main' THEN 1 ELSE 2 END, symbol
+            LIMIT 20
+        """
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return pd.read_sql_query(query, conn, params=(pattern, pattern, keyword))
         finally:
             conn.close()
 

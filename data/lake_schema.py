@@ -23,8 +23,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-__all__ = ['ZoneSchema', 'SCHEMA', 'DAILY', 'ETF_DAILY', 'KNOWN_UNSUPPORTED',
-           'schema_for', 'split_columns']
+__all__ = ['ZoneSchema', 'SCHEMA', 'DAILY', 'ETF_DAILY', 'FUTURES_DAILY',
+           'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
 
 
 @dataclass(frozen=True)
@@ -53,9 +53,17 @@ ETF_DAILY = ZoneSchema(
     optional=('amount',),
 )
 
+# ★2.15 / P4-4：期货主连/合约。无复权、无换手率/流通股本；持仓量是期货专属可选列。
+FUTURES_DAILY = ZoneSchema(
+    zone='futures_daily',
+    required=DAILY.required,
+    optional=('amount', 'open_interest'),
+)
+
 SCHEMA = {
     'kline_daily': DAILY,
     'etf_daily': ETF_DAILY,
+    'futures_daily': FUTURES_DAILY,
     # 指数日线：无 `amount`（实测 29 个文件都没有）⇒ 显式登记为 optional，不许当 required
     'index_daily': ZoneSchema('index_daily', DAILY.required, ('amount',)),
     # 分钟线：实测"只有 6 列、无 symbol" ⇒ 这两样在合约里都是 optional（require 就会砍坏数据）

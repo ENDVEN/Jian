@@ -10,6 +10,7 @@ from config import settings
 from data.asset_codes import is_fund_code
 from data.etf_adjust import (delete_etf_adjust_meta, read_etf_adjust_meta,
                              write_etf_adjust_meta)
+from data.futures import is_future_code
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ class DataLakeManager:
             "kline_daily_raw": os.path.join(self.lake_root, "kline", "daily_raw"),
             # ★2.12 / ETF-LOF P1-1：场内 ETF/LOF 独立分区（不复用股票日线）。
             "etf_daily": os.path.join(self.lake_root, "etf", "daily"),
+            # ★2.15 / P4-4：期货主连/具体合约独立分区，无复权，不混 A 股。
+            "futures_daily": os.path.join(self.lake_root, "futures", "daily"),
             "kline_min": os.path.join(self.lake_root, "kline", "minute"),        # 未来预留：高频分时
             
             # 2. 宏观与指数区 (Macro & Indexes)
@@ -70,10 +73,12 @@ class DataLakeManager:
         kind = str(asset_type or "").strip().lower()
         if kind in ("etf", "fund", "lof") or (not kind and is_fund_code(symbol)):
             return "etf_daily"
+        if kind in ("future", "futures") or (not kind and is_future_code(symbol)):
+            return "futures_daily"
         return "kline_daily"
 
     def load_daily(self, symbol: str, asset_type: str = "") -> pd.DataFrame:
-        """按资产类型读日线（股票 qfq / 场内基金 etf_daily）—— 组合/回测统一读口。"""
+        """按资产类型读日线（股票 / 场内基金 / 期货各走独立分区）—— 统一读口。"""
         return self.load_data(self.daily_zone_for(symbol, asset_type), symbol)
 
     def etf_adjust_meta(self, symbol: str) -> dict:
@@ -100,6 +105,13 @@ class DataLakeManager:
         #   会污染股票清点/扫描；这里在落盘唯一入口直接拒绝。
         if zone in ("kline_daily", "kline_daily_raw") and is_fund_code(filename):
             logger.error("拒绝将场内基金写入股票分区 [%s/%s]；请走 etf_daily", zone, filename)
+            return False
+        # ★2.15 / P4-4：期货（含主连/合约）同样不得污染股票分区。
+        if zone in ("kline_daily", "kline_daily_raw") and is_future_code(filename):
+            logger.error("拒绝将期货写入股票分区 [%s/%s]；请走 futures_daily", zone, filename)
+            return False
+        if zone == "futures_daily" and not is_future_code(filename):
+            logger.error("拒绝将非期货代码写入期货分区 [%s/%s]", zone, filename)
             return False
 
         import tempfile

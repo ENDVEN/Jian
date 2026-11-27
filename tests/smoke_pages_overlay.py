@@ -1348,6 +1348,34 @@ _title_etf = mkt._layers._title_text(df)
 check("★ 2.12：ETF 图表标题同时写名称与「本地前复权」",
       "沪深300ETF" in _title_etf and "本地前复权" in _title_etf)
 mkt.current_etf_meta = {}
+
+# ★2.15：期货主连/合约走 futures_daily，标题写无复权，分钟明确拒绝。
+from PyQt6.QtWidgets import QMessageBox as _QMessageBox  # noqa: E402
+mkt.current_symbol, mkt.current_period, mkt._period_group = "LI0", "D", "D"
+check("★ 2.15：行情页把期货主连路由到 futures_daily",
+      mkt._data._data_zone_and_key()[0] == "futures_daily")
+_orig_reload_fut = mkt._data._reload_for_current_view
+mkt._data._reload_for_current_view = lambda: True
+try:
+    mkt.load_symbol("li2706", "氢氧化锂2706")
+finally:
+    mkt._data._reload_for_current_view = _orig_reload_fut
+check("★ 2.15：期货具体合约代码被规范为 LI2706，不被补成 LI27060",
+      mkt.current_symbol == "LI2706" and mkt.current_name == "氢氧化锂2706")
+mkt.current_symbol, mkt.current_name = "LI0", "氢氧化锂连续"
+mkt.current_df = df
+mkt.current_etf_meta = {}
+_title_fut = mkt._layers._title_text(df)
+check("★ 2.15：期货图表标题写明「期货 · 无复权」",
+      "氢氧化锂连续" in _title_fut and "期货 · 无复权" in _title_fut)
+_orig_info_box = _QMessageBox.information
+try:
+    _QMessageBox.information = staticmethod(lambda *a, **k: None)
+    mkt.select_period_group("MIN")
+finally:
+    _QMessageBox.information = _orig_info_box
+check("★ 2.15：期货切分钟被拒绝，仍停在日线（不误走股票分钟源）",
+      mkt._period_group == "D" and mkt.current_period == "D")
 mkt.current_symbol, mkt.current_name = 'sh600000', '测试股'
 check("标注层周期跟着切（日线的画线不串到周线）", mkt._annotations._period == 'W')
 
@@ -4286,8 +4314,8 @@ except Exception as _e:  # noqa: BLE001
 # ==========================================
 print("\n== v6.66 · 不复权分区下载入口（批量口径选择 + 空分区回落）==")
 try:
-    from data.sync_service import (ZONE_ETF as _ZE16, ZONE_INDEX as _ZI16,
-                                   ZONE_KLINE as _ZK16,
+    from data.sync_service import (ZONE_ETF as _ZE16, ZONE_FUTURES as _ZF16,
+                                   ZONE_INDEX as _ZI16, ZONE_KLINE as _ZK16,
                                    ZONE_KLINE_RAW as _ZKR16)  # noqa: E402
     from ui.dialogs.bulk_download import BulkDownloadDialog as _BD16  # noqa: E402
 
@@ -4341,7 +4369,76 @@ try:
               and "场内基金" in _dlg16.lbl_estimate.text())
     finally:
         win.engine.list_fund_symbols = _orig_funds16
+
+    # ★2.15 / P4-4：期货来源 → futures_daily；主连/合约动态名册与代码直通。
+    _orig_futures16 = win.engine.list_futures_symbols
+    win.engine.list_futures_symbols = lambda kind="main": ["LI0", "RB0"]
+    try:
+        _dlg16._radios["futures"].setChecked(True)
+        check("★ 2.15：批量预下载有「国内期货主连（动态名册）」来源",
+              "期货" in _dlg16._radios["futures"].text()
+              and "动态名册" in _dlg16._radios["futures"].text())
+        check("★ 2.15：期货来源写 futures_daily，口径选择禁用",
+              _dlg16._collect_symbols() == ["LI0", "RB0"]
+              and _dlg16._zones_to_download() == [_ZF16]
+              and not _dlg16.cmb_adjust.isEnabled())
+        check("★ 2.15：期货任务名带「动态名册」，不冒用股票任务名",
+              "期货" in _dlg16._source_label()
+              and "动态名册" in _dlg16._source_label())
+        _dlg16._radios["paste"].setChecked(True)
+        _dlg16.txt_paste.setPlainText("li0 li2706")
+        check("★ 2.15：粘贴主连/合约自动规范化并走期货分区",
+              _dlg16._collect_symbols() == ["LI0", "LI2706"]
+              and _dlg16._zones_to_download() == [_ZF16]
+              and "futures_daily" in _dlg16.lbl_adjust_note.text())
+    finally:
+        win.engine.list_futures_symbols = _orig_futures16
+
+    # 空缓存也必须能提交：worker 会在开跑前动态刷新主连名册。
+    _orig_futures16b = win.engine.list_futures_symbols
+    win.engine.list_futures_symbols = lambda kind="main": []
+    _sent_f16 = []
+    _orig_submit16b = win.downloads.submit
+    win.downloads.submit = (lambda label, syms, **kw:
+                            (_sent_f16.append((label, list(syms), kw.get("zone")))
+                             or 9916))
+    try:
+        _dlg16._radios["futures"].setChecked(True)
+        _dlg16._start()
+        check("★ 2.15：期货空缓存不拦提交（先刷新动态名册再下载）",
+              len(_sent_f16) == 1 and _sent_f16[0][1] == []
+              and _sent_f16[0][2] == _ZF16
+              and "自动刷新" in _dlg16.lbl_status.text())
+    finally:
+        win.downloads.submit = _orig_submit16b
+        win.engine.list_futures_symbols = _orig_futures16b
     _dlg16.close()
+
+    # ★2.15：期货批量 worker 必须先刷新动态主连名册，再交给普通 SyncWorker。
+    from unittest.mock import patch as _patchF16  # noqa: E402
+    from ui.workers_download import FuturesSyncWorker as _FSW16  # noqa: E402
+    from ui.workers_download import SyncWorker as _SW16  # noqa: E402
+    _fcap16 = []
+    _fw16 = _FSW16(["STALE0"], zone=_ZF16)
+    _fw16.progress.connect(lambda d, t, s: _fcap16.append(("progress", d, t, s)))
+
+    def _fake_sync_run(self):
+        _fcap16.append(("symbols", list(self._symbols)))
+
+    _p1_f16 = _patchF16("data.roster_sync.sync_futures_roster", return_value={
+        "ok": True, "futures_main": 84, "futures_contract": 858,
+        "main_symbols": ["LI0", "RB0"]})
+    _p2_f16 = _patchF16.object(_SW16, "run", _fake_sync_run)
+    _p1_f16.start()
+    _p2_f16.start()
+    try:
+        _fw16.run()
+    finally:
+        _p2_f16.stop()
+        _p1_f16.stop()
+    check("★ 2.15：期货下载前动态名册替换旧清单（新上市 LI0 自动进入本批）",
+          ("symbols", ["LI0", "RB0"]) in _fcap16
+          and any(x[0] == "progress" and x[1] == 0 and x[2] == 2 for x in _fcap16))
 
     # ---- 数据管理页：空分区也能把新标的下进来 ----
     _dm16 = win.page_data
@@ -4371,10 +4468,12 @@ try:
     # ---- ★2.12 / ETF-LOF P1-6：数据管理页按“资产/用途”分组，场内基金独立可见 ----
     from ui.views.data_manager import (SYNCABLE as _SYNC16, ZONE_GROUPS as _ZG16,
                                        ZONE_LABELS as _ZL16)
-    check("★ 2.12：数据分区按资产/用途分组（股票 → 场内基金 → 指数/分钟 → 基本面 → 另类）",
-          [g for g, _ in _ZG16] == ["股票行情", "场内基金", "指数与分钟", "基本面", "另类数据"]
+    check("★ 2.12/2.15：数据分区按资产/用途分组（股票 → 场内基金 → 期货 → 指数/分钟 → 基本面 → 另类）",
+          [g for g, _ in _ZG16] == ["股票行情", "场内基金", "期货",
+                                    "指数与分钟", "基本面", "另类数据"]
           and _ZL16.get("etf_daily") == "场内基金日线"
-          and "etf_daily" in _SYNC16)
+          and "futures_daily" in _ZL16
+          and "futures_daily" in _SYNC16)
     _orig_scan16 = _dm16._scan_current_zone
     _dm16._scan_current_zone = lambda: None       # 只验清单，不启动扫描线程
     _dm16._refresh_zones()
@@ -4396,6 +4495,15 @@ try:
     check("★ 2.12：选中场内基金分区后标题/同步入口正确",
           _dm16._current_zone == "etf_daily"
           and "场内基金日线" in _dm16.lbl_zone_title.text()
+          and not _dm16.btn_sync.isHidden() and not _dm16.btn_force.isHidden())
+    _row_fut16 = _dm16._zone_rows.get("futures_daily")
+    _dm16._on_zone_changed(_row_fut16)
+    _dm16._sync_ops_enabled()
+    if _dm16._scan_worker is not None:
+        _dm16._scan_worker.wait(2000)
+    check("★ 2.15：选中期货分区后标题/同步入口正确",
+          _dm16._current_zone == "futures_daily"
+          and "期货日线" in _dm16.lbl_zone_title.text()
           and not _dm16.btn_sync.isHidden() and not _dm16.btn_force.isHidden())
     for _z_fund16, _btn_txt16 in (("fin_report", "抓取最新财报"),
                                   ("valuation", "抓取当前估值")):

@@ -3,7 +3,7 @@ status: active
 topic: 架构与启动性能优化（P0 四件）
 read_when: 要改启动流程 / 页面构造 / 数据湖读取时
 skip_if: 只改某一个页面的文案
-verified: 2026-11-02
+verified: 2026-11-27
 ---
 
 # 架构与性能优化方案 · ★1.93（2026-10-29 评估 · **P0 已随 2.03 提交 2026-11-03**）
@@ -18,8 +18,8 @@ verified: 2026-11-02
 
 1. **启动 4.05s，其中 2.48s 是"9 个页面全在 `__init__` 里建好"** —— 首屏只用 1 个，其余 8 个白建（还各自扫数据湖）。
    ⇒ 惰性建页 + 三处热点修法，预计 **4.05s → 1.8~2.2s**，且**不改任何 UI 行为**。
-2. **测试形态仍是最大的结构债**：`tests/` 2 个脚本 **16,389 行**；已起 **106 条 unit**（`tests/unit`）+ CI `unit` job，但 integration/ui_smoke 仍未分层。
-3. **文档总量 740k 字符**（RULES 97.8k 逼近 100k 上限 · HISTORY 172k 名叫"最近三版"实际全量 · ARCHIVE 242k），且**根目录没有 README**。
+2. **测试形态仍是最大的结构债**：`tests/` 2 个脚本约 **16.4k 行**；`tests/unit` 已 **147 条** + CI `unit` job，但 integration/ui_smoke 仍未分层。
+3. **文档已分卷**：RULES 约 **88k / 上限 100k**，HISTORY / PLAYBOOK / ARCHIVE 已分册，根目录已有 `README.md`。
 4. **目录归类基本规范**（根目录仅 7 个文件、`.gitignore` 到位），只有 `models/`、`samples/` 两处像遗留物。
 
 ---

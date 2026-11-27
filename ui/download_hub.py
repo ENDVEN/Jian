@@ -38,8 +38,8 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from core.preferences import preferences
 from data.scheduler import PRIORITY   # ★2.11：队列优先级单一真源
 from data.sync_service import (DEFAULT_DOWNLOAD_CONCURRENCY, MAX_DOWNLOAD_CONCURRENCY,
-                               ZONE_KLINE, ThrottlePolicy, format_duration)
-from ui.workers import DailySnapshotWorker, SyncWorker
+                               ZONE_FUTURES, ZONE_KLINE, ThrottlePolicy, format_duration)
+from ui.workers import DailySnapshotWorker, FuturesSyncWorker, SyncWorker
 
 # ★v6.70 / §4 体积债：任务形状、状态口径、单只互斥已拆到 `ui/download_jobs.py`
 #   （纯搬家）。★1.59/§7-B14：这里的**过渡再导出已撤** —— 外部调用方一律直连
@@ -148,7 +148,8 @@ class DownloadHub(QObject):
         用户连点两次「开始下载」不该把 5849 只抓两遍。
         """
         syms = [str(s).strip() for s in (symbols or []) if str(s).strip()]
-        if not syms:
+        # 期货允许先投空清单：worker 会在开跑前动态刷新主连名册（新品种不靠旧缓存）。
+        if not syms and zone != ZONE_FUTURES:
             return 0
         if self._closing:
             # ★v6.70 / §9-F①：退出守卫在分片等待期间会让窗口重画（转一圈事件循环），
@@ -386,7 +387,13 @@ class DownloadHub(QObject):
         self._set_active(True)
         # ★2.05 / DATA-PLATFORM P1：全市场日更走批量快照（500 只以下仍走逐只，
         #   保留单只/小池原有的确定性；强全量仍走 SyncWorker）。
-        if (os.environ.get("JIAN_BULK_DAILY", "1") != "0"
+        if job.zone == ZONE_FUTURES:
+            # 期货每次开跑前动态刷新主连名册：新上市品种不依赖本地旧清单。
+            worker = FuturesSyncWorker(job.symbols, zone=job.zone,
+                                       force_full=job.force_full,
+                                       min_date=job.min_date,
+                                       policy=job.policy, parent=self)
+        elif (os.environ.get("JIAN_BULK_DAILY", "1") != "0"
                 and job.zone == ZONE_KLINE and not job.force_full
                 and len(job.symbols) >= 500):
             worker = DailySnapshotWorker(job.symbols, policy=job.policy, parent=self)

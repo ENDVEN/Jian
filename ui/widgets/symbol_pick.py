@@ -76,12 +76,14 @@ def decide_keyword(keyword: str, hits, *, roster_empty: bool) -> tuple[str, str,
 
 
 def roster_empty(page) -> bool:
-    """股票与基金名册都为空才算空 —— 只缺基金时仍可按 ETF 名称搜。"""
+    """股票、基金、期货名册都为空才算空 —— 只缺某一类时仍可按该类名称搜。"""
     try:
         eng = page.main_win.engine
         stocks = eng.list_stock_symbols()
         funds = eng.list_fund_symbols() if callable(getattr(eng, "list_fund_symbols", None)) else []
-        return not stocks and not funds
+        futures = (eng.list_futures_symbols()
+                   if callable(getattr(eng, "list_futures_symbols", None)) else [])
+        return not stocks and not funds and not futures
     except Exception:  # noqa: BLE001 —— 门面抽风不该把"给用户的出口"也一起弄没
         return True
 
@@ -108,8 +110,11 @@ def offer_roster_sync(page) -> bool:
         state["ok"] = True
         fund_txt = (f" + {rep.get('fund_total', 0)} 只场内基金"
                     if rep.get("fund_ok") else "")
+        future_txt = (f"（主连 {rep.get('futures_main', 0)} / "
+                      f"合约 {rep.get('futures_contract', 0)}）"
+                      if rep.get("futures") else "")
         state["msg"] = (f"已同步 {rep.get('a_share', 0)} 只 A 股 + "
-                        f"{rep.get('futures', 0)} 只期货{fund_txt}"
+                        f"{rep.get('futures', 0)} 条期货{future_txt}{fund_txt}"
                         f"（{rep.get('elapsed', 0):.1f} 秒）。")
         dlg.close()
 

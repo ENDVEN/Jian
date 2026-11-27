@@ -3,10 +3,10 @@ status: active
 topic: 数据底层平台与下载提速（provider / 目录 / 调度 / 存储 / 资产扩展）
 read_when: 要改数据湖、下载、取数接口，或新增 ETF/港股/期货/财报/分钟数据时
 skip_if: 只改某个页面的展示或文案
-verified: 2026-11-05
+verified: 2026-11-27
 ---
 
-# 数据底层重构与下载提速方案 · ★2.11（P3 完成，P4 待开工）
+# 数据底层重构与下载提速方案 · ★2.15（P1/P2/P3 完成；P4-1/P4-2/P4-4 完成；P4-3/P4-5/P5 待做）
 
 > **用户 2026-11-04 明确**：现有下载链路是早期按 A 股日线设计的，面对港股 / ETF / 期货 /
 > ROE·PE·PB·财报 / 分钟线会越来越乱；同时“5000 多只全 A 下载要 1 小时 20 分”不可接受。
@@ -227,7 +227,8 @@ capabilities:
 | 新浪/腾讯备源 | ✅ | 腾讯默认关；北交所 `bj` 已修 |
 | 新股/北交所覆盖 | ✅ 2.09 | 快照新股入册；349 北交所后置 |
 | catalog / planner / scheduler | ✅ P3 完成（catalog/planner/scheduler/UI/预取） | P4 |
-| 财报/港股/ETF/期货/分钟 | ❌ | P4；当前只有目录/能力表占位 |
+| 财报/ETF/期货 | ✅ 2.13–2.15 | 财报/估值、ETF、期货均已独立分区并接取数 |
+| 港股/分钟 | ❌ | 港股暂缓；分钟只按需，P4-3/P4-5 待做 |
 
 **当前不是“缺一个下载函数”**：取数、快照、备源都有了；缺的是**目录、计划、调度**
 这三层，把“脚本能做”变成“每天自动知道该做什么”。
@@ -429,7 +430,8 @@ capabilities:
 - 数据管理页的覆盖率、最后更新、来源改为读 catalog；`probe_readiness` 只做抽样校验。
 - 实测：5580 个日线 footer 扫描 **4.6s**（单事务批量写），catalog 记录
   **13,363,450 行 / 最后日 2026-11-05**；unit **89/0**。
-- **尚未接**：写入路径自动 `record()`、数据管理页改读 catalog（放到 P3-4）。
+- **已接**：日线写入与日快照批量写 catalog、数据管理页显示 catalog 覆盖汇总；
+  catalog 驱动的启动检查按用户拍板暂缓，生产仍走旧 `plan_startup`。
 
 #### P3-2 Planner（已落地，1–2 天）
 
@@ -443,12 +445,12 @@ capabilities:
 - 北交所/停牌/退市作为“无快照”分类，不混进失败。
 - **已落地**：`data/planner.py` 输出按 action 分组的任务；`min_rows=250`，只有 1 行的新股/残缺文件进 bootstrap；
   真实 catalog + 4960 花名册 + 5219 快照试跑：**daily 1 / repair 12 / bootstrap 540**，已就绪 5032。
-- planner 尚未接启动检查/worker，P3-4 再接执行。
+- planner 未接生产启动检查；按用户拍板保持现状，后续用 `JIAN_PLANNER=1` 灰度。
 
 **P3-3 已落地（内核）**：`data/scheduler.py`；独立 channel 的并发/最小间隔/冷却、
 优先级（user > watchlist > startup > backfill > prefetch）、代理 300s/限流指数退避、
-连续两次成功清零、p95 驱动的自适应并发。unit 覆盖 6 条；尚未接 `DownloadHub`/`em_market`，
-执行接线归 P3-4（避免在没有真实任务驱动时改坏现有下载）。
+连续两次成功清零、p95 驱动的自适应并发。unit 覆盖 6 条；HTTP 通道与 `DownloadHub` 队列已在 2.11 接入，
+planner 驱动仍按用户拍板暂缓。
 
 #### P3-3 Scheduler（内核已落地；执行接线并入 P3-4）
 
@@ -460,8 +462,8 @@ capabilities:
 
 #### P3-4 盘后预取 + Scheduler 接线 + Catalog UI（已完成）
 
-- 收盘后 15:10 触发：先日快照，再 catalog 驱动的 repair/backfill；
-- 启动时只做“catalog 对比 + 缺口任务”，不再扫全目录；
+- 收盘后 15:10 触发日快照体检；catalog 驱动的 repair/backfill 按用户拍板暂缓；
+- 启动检查仍走旧 `plan_startup`；catalog 对比 + planner 驱动留待灰度；
 - 数据管理页显示：`dataset / 覆盖 / 最后更新 / 来源 / 失败数`；
   **已落地**：覆盖率结果后面追加 `catalog covered/total · last_date`；
 - **已落地**：主窗口收盘后 15:10 起每 5 分钟检查一次，当天只投一次；
@@ -504,9 +506,9 @@ capabilities:
 
 #### P4-3 港股 / P4-4 期货
 
-- 港股：`hk_daily` 独立；港历、港币、汇率字段；不混 A 股；
-- 期货：`futures_daily` 独立；主力连续/合约分开；无复权；
-- 两者都先接只读行情，不直接进 A 股横截面。
+- 港股：`hk_daily` 独立；港历、港币、汇率字段；不混 A 股（**暂缓，用户未排入当前执行**）；
+- **期货（已完成）**：`futures_daily` 独立；主连与具体合约分开；无复权；动态名册不硬编码品种；
+- 期货先接只读行情，不进入 A 股横截面。
 
 #### P4-5 分钟线
 
@@ -573,7 +575,7 @@ capabilities:
 | A 股日线 | symbol 历史 + date 快照（**A 混合已落地**） | clist 快照 / 单只历史 / 北交所新浪后置 | 现有主链路；日更 117s |
 | ETF/LOF 日线 | `etf_daily` 独立 | 新浪基金日线 + 分红表 | 货币 ETF 保留；复权失败退回不复权+标注 |
 | 港股日线 | `hk_daily` 独立 | 东财/腾讯/新浪候选 | 港历、港币、汇率；不混 A 股 |
-| 期货日线 | `futures_daily` 独立 | 新浪主力连续/东财 | 无复权；合约/主力分开 |
+| 期货日线 | `futures_daily` 独立 | 新浪主力连续/单合约；名册=新浪主连+东财合约 | 无复权；主连/合约分开；品种动态发现 |
 | 分钟线 | date + symbol | 新浪/东财候选 | 只按需；不全市场默认 |
 | 每日估值 | date | 东财快照批量 | PE/PB/市值；按日一个文件 |
 | 财报/ROE | report_date | 东财 datacenter 批量 | 按报告期，不按股票 |
@@ -627,11 +629,11 @@ capabilities:
 - [x] P3-2：planner（bootstrap/daily/repair/minute；新股/北交所规则入 planner）
 - [x] P3-3：scheduler 内核（独立 channel、优先级、自适应、熔断；预算不绕过）
 - [x] P3-4：Catalog UI + 盘后 15:10 检查 + scheduler（东财/Sina/Tencent）+ DownloadHub 优先级
-- [ ] P3-4：盘后 15:10 预取 + catalog 驱动的启动检查 + 数据管理页
+- [ ] P3-5：catalog 驱动的启动检查（planner 灰度；用户拍板保持现状）
 - [x] P4-1：ETF/LOF 独立 `etf_daily` + 本地等比前复权
 - [x] P4-2：财报/ROE/PE/PB 数据层 + 数据管理入口 + M2/组合展示；登录后全市场估值实测 5849 只
 - [ ] P4-3：港股独立 `hk_daily`（港历/港币/汇率）
-- [ ] P4-4：期货独立 `futures_daily`（主力/合约、无复权）
+- [x] P4-4：期货独立 `futures_daily`（主连/合约、无复权、动态名册；氢氧化锂 LI0/LI2706 实测）
 - [ ] P4-5：分钟线只做自选/当前标的按需
 - [ ] P5：质量校验扩展、修复任务、压实、数据管理页 dataset 视图
 

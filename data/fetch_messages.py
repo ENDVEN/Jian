@@ -85,6 +85,8 @@ def abort_reason_text(stats: dict) -> str:
         return "疑似本机代理问题，已提前停手以免白等（请检查代理软件）"
     if stats.get("aborted_by") == "cancel":
         return "已被你中断"
+    if stats.get("aborted_by") == "roster":
+        return str(stats.get("message") or "期货动态名册刷新失败，未开始下载")
     return "连续失败过多，已停手保护（疑似被限流）"
 
 

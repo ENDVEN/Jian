@@ -37,7 +37,8 @@ from data.fundamentals import latest_report_date
 from data.market_db import DataLakeManager
 from data.scan_store import kline_zone_dir
 from data.sync_service import (MarketSyncService, ZONE_ETF, ZONE_FIN_REPORT,
-                               ZONE_KLINE, ZONE_KLINE_RAW, ZONE_INDEX, ZONE_VALUATION)
+                               ZONE_FUTURES, ZONE_KLINE, ZONE_KLINE_RAW,
+                               ZONE_INDEX, ZONE_VALUATION)
 from ui.dialogs.bulk_download import BulkDownloadDialog
 from ui.workers import FundamentalsWorker, ReadinessWorker, ScanWorker
 
@@ -46,6 +47,7 @@ from ui.workers import FundamentalsWorker, ReadinessWorker, ScanWorker
 ZONE_GROUPS = (
     ("股票行情", ("kline_daily", "kline_daily_raw")),
     ("场内基金", ("etf_daily",)),
+    ("期货", ("futures_daily",)),
     ("指数与分钟", ("index_daily", "kline_min")),
     ("基本面", ("fin_report", "valuation", "macro_eco")),
     ("另类数据", ("sentiment", "hot_topic")),
@@ -55,6 +57,7 @@ ZONE_LABELS = {
     "kline_daily": "股票日线 (前复权)",
     "kline_daily_raw": "股票日线 (不复权)",
     "etf_daily": "场内基金日线",
+    "futures_daily": "期货日线（主连/合约 · 无复权）",
     "index_daily": "大盘/行业指数",
     "kline_min": "股票分钟线",
     "fin_report": "财务报表",
@@ -64,7 +67,7 @@ ZONE_LABELS = {
     "hot_topic": "热门题材",
 }
 # 当前具备"联网同步"能力的区（v6.13 起含"不复权日线"；★2.12 起含场内基金）
-SYNCABLE = (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF, ZONE_INDEX)
+SYNCABLE = (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF, ZONE_FUTURES, ZONE_INDEX)
 
 _COLUMNS = ["☑", "标的", "行数", "起始", "结束", "大小", "更新时间"]
 _COL_CHECK, _COL_NAME = 0, 1
@@ -396,6 +399,10 @@ class DataManagerView(QWidget):
             _latest = max((str(i.get("name") or "") for i in items), default="")
             self.lbl_coverage.setText(
                 f"本地 {len(items)} 个快照 · 最新 {_latest or '—'}")
+            return
+        if zone == ZONE_FUTURES:
+            self.lbl_coverage.setText(
+                f"本地 {len(items)} 个期货主连/合约 · 无复权")
             return
         if zone == ZONE_ETF:
             # 基金没有“行业/就绪度”这套股票口径；这里只报本地基金数 vs 基金名册。

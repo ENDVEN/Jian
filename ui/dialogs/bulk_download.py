@@ -29,8 +29,9 @@ from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
 
 from config import settings
 from data.akshare_feed import INDEX_PRESETS
-from data.sync_service import (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF, ZONE_INDEX,
-                               abort_reason_text, estimate_seconds,
+from data.futures import is_future_code, normalize_future_symbol
+from data.sync_service import (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF, ZONE_FUTURES,
+                               ZONE_INDEX, abort_reason_text, estimate_seconds,
                                format_duration, friendly_constituent_message)
 from ui.download_hub import download_policy_from_prefs
 from ui.widgets.custom_widgets import (NoWheelComboBox, NoWheelDateEdit,
@@ -155,6 +156,7 @@ class BulkDownloadDialog(QDialog):
             ("paste", "粘贴代码列表"),
             ("all", "全市场 A 股（来自花名册 · 数量最多）"),
             ("fund", "场内基金 ETF/LOF（来自基金名册 · 约 2100 只）"),
+            ("futures", "国内期货主连（动态名册 · 下载前自动刷新）"),
         ]
         for key, text in sources:
             radio = QRadioButton(text)
@@ -187,7 +189,8 @@ class BulkDownloadDialog(QDialog):
         # 粘贴行
         self.txt_paste = QPlainTextEdit()
         self.txt_paste.setPlaceholderText(
-            "每行一个，或用空格/逗号/分号分隔。例：\n600519 000001, 300750\n（指数请填 sh000001 / sz399001 这类带前缀的代码）")
+            "每行一个，或用空格/逗号/分号分隔。例：\n600519 000001, 300750\n"
+            "期货可填 LI0 / LI2706（主连或具体合约；不要与股票混在同一批）")
         self.txt_paste.setFixedHeight(80)
         self.txt_paste.setStyleSheet(
             "QPlainTextEdit { " + mono_font_css() + " "
@@ -322,6 +325,7 @@ class BulkDownloadDialog(QDialog):
 
         for radio in self._radios.values():
             radio.toggled.connect(self._sync_source_ui)
+        self.txt_paste.textChanged.connect(self._sync_source_ui)
 
     @staticmethod
     def _minor(text: str) -> QLabel:
@@ -339,11 +343,15 @@ class BulkDownloadDialog(QDialog):
         # ★v6.66：指数预设走 `index_daily`；ETF 源只有不复权价 ⇒ 两者都不吃口径选择
         _is_index = (key == "index_preset")
         _is_fund = (key == "fund")
-        self.cmb_adjust.setEnabled(not (_is_index or _is_fund))
+        _is_future = (key == "futures")
+        _paste_future = (key == "paste" and self._paste_is_futures())
+        self.cmb_adjust.setEnabled(not (_is_index or _is_fund or _is_future or _paste_future))
         if _is_index:
             _note = "指数只有一种口径（指数点位本身不复权），本项不适用"
         elif _is_fund:
             _note = "ETF 源只有不复权价；本地等比前复权（P1-7）接入后再谈口径"
+        elif _is_future or _paste_future:
+            _note = "期货无复权；主连/具体合约都写 futures_daily，下载前自动刷新名册"
         else:
             _note = "不复权那份必须单独下 —— 否则行情页切过去只能现取"
         self.lbl_adjust_note.setText(_note)
@@ -356,6 +364,8 @@ class BulkDownloadDialog(QDialog):
             return [ZONE_INDEX]
         if key == "fund":
             return [ZONE_ETF]
+        if key == "futures" or (key == "paste" and self._paste_is_futures()):
+            return [ZONE_FUTURES]
         key = str(self.cmb_adjust.currentData() or "qfq")
         if key == "raw":
             return [ZONE_KLINE_RAW]
@@ -366,7 +376,8 @@ class BulkDownloadDialog(QDialog):
     @staticmethod
     def _zone_label(zone: str) -> str:
         return {ZONE_KLINE: "前复权", ZONE_KLINE_RAW: "不复权",
-                ZONE_ETF: "场内基金", ZONE_INDEX: "指数"}.get(zone, zone)
+                ZONE_ETF: "场内基金", ZONE_FUTURES: "期货",
+                ZONE_INDEX: "指数"}.get(zone, zone)
 
     def _apply_scan_ready_preset(self):
         """「全市场扫描就绪」预设（D6-2）：只**填控件**，不替用户点开始 —— 下载永远手动发起。"""
@@ -394,6 +405,9 @@ class BulkDownloadDialog(QDialog):
         if key == "fund":
             self._zone = ZONE_ETF
             return self.main_win.engine.list_fund_symbols()
+        if key == "futures":
+            self._zone = ZONE_FUTURES
+            return self.main_win.engine.list_futures_symbols("main")
 
         self._zone = ZONE_KLINE
         if key == "constituent":
@@ -404,7 +418,11 @@ class BulkDownloadDialog(QDialog):
             for chunk in raw.replace(",", " ").replace(";", " ").replace("\n", " ").split():
                 chunk = chunk.strip()
                 if chunk:
-                    parts.append(chunk.upper() if not chunk.isdigit() else chunk)
+                    parts.append(normalize_future_symbol(chunk)
+                                 if is_future_code(chunk)
+                                 else (chunk.upper() if not chunk.isdigit() else chunk))
+            if parts and all(is_future_code(p) for p in parts):
+                self._zone = ZONE_FUTURES
             return sorted(set(parts))
         if key == "all":
             return self.main_win.engine.list_stock_symbols()
@@ -455,6 +473,8 @@ class BulkDownloadDialog(QDialog):
             return "花名册为空 —— 请先运行 scripts/sync_roster.py 同步 A 股名册"
         if key == "fund":
             return "基金名册为空 —— 请先点「同步花名册」或运行 scripts/sync_roster.py"
+        if key == "futures":
+            return "本机暂无期货清单 —— 下载前会自动刷新；网络失败时请先同步花名册"
         return "请先粘贴至少一个代码"
 
     def _refresh_estimate(self, *_):
@@ -478,9 +498,22 @@ class BulkDownloadDialog(QDialog):
             "已是最新的标的（本地末日 >= 最近一个已收盘定稿的交易日）会被自动跳过、不发请求，\n"
             "所以实际通常明显更快 —— 周末 / 节假日 / 盘中批量同步几乎瞬时完成。")
 
+    def _paste_is_futures(self) -> bool:
+        raw = self.txt_paste.toPlainText() if hasattr(self, "txt_paste") else ""
+        parts = [c.strip() for c in raw.replace(",", " ").replace(";", " ").split()
+                 if c.strip()]
+        return bool(parts) and all(is_future_code(p) for p in parts)
+
     def _start(self):
         symbols = self._collect_symbols()
-        if not symbols:
+        if self._current_source() == "paste" and symbols:
+            _fut = [s for s in symbols if is_future_code(s)]
+            if _fut and len(_fut) != len(symbols):
+                QMessageBox.warning(
+                    self, "股票与期货不要混在一批",
+                    "股票与期货写入不同分区、使用不同口径，请分两批下载。")
+                return
+        if not symbols and self._current_source() != "futures":
             QMessageBox.information(self, "提示", self._empty_source_hint())
             return
         if self._current_source() in ("all", "fund") and len(symbols) > 1000:
@@ -495,7 +528,7 @@ class BulkDownloadDialog(QDialog):
         self.log.clear()
         self._failures = []
         self.btn_copy.setEnabled(False)
-        self.progress.setMaximum(len(symbols))
+        self.progress.setMaximum(max(1, len(symbols)))
         self.progress.setValue(0)
 
         # ★v1.43 / §7-B11：**提交给主窗口的后台队列**，本弹窗不再持有线程。
@@ -524,17 +557,22 @@ class BulkDownloadDialog(QDialog):
         ahead = max(0, hub.pending_count() - len(self._job_ids))
         _dup_note = f"　⚠ {'、'.join(dup)} 已在队列里，未重复提交" if dup else ""
         self.btn_cancel.setEnabled(True)
+        _count_txt = (f"{len(symbols)} 只" if symbols
+                      else "下载前自动刷新期货名册")
         self.lbl_status.setText(
-            f"已提交后台（任务 {'、#'.join(str(i) for i in self._job_ids)}）· {len(symbols)} 只"
+            f"已提交后台（任务 {'、#'.join(str(i) for i in self._job_ids)}）· {_count_txt}"
             + (f" · 前面还排着 {ahead} 个" if ahead else "")
             + _dup_note
             + "。本窗口可以一直开着看进度，也可以直接关掉去做别的事。")
 
     def _source_label(self) -> str:
         """任务名（出现在下载条与队列面板里，必须让用户认得出是谁提交的）。"""
+        if self._current_source() == "paste" and self._paste_is_futures():
+            return "期货主连/合约列表"
         return {"index_preset": "指数预设", "constituent": "指数成分股",
                 "paste": "粘贴代码列表", "all": "全市场 A 股",
-                "fund": "场内基金 ETF/LOF"}.get(self._current_source(), "批量")
+                "fund": "场内基金 ETF/LOF",
+                "futures": "国内期货主连（动态名册）"}.get(self._current_source(), "批量")
 
     # ==========================================
     # 队列回包（本弹窗只是其中一个视图：只认自己提交的那个任务）

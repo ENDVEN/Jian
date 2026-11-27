@@ -12,16 +12,17 @@ import pandas as pd
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from data.daily_store import merge_row, normalize_snapshot, write_snapshot
-from data.sync_service import (MarketSyncService, ThrottlePolicy, ZONE_KLINE,
-                               is_daily_bar_settled, network_self_check, short_fetch_reason)
+from data.sync_service import (MarketSyncService, ThrottlePolicy, ZONE_FUTURES,
+                               ZONE_KLINE, is_daily_bar_settled, network_self_check,
+                               short_fetch_reason)
 from data.trade_calendar import (latest_settled_trading_day, previous_trading_day)
 from ui.workers_throttle import (RateGovernor, _load_calendar_safely,
                                  inject_expected_latest)
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["SyncWorker", "DailySnapshotWorker", "NetSelfCheckWorker",
-           "CacheCleanWorker", "UpdateCheckWorker"]
+__all__ = ["SyncWorker", "FuturesSyncWorker", "DailySnapshotWorker",
+           "NetSelfCheckWorker", "CacheCleanWorker", "UpdateCheckWorker"]
 
 
 def _resolve_worker_dep(name: str, fallback):
@@ -285,6 +286,49 @@ class SyncWorker(QThread):
             ex.shutdown(wait=True, cancel_futures=_stopping)
         if self._cancel and not stats.get("aborted"):
             stats.update(aborted=True, aborted_by="cancel")   # 与串行一致：用户中断单独归类
+
+
+class FuturesSyncWorker(SyncWorker):
+    """期货批量下载：**先动态刷新主连名册，再执行 SyncWorker**。
+
+    【为什么必须在 worker 里刷新】品种会随交易所上市增加，若等用户手动同步名册，
+    “下载”本身仍可能用旧清单。这里每次期货任务开跑前先拉一次当前主连表；
+    新上市品种（如氢氧化锂 LI0）无需改代码即可进入本批下载。
+    刷新失败时：本机已有旧清单 ⇒ 明确使用旧清单继续；没有任何清单 ⇒ 失败并说原因。
+    """
+
+    def run(self):
+        reason = ""
+        try:
+            from data.roster_sync import sync_futures_roster
+            rep = sync_futures_roster(include_contracts=True)
+        except Exception as e:  # noqa: BLE001
+            rep, reason = {}, f"{type(e).__name__}: {e}"
+        if rep.get("ok"):
+            fresh = [str(s).strip().upper() for s in rep.get("main_symbols") or []
+                     if str(s).strip()]
+            if fresh:
+                self._symbols = fresh
+            self.progress.emit(
+                0, len(self._symbols),
+                f"期货动态名册已刷新：{rep.get('futures_main', 0)} 主连 / "
+                f"{rep.get('futures_contract', 0)} 合约")
+        else:
+            reason = str(rep.get("reason") or reason or "期货名册刷新失败")
+            if not self._symbols:
+                self.failed.emit("期货名册", reason)
+                self.finished.emit({
+                    "ok": 0, "fail": 1, "skipped": 0, "added": 0,
+                    "aborted": True, "aborted_by": "roster",
+                    "symbols_failed": ["期货名册"], "symbols_attempted": [],
+                    "total": 0, "message": reason,
+                })
+                return
+            logger.warning("期货名册刷新失败，使用本机旧清单继续: %s", reason)
+            self.progress.emit(
+                0, len(self._symbols),
+                f"期货名册刷新失败，使用本机清单 {len(self._symbols)} 个：{reason}")
+        super().run()
 
 
 class DailySnapshotWorker(QThread):

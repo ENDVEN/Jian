@@ -14,7 +14,7 @@ verified: 2026-11-02
 
 - **是什么**：PyQt6 桌面单体，期货交割单复盘 + A 股行情/回测/组合。两条链路几乎不交叉。
 - **技术栈**：PyQt6 · pyqtgraph · pandas · SQLite · Parquet 数据湖 · AkShare（行情源）。
-- **代码分布**：`ui/` ~37k 行 · `data/` ~7.7k · `core/` ~5.7k · `models/` ~0.1k · `tests/` 两个冒烟脚本 ~14k。
+- **代码分布**：`ui/` ~37k 行 · `data/` ~7.7k · `core/` ~5.7k · `models/` ~0.1k · `tests/` 两个冒烟脚本 ~16.4k。
 - **用户数据**（**不在仓库里**）：`~/.jian_data/` —— `jian_trades.db` · `preferences.json` · `portfolios.json` · `watchlist.json` · `data_lake/` · `logs/app.log` · `screenshots/`。
 
 ## 2. 数据流（记 4 跳就够）
@@ -70,8 +70,8 @@ python -u tests/smoke_pages_overlay.py
 "缓存命中"类断言会假红（先停下载）。改了纯内核（`core/` / `data/`）先跑 unit，
 页面改动再跑 overlay；`run_smoke.py` 会打印**最慢的 5 个区段**，便于继续优化。
 
-unit 当前 **106 条**，覆盖：日期批量解析 / roster 向量化 / footer LRU / 缓存键与数据版本 /
-批量耗时文案 / 组合统计与权重 / 横截面 `merge_tail` / 指标与净额 / 成分 diff / 风险文案与格式化。纯内核改动**不必等两份冒烟**。
+unit 当前 **161 条**，覆盖：日期批量解析 / roster 向量化 / footer LRU / 缓存键与数据版本 /
+批量耗时文案 / ETF 与财报估值 / 期货主连与合约 / 组合统计与权重 / 横截面 `merge_tail` / 指标与净额 / 成分 diff / 风险文案与格式化。纯内核改动**不必等两份冒烟**。
 
 按改动选测试，别每次都等全量：
 

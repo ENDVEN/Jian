@@ -24,9 +24,10 @@ from core.utils import (MINUTE_DEPTH_DAYS, MINUTE_PERIODS, is_minute_period,
                         normalize_period, period_label)
 from data.asset_codes import is_fund_code
 from data.etf_adjust import etf_adjust_reason_text
-from data.sync_service import (ADJUST_QFQ, ZONE_ETF, ZONE_KLINE, ZONE_KLINE_RAW,
-                               ZONE_MIN, adjust_label, friendly_fetch_message,
-                               minute_key, zone_for_adjust)
+from data.futures import is_future_code, normalize_future_symbol, parse_future_symbol
+from data.sync_service import (ADJUST_QFQ, ZONE_ETF, ZONE_FUTURES, ZONE_KLINE,
+                               ZONE_KLINE_RAW, ZONE_MIN, adjust_label,
+                               friendly_fetch_message, minute_key, zone_for_adjust)
 from ui.download_jobs import SingleSyncGate, hub_of   # ★1.59/2.11：真源直连（不再经 hub 再导出）
 from ui.widgets import symbol_pick            # ★1.70 / §11.5-125：查标的的**唯一口径**（含代码直通）
 from ui.workers import SingleSyncWorker
@@ -56,6 +57,7 @@ class DeskData:
     SYNC_ZONES = (ZONE_KLINE, ZONE_KLINE_RAW)
     SYNC_ZONE_LABELS = {ZONE_KLINE: "前复权", ZONE_KLINE_RAW: "不复权",
                         ZONE_ETF: "场内基金（本地前复权）",
+                        ZONE_FUTURES: "期货（无复权）",
                         ZONE_MIN: "分钟（真实成交价）"}
 
     def __init__(self, page):
@@ -93,13 +95,25 @@ class DeskData:
         if not keyword:
             return
         try:
-            result = p.main_win.engine.search_symbol(keyword)   # 经门面取数，UI 不碰 DAO
+            eng = p.main_win.engine
+            # 期货先查独立名册：旧 A 股表里曾混入过 RB 这类根代码，不能让它们抢命中。
+            result = (eng.search_futures_symbol(keyword)
+                      if callable(getattr(eng, "search_futures_symbol", None))
+                      else pd.DataFrame())
+            if result is None or result.empty:
+                result = eng.search_symbol(keyword)   # 经门面取数，UI 不碰 DAO
         except Exception as e:                                  # noqa: BLE001 —— 查询失败也要给出路
             QMessageBox.warning(p, "查询失败",
                                 f"查花名册时出错：{e}\n\n可直接输 6 位代码（如 600519）。")
             return
         state, symbol, name = symbol_pick.decide_keyword(
             keyword, result, roster_empty=symbol_pick.roster_empty(p))
+        # 期货主连/合约允许“代码直通”：新上市品种即使本地名册还没同步，
+        # 合法代码也能打开并走后台取数（名称由下次名册刷新补齐）。
+        _direct_future = normalize_future_symbol(keyword)
+        if _direct_future and state in ("need_roster", "not_found"):
+            p.load_symbol(_direct_future, _direct_future)
+            return
         if state == "need_roster":
             QMessageBox.information(p, "花名册是空的（要先同步一次）",
                                     symbol_pick.ROSTER_EMPTY_GUIDE)
@@ -126,6 +140,9 @@ class DeskData:
           （它只有一种口径 = 真实成交价）。
         """
         p = self.page
+        if is_future_code(p.current_symbol):
+            # 期货主连/合约只有 futures_daily 一份，无复权；绝不落股票分区。
+            return ZONE_FUTURES, str(p.current_symbol or "")
         if is_minute_period(p.current_period):
             return ZONE_MIN, minute_key(p.current_symbol or "", p.current_period)
         if is_fund_code(p.current_symbol):
@@ -193,6 +210,13 @@ class DeskData:
         :return: True = 本地命中并已渲染；False = 转后台联网同步（见 `_on_sync_finished`）。
         """
         p = self.page
+        _future_code = normalize_future_symbol(symbol)
+        if _future_code:
+            symbol = _future_code
+            if is_minute_period(p.current_period):
+                p.current_period = "D"
+                p._period_group = "D"
+                p.seg_period.set_current("D")
         p.current_symbol = str(symbol)
         p.current_etf_meta = {}
         if is_fund_code(p.current_symbol):
@@ -239,7 +263,9 @@ class DeskData:
             QMessageBox.information(p, "提示", "请先搜索并选中一个标的，再进行云端同步。")
             return
         symbol = p.current_symbol
-        if is_minute_period(p.current_period):
+        if is_future_code(symbol):
+            zones = [ZONE_FUTURES]
+        elif is_minute_period(p.current_period):
             zones = [ZONE_MIN]
         elif is_fund_code(symbol):
             zones = [ZONE_ETF]
@@ -420,6 +446,13 @@ class DeskData:
         只有"进出分钟"（数据源不同）或"换分钟档位"（键不同）才需要重新取数。
         """
         p = self.page
+        if is_future_code(p.current_symbol) and group == PERIOD_GROUP_MIN:
+            QMessageBox.information(
+                p, "期货暂只接日线",
+                "本轮期货只接入日线（日/周/月由日线聚合）；分钟线仍只对股票按需取数。")
+            p.seg_period.set_current(p._period_group if p._period_group != PERIOD_GROUP_MIN
+                                     else "D")
+            return
         p._period_group = group
         p.current_period = p.current_minute if group == PERIOD_GROUP_MIN else group
         self._sync_period_widgets()
@@ -431,6 +464,9 @@ class DeskData:
     def select_minute(self, period: str) -> None:
         """切分钟档位（各档位独立取数，见 `MINUTE_DEPTH_DAYS` 的实测深度）。"""
         p = self.page
+        if is_future_code(p.current_symbol):
+            p.seg_period.set_current("D")
+            return
         period = normalize_period(period)
         if period not in MINUTE_PERIODS or period == p.current_minute:
             p.seg_minute.set_current(p.current_minute)
@@ -460,11 +496,14 @@ class DeskData:
             p.lbl_minute_depth.setText(
                 f"约可回溯 {MINUTE_DEPTH_DAYS.get(p.current_minute, 0)} 个交易日"
                 f"（新浪源上限 1970 根）")
-        # 分钟 / ETF 都只有一份口径 ⇒ 复权**禁用 + 说明**（不是隐藏：藏起来会让人以为在生效）
+        # 分钟 / ETF / 期货都只有一份口径 ⇒ 复权禁用 + 说明（不隐藏，避免误以为在生效）
         fund_mode = is_fund_code(p.current_symbol)
-        p.seg_adjust.setEnabled(not minute_mode and not fund_mode)
+        future_mode = is_future_code(p.current_symbol)
+        p.seg_adjust.setEnabled(not minute_mode and not fund_mode and not future_mode)
         if minute_mode:
             _tip = "分钟数据只有一种口径（真实成交价，不含复权），所以切到分钟时本控件不可用。"
+        elif future_mode:
+            _tip = "期货无复权概念；主连与具体合约都只有一份 futures_daily。"
         elif fund_mode:
             _em = getattr(p, "current_etf_meta", {}) or {}
             _tip = ("场内基金只有一份本地口径：" +
@@ -479,6 +518,8 @@ class DeskData:
         #   否则用户还会以为"只抓我当前看的那一份"（v6.66 的旧文案正是那么写的）。
         if minute_mode:
             _targets_note = "分钟只有一种口径（真实成交价）⇒ 本次只同步当前这一档。"
+        elif future_mode:
+            _targets_note = "期货无复权 ⇒ 本次只同步 futures_daily（主连或当前合约）。"
         else:
             _targets_note = ("⚠ 本次会**同时同步两份**：前复权（`kline_daily`）+ "
                              "不复权（`kline_daily_raw`）—— 两份互推不出来，一次点齐省得来回切。")
@@ -494,8 +535,8 @@ class DeskData:
     def select_adjust(self, adjust: str) -> None:
         """切复权口径（分段控件与测试**同一入口**）。"""
         p = self.page
-        if is_fund_code(p.current_symbol):
-            # ETF 只有 etf_daily 一份，股票式复权切换对它无意义。
+        if is_fund_code(p.current_symbol) or is_future_code(p.current_symbol):
+            # ETF/期货都只有一份本地口径，股票式复权切换无意义。
             p.current_adjust = ADJUST_QFQ
             p.seg_adjust.set_current(ADJUST_QFQ)
             return
@@ -518,7 +559,7 @@ class DeskData:
         硬搬过去会画在莫名其妙的位置）—— 面板会明确提示这一点。
         """
         p = self.page
-        if is_fund_code(p.current_symbol):
+        if is_fund_code(p.current_symbol) or is_future_code(p.current_symbol):
             return
         p.current_adjust = adjust
         if p._annotations is not None:       # 构造期可能还没挂好（本函数先于 _build_chart_area）
@@ -550,6 +591,28 @@ class DeskData:
         """
         p = self.page
         rows = len(p.current_df) if p.current_df is not None else 0
+
+        # ---- 期货：只有一份 futures_daily，主连/合约分开存，无复权 ----
+        if is_future_code(p.current_symbol):
+            zone, key = self._data_zone_and_key()
+            parsed = parse_future_symbol(p.current_symbol) or {}
+            label = "期货主力连续" if parsed.get("kind") == "main" else "期货合约"
+            if failed:
+                text = f"{label} · 取数失败（可再同步一次重试）"
+            elif pending:
+                text = f"{label} · 正在从云端取这一份…"
+            elif rows:
+                text = f"{label} · {rows} 根 · 无复权"
+            else:
+                text = f"{label} · 无复权"
+            p.lbl_adjust_hint.setText(text)
+            p.lbl_adjust_hint.setToolTip(
+                f"数据湖分区：{zone}（键 {key}）\n"
+                f"品种根：{parsed.get('root') or '—'}；"
+                f"类型：{parsed.get('kind') or '—'}\n"
+                "期货无复权；主连与具体合约各存一份，不与股票分区混写。\n"
+                "日/周/月由日线聚合；分钟线本轮未接期货。")
+            return
 
         # ---- 分钟：口径不是"复权"，而是**真实成交价**（实测 adjust 不生效）----
         if is_minute_period(p.current_period):

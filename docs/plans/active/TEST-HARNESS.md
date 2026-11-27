@@ -3,7 +3,7 @@ status: active
 topic: 冒烟 overlay 偶发 fastfail（0xC0000409）/ 跑完不退出 —— 根因排查与收口
 read_when: 要改 tests/smoke_pages_overlay.py 的退出路径、断言编排或线程收尾时
 skip_if: 只改业务代码（这条不影响 app 运行）
-verified: 2026-11-03
+verified: 2026-11-27
 ---
 
 # 测试基建专项：固定点 fastfail + 退出挂死

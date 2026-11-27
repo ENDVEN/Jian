@@ -27,6 +27,7 @@ from core.formula.program import (FormulaProgramError,
                                   execute_programs_with_draws_grouped, parse_program)
 from data.etf_adjust import etf_adjust_reason_text
 from data.formula_store import segments_as_tuples
+from data.futures import is_future_code
 from data.sync_service import adjust_label
 from ui.widgets.adaptive_axis import slice_span
 from ui.widgets.chart_layers import (builtin_indicator_layers, layer_value_range)
@@ -329,6 +330,8 @@ class DeskLayers:
         _em = getattr(p, "current_etf_meta", {}) or {}
         if minute_mode:
             caliber = "真实价(分钟)"
+        elif is_future_code(p.current_symbol):
+            caliber = "期货 · 无复权"
         elif _em.get("is_etf"):
             if _em.get("adjust") == "qfq":
                 _bd = str(_em.get("boundary") or "")

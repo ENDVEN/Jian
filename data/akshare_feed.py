@@ -13,6 +13,8 @@ from data.asset_codes import is_fund_code
 from data.etf_adjust import compute_etf_qfq
 from data.fundamentals import (normalize_fin_report, normalize_valuation,
                                report_date_arg)
+from data.futures import (combine_futures_rosters, normalize_contract_roster,
+                          normalize_main_roster, parse_future_symbol)
 from data.quality import check_ohlcv
 
 # ==========================================
@@ -73,6 +75,12 @@ KLINE_CN_RENAME = {
     '日期': 'date', '开盘': 'open', '收盘': 'close', '最高': 'high', '最低': 'low', '成交量': 'volume',
     '开盘价': 'open', '收盘价': 'close', '最高价': 'high', '最低价': 'low',
 }
+
+# ★2.15 / P4-4：期货专属列映射与白名单。不得把中文列映射塞进全局表 ——
+#   股票路径仍明确"不认"这些透传列（§9.1）。
+FUTURES_CN_RENAME = dict(KLINE_CN_RENAME, **{'持仓量': 'open_interest'})
+FUTURES_EN_RENAME = {'hold': 'open_interest', 'settle': 'settlement'}
+FUTURES_KEEP_COLUMNS = tuple(OHLCV_COLUMNS) + ('symbol', 'open_interest')
 
 # ★v1.45 / §7-B11 后续：**全市场当日快照**（spot_em）→ 系统标准列的映射与裁剪。
 # 【单位归一是本路径的命门】§9-V / §7-E3 最怕的 100× 事故：
@@ -257,27 +265,28 @@ class AkShareFeed:
     # 花名册 (Roster)
     # ==========================================
     @staticmethod
-    def fetch_futures_roster() -> pd.DataFrame:
+    def fetch_futures_roster(include_contracts: bool = True) -> pd.DataFrame:
+        """**动态**期货名册：新浪当前主连 + 东财当前具体合约。
+
+        不维护品种白名单 —— 交易所新上市的品种（如氢氧化锂 LI0）只要源里出现，
+        下一轮同步就会自动入册。主连源失败直接回空表（上层安全闸拒绝覆写旧库）；
+        合约源失败只少合约，不影响已拿到的主连。
         """
-        国内期货全品种标准花名册。
-        期货品种固定，硬编码可实现 0 毫秒极速加载，防断网。
-        """
-        futures_map = {
-            "RB": "螺纹钢", "HC": "热轧卷板", "I": "铁矿石", "JM": "焦煤", "J": "焦炭",
-            "FG": "玻璃", "SM": "锰硅", "SF": "硅铁", "ZC": "郑醇", "SA": "纯碱", 
-            "CU": "沪铜", "AL": "沪铝", "ZN": "沪锌", "PB": "沪铅", "NI": "沪镍", "SN": "沪锡",
-            "AU": "沪金", "AG": "沪银", "SS": "不锈钢",
-            "RU": "天然橡胶", "BU": "沥青", "SP": "纸浆", "EG": "乙二醇",
-            "TA": "PTA", "MA": "甲醇", "V": "PVC", "PP": "聚丙烯", "L": "塑料", "EB": "苯乙烯",
-            "UR": "尿素", "PF": "短纤", "NR": "20号胶",
-            "M": "豆粕", "Y": "豆油", "A": "豆一", "B": "豆二", "P": "棕榈油", "C": "玉米", "CS": "玉米淀粉",
-            "JD": "鸡蛋", "RM": "菜籽粕", "OI": "菜籽油", "CF": "棉花", "SR": "白糖", "AP": "苹果",
-            "CJ": "红枣", "PK": "花生", "LH": "生猪",
-            "IF": "沪深300股指", "IH": "上证50股指", "IC": "中证500股指", "IM": "中证1000股指",
-            "TS": "2年期国债", "TF": "5年期国债", "T": "10年期国债",
-            "SC": "原油", "LU": "低硫燃油", "FU": "燃油"
-        }
-        return pd.DataFrame(list(futures_map.items()), columns=['symbol', 'name'])
+        try:
+            main_raw = ak.futures_display_main_sina()
+            main = normalize_main_roster(main_raw)
+        except Exception as e:  # noqa: BLE001
+            logging.warning("期货主连名册拉取失败: %s", e)
+            return pd.DataFrame(columns=["symbol", "name", "root", "exchange", "kind"])
+        if not include_contracts:
+            return main
+        try:
+            contract_raw = ak.futures_hist_table_em()
+            contracts = normalize_contract_roster(contract_raw)
+        except Exception as e:  # noqa: BLE001
+            logging.warning("期货合约名册拉取失败（仅保留主连）: %s", e)
+            contracts = pd.DataFrame()
+        return combine_futures_rosters(main, contracts)
 
     @staticmethod
     def fetch_a_share_roster() -> pd.DataFrame:
@@ -520,7 +529,8 @@ class AkShareFeed:
     # 日线行情 (Daily K-Line)
     # ==========================================
     @staticmethod
-    def _normalize_ohlcv(df: pd.DataFrame, rename_map: dict, symbol_value: str) -> pd.DataFrame:
+    def _normalize_ohlcv(df: pd.DataFrame, rename_map: dict, symbol_value: str,
+                         keep_columns=None) -> pd.DataFrame:
         """
         【统一清洗管道】将任意来源的脏数据规整为系统标准格式。
         - 重命名列名 -> 统一英文
@@ -533,7 +543,7 @@ class AkShareFeed:
         df['date'] = pd.to_datetime(df['date'], errors='coerce')
         df = df.dropna(subset=['date'])
 
-        for col in OHLCV_COLUMNS[1:]:
+        for col in tuple(OHLCV_COLUMNS[1:]) + ('open_interest',):
             if col in df.columns:
                 df[col] = pd.to_numeric(df[col], errors='coerce')
 
@@ -543,27 +553,47 @@ class AkShareFeed:
         # `index_daily` 无 amount、`kline_min` 无 symbol 都是**正常**的，绝不 require。
         # ⚠ 位置在 `symbol` 赋值**之后**：白名单含 symbol，所以日线类分区照常带上它；
         #   而分钟路径接下来还会用 OHLCV_COLUMNS 再裁一次（symbol 被去掉）⇒ **分钟行为不变**。
-        df = df[[c for c in DAILY_KEEP_COLUMNS if c in df.columns]]
+        keep = DAILY_KEEP_COLUMNS if keep_columns is None else tuple(keep_columns)
+        df = df[[c for c in keep if c in df.columns]]
         # ★v6.23 物理护栏：非正价 / 缺价的行一律不进数据湖（否则一根负价会把整张图压扁）
         df = drop_unusable_price_rows(df, symbol_value)
         return df.reset_index(drop=True)
 
     @staticmethod
-    def fetch_futures_daily(symbol: str) -> pd.DataFrame:
+    def fetch_futures_daily(symbol: str, start_date: str = None,
+                            end_date: str = None) -> pd.DataFrame:
+        """期货日线：品种根/主连 → 新浪主力连续；具体合约 → 新浪单合约。
+
+        代码先规范化，**绝不无条件拼 0**：`RB0` 仍是 `RB0`，`RB2605` 保持具体合约。
+        期货无复权；`open_interest`（持仓量）按期货专属白名单保留。
         """
-        拉取期货主力连续合约日线数据。
-        :param symbol: 根代码，如 "RB"
-        """
-        root = symbol.upper()
-        logging.info(f"开始拉取期货 {root} 主力连续日线数据...")
+        parsed = parse_future_symbol(symbol)
+        if parsed is None:
+            return pd.DataFrame()
+        key = parsed["main"] if parsed["kind"] == "root" else parsed["symbol"]
+        logging.info("开始拉取期货日线 %s（%s）...", key, parsed["kind"])
+        note_fetch_error("")
         try:
-            # AkShare/新浪接口中，主力连续合约通常以 0 结尾，如 RB0
-            df = ak.futures_main_sina(symbol=f"{root}0")
-            if df.empty:
-                return pd.DataFrame()
-            return AkShareFeed._normalize_ohlcv(df, KLINE_CN_RENAME, root)
-        except Exception as e:
-            logging.error(f"拉取期货数据失败: {str(e)}")
+            if parsed["kind"] == "contract":
+                raw = ak.futures_zh_daily_sina(symbol=key)
+                out = AkShareFeed._normalize_ohlcv(
+                    raw, FUTURES_EN_RENAME, key, keep_columns=FUTURES_KEEP_COLUMNS)
+                if start_date:
+                    start = pd.Timestamp(start_date)
+                    out = out[out["date"] >= start]
+                if end_date:
+                    end = pd.Timestamp(end_date)
+                    out = out[out["date"] <= end]
+                return out.reset_index(drop=True)
+            raw = ak.futures_main_sina(
+                symbol=key,
+                start_date=str(start_date or "19900101"),
+                end_date=str(end_date or "22220101"))
+            return AkShareFeed._normalize_ohlcv(
+                raw, FUTURES_CN_RENAME, key, keep_columns=FUTURES_KEEP_COLUMNS)
+        except Exception as e:  # noqa: BLE001
+            logging.error("拉取期货数据失败 [%s]: %s", key, e)
+            note_fetch_error(f"期货源: {e}")
             return pd.DataFrame()
 
     @staticmethod
@@ -840,7 +870,8 @@ class AkShareFeed:
         if is_stock_code(symbol):
             return AkShareFeed.fetch_a_share_daily(symbol, start_date=start_date,
                                                    end_date=end_date, adjust=adjust)
-        return AkShareFeed.fetch_futures_daily(symbol)
+        return AkShareFeed.fetch_futures_daily(symbol, start_date=start_date,
+                                               end_date=end_date)
 
     # ==========================================
     # 分钟线 (v6.21 · §7-B6 STEP 3 / §7 D3)
