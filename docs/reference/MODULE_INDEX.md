@@ -41,7 +41,7 @@ verified: auto
 | `core/updater.py` | — | 1 | 57 |
 | `core/utils.py` | 通用无副作用工具函数集合 (Pure Helpers)。 | 24 | 369 |
 | `data/__init__.py` | — | 0 | 0 |
-| `data/akshare_feed.py` | — | 8 | 938 |
+| `data/akshare_feed.py` | — | 9 | 974 |
 | `data/annotations.py` | 用户手绘标注：对象模型 + 持久化 CRUD（§7-B3 ④ · P6）。 | 19 | 524 |
 | `data/asset_codes.py` | 资产代码分类（★2.12 / ETF-LOF P1-1）。 | 2 | 22 |
 | `data/backfill.py` | 历史补全计划（★2.05 / DATA-PLATFORM P1）。 | 4 | 122 |
@@ -68,7 +68,7 @@ verified: auto
 | `data/hub_migration.py` | ƒ 函数总库的**一次性资产收编**（★1.61 / §7-B16 · H1 · 方案书 `docs/plans/done/HUB.md` §3）。 | 4 | 97 |
 | `data/industry_store.py` | M2 结果表「细分行业」本地缓存 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 79 |
 | `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 84 |
-| `data/market_db.py` | — | 2 | 276 |
+| `data/market_db.py` | — | 3 | 296 |
 | `data/market_store.py` | 统一读门面（★2.05 / DATA-PLATFORM P1）。 | 1 | 50 |
 | `data/net_env.py` | 行情取数的**网络环境策略**（★v6.72）—— **地址族**与**代理指纹**两件事的唯一出处。 | 11 | 175 |
 | `data/planner.py` | 数据补全计划器（★2.09 / DATA-PLATFORM P3-2）。 | 4 | 126 |
@@ -104,7 +104,8 @@ verified: auto
 | `scripts/sync_roster.py` | — | 2 | 48 |
 | `tests/run_smoke.py` | 一键跑两份冒烟（默认**并行**）+ 分段耗时 + 紧凑汇总（★2.04 / B1 测试提速）。 | 6 | 247 |
 | `tests/smoke_chart.py` | — | 14 | 5856 |
-| `tests/smoke_pages_overlay.py` | 「回测页 + 行情工作台」公式叠层 / 标注 / 配方 / 自选 / 周期 / 成交模型（§7-B5）的**页面级**验收（P3–P8）。 | 35 | 9239 |
+| `tests/smoke_pages_overlay.py` | 「回测页 + 行情工作台」公式叠层 / 标注 / 配方 / 自选 / 周期 / 成交模型（§7-B5）的**页面级**验收（P3–P8）。 | 35 | 9262 |
+| `tests/unit/test_arch_perf.py` | — | 2 | 39 |
 | `tests/unit/test_backfill.py` | — | 2 | 68 |
 | `tests/unit/test_bootstrap_history.py` | — | 1 | 20 |
 | `tests/unit/test_bootstrap_once.py` | — | 1 | 33 |
@@ -155,7 +156,7 @@ verified: auto
 | `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 738 |
 | `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 115 |
 | `ui/views/param_sweep.py` | 🧪 参数研究 —— 页面装配（§7-B15 SW-5/6/7 · 薄壳 · ★v6.86 视觉返工版）。 | 1 | 397 |
-| `ui/views/portfolio_view.py` | 🧺 组合页（★1.85 / §7-B17 · **P0 已交付 + P1 净值/持仓**）。 | 2 | 1625 |
+| `ui/views/portfolio_view.py` | 🧺 组合页（★1.85 / §7-B17 · **P0 已交付 + P1 净值/持仓**）。 | 2 | 1646 |
 | `ui/views/records.py` | — | 1 | 346 |
 | `ui/views/review.py` | 🧭 复盘工作台（ReviewView）—— §9-U 版式收口 + §9-L 拆分（1.25）。 | 1 | 173 |
 | `ui/views/scan_view.py` | 🌐 M2「全市场筛选」—— 页面本体（§7-B1/B2 主案 STEP 4）。 | 1 | 216 |
@@ -267,4 +268,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 183 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 253 个 .py 文件。
+> 共 254 个 .py 文件。

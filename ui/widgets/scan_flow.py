@@ -30,7 +30,7 @@ from ui import settings_registry as reg             # ★v6.74：设置项默认
 from ui.widgets.scan_enrich_flow import ScanEnrichMixin
 from data.backtest_archive import KIND_M2, SOURCE_AUTO, BacktestArchive, build_scan_record
 from data.industry_store import get_industry_store
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 from data.scan_store import kline_zone_dir
 from data.sync_service import MarketSyncService
 from data.watchlist_store import WatchlistStore
@@ -524,7 +524,7 @@ class ScanFlow(ScanEnrichMixin):
         """读 <= 当前查看日的最近一期财报 ROE；返回 `(map, report_date)`。"""
         p = self.page
         try:
-            lake = DataLakeManager()
+            lake = get_lake()
             day = pd.Timestamp(stamp).strftime("%Y-%m-%d")
             dates = [d for d in lake.list_zone("fin_report") if str(d) <= day]
             if not dates:
@@ -585,7 +585,7 @@ class ScanFlow(ScanEnrichMixin):
             return
         # ★P4-2：优先用数据管理页已抓的**同日**估值快照（周末/节假日也可复用）。
         try:
-            _snap = DataLakeManager().load_data("valuation", latest.strftime("%Y-%m-%d"))
+            _snap = get_lake().load_data("valuation", latest.strftime("%Y-%m-%d"))
             if _snap is not None and not _snap.empty and "symbol" in _snap.columns:
                 p._valuation = {
                     str(r.symbol): {"pe": getattr(r, "pe", None),

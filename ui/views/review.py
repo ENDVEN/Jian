@@ -29,7 +29,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QWidget
 
 from core.preferences import preferences
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 from ui.widgets.chart_style import apply_pokorny_style
 from ui.widgets.review_charts import ReviewCharts
 from ui.widgets.review_editor import ReviewEditor
@@ -60,7 +60,7 @@ class ReviewView(QWidget):
         self.current_editing_idx = None
 
         # 实例化数据湖，随时准备抽取 K 线
-        self.data_lake = DataLakeManager()
+        self.data_lake = get_lake()
         # v1.3：交易日历缓存（只对"仅日期"的记录按需加载，避免无谓 IO）
         self._trading_cal: dict[str, list] = {}
 

@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import QVBoxLayout, QWidget
 from core.cross_section import ScanThresholds
 from core.preferences import preferences
 from data.formula_store import SOURCE_SCAN
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 from data.scan_store import get_scan_store
 from ui.workers import JobGuard
 from ui.widgets.breadth_flow import BREADTH_UI_KEY, BreadthFlow
@@ -58,7 +58,7 @@ class BreadthView(QWidget):
         self._index_worker = None                    # 指数日线补拉（异步）
         self._index_fetching = ''                    # 正在补拉的指数代码（防重复发车）
         self._store = get_scan_store()               # 会话内存缓存（D3，单例；M2/M3 共用）
-        self._lake = DataLakeManager()               # 只读 index_daily 分区（§9-H：读湖不联网）
+        self._lake = get_lake()                      # 只读 index_daily 分区（§9-H：读湖不联网）
         self._range_key = '1y'                       # 当前区间（切区间 = 纯切片，零成本）
         self._index_df = None                        # 副图指数日线（缓存一 只）
         self._index_code = ''                        # _index_df 属于哪只指数

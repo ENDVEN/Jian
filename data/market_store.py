@@ -14,7 +14,7 @@ import logging
 import pandas as pd
 
 from data import daily_store
-from data.market_db import DataLakeManager
+from data.market_db import DataLakeManager, get_lake
 from data.sync_service import ZONE_KLINE
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ class MarketDataStore:
     """历史 + 快照的唯一读口；不改变已有落盘格式。"""
 
     def __init__(self, lake: DataLakeManager = None):
-        self.lake = lake or DataLakeManager()
+        self.lake = lake or get_lake()
 
     def history(self, symbol: str, zone: str = ZONE_KLINE) -> pd.DataFrame:
         """读单只历史；日线额外合并最新快照（同日以快照为准）。"""

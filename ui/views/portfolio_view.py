@@ -24,7 +24,7 @@ import time as _time
 
 import numpy as np
 import pandas as pd
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QSize, Qt, QTimer
 from ui.widgets.custom_widgets import COMBO_QSS_SMALL, NoWheelComboBox
 from PyQt6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
                              QInputDialog,
@@ -42,7 +42,7 @@ from core.portfolio_stats import (annualized, build_returns, holdings_rows, indu
 from core.preferences import preferences
 from data.asset_codes import is_fund_code
 from data.etf_adjust import etf_adjust_reason_text
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 from ui.dialogs.portfolio_edit import PortfolioEditDialog
 from data.portfolio_store import (DEFAULT_BASE, REBALANCE_LABELS, WEIGHT_LABELS,
                                   PortfolioStore, append_change, diff_members,
@@ -76,7 +76,7 @@ class PortfolioView(QWidget):
         super().__init__(parent)
         self.main_win = main_win
         self._store = PortfolioStore()
-        self._lake = DataLakeManager()
+        self._lake = get_lake()
         self._current = ""
         self._cache = {}          # symbols 元组 → {symbol: DataFrame}
         # ★1.87：列表的「累计/日」只显示**算过的**（key=组合 id）；没算过写「—」，不编数
@@ -87,9 +87,15 @@ class PortfolioView(QWidget):
         self._names_cache = None  # 花名册（代码→名称），懒加载
         self._wl_fallback = None  # ★2.03：行情页未建时的自选股真源（懒建，别反复读盘）
         self._nav = None          # 最近一次算出的净值（Series）—— 断言与调试都读它
+        # ★2.16 / ARCH-PERF P1-2：组合页在首屏不可见，构造期**不渲染**；
+        #   首次 showEvent 才 refresh（省 0.4s 构造），之后切回不重复跑。
+        self._loaded = False
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(300)
+        self._save_timer.timeout.connect(self._flush_ui)
         self._build()
         self._load_ui()
-        self.refresh()
 
     # ================= 版式 =================
     def _build(self) -> None:
@@ -826,8 +832,22 @@ class PortfolioView(QWidget):
             self._wl_fallback = WatchlistStore()
         return self._wl_fallback
 
+    def showEvent(self, event) -> None:          # noqa: N802 —— Qt 命名
+        super().showEvent(event)
+        if not self._loaded:
+            self._loaded = True
+            self.refresh()
+
+    def hideEvent(self, event) -> None:          # noqa: N802 —— Qt 命名
+        # 切页/关窗时把待写的“上次选中组合”立即落盘，不让 300ms 防抖吞掉最后一次操作。
+        if self._save_timer.isActive():
+            self._save_timer.stop()
+            self._flush_ui()
+        super().hideEvent(event)
+
     def refresh(self) -> None:
         """重读存储 + 重建列表（选中项尽量保持）。"""
+        self._loaded = True
         items = self._store.list()
         keep = self._current
         self.lst.blockSignals(True)
@@ -1731,6 +1751,10 @@ class PortfolioView(QWidget):
             self._current = ""
 
     def _save_ui(self) -> None:
+        """防抖保存“上次选中组合”：快速点选多行只落最后一次（300ms）。"""
+        self._save_timer.start()
+
+    def _flush_ui(self) -> None:
         try:
             preferences.set(UI_PREF_KEY, {"last": str(self._current or "")})
         except Exception:                     # noqa: BLE001

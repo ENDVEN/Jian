@@ -27,7 +27,7 @@ from core.conditions import gate_expression
 from core.param_sweep import SweepOutcome, SweepSpec
 from core.sweep_plan import StudyInterval, build_grid, validate_interval
 from core.utils import synthetic_bars
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 from data.strategy_store import StrategyStore, index_gate_enabled, segments_of
 from data.sweep_archive import SweepArchive, oos_key_of, strategy_fingerprint
 from ui.widgets.custom_widgets import NoWheelComboBox  # noqa: F401 （表单内使用；此处锚引用）
@@ -67,7 +67,7 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         super().__init__(parent)
         apply_ui_font(self)
         self.main_win = main_win
-        self._lake = DataLakeManager()
+        self._lake = get_lake()
         self._store = StrategyStore()
         self._archive = SweepArchive()
         self._guard = JobGuard()

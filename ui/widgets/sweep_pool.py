@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QHeade
                              QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from core.portfolio_sweep import FOLDS_DEFAULT, aggregate, csv_rows, make_folds
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore
 from ui.widgets.custom_widgets import COMBO_QSS_SMALL, NoWheelComboBox
 from ui.widgets.styles import (SEC_HINT_QSS, SUMMARY_GHOST_QSS, SUMMARY_RUN_QSS,
@@ -159,7 +159,7 @@ def build_target_block(page) -> QFrame:
         if not members:
             QMessageBox.information(blk, "这个组合没有成分", "去「组合 → ✏ 编辑成分」加几只票。")
             return
-        df = DataLakeManager().load_data("kline_daily", members[0][0])
+        df = get_lake().load_data("kline_daily", members[0][0])
         if df is None or not len(df):
             QMessageBox.information(blk, "读不到日线",
                                     f"{members[0][0]} 本机没有日线 —— 先去「数据管理」补齐。")

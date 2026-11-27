@@ -62,7 +62,7 @@ from core.preferences import preferences
 from core.utils import MINUTE_PERIODS, normalize_period
 from data.annotations import AnnotationStore
 from data.formula_store import get_formula_store
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 from data.sync_service import ADJUST_QFQ
 from data.watchlist_store import WatchlistStore
 from ui.widgets.chart_style import apply_pokorny_style
@@ -96,7 +96,7 @@ class TradingDeskView(QWidget):
     def __init__(self, main_win):
         super().__init__()
         self.main_win = main_win
-        self.data_lake = DataLakeManager()
+        self.data_lake = get_lake()
         self.watchlist = WatchlistStore()
         # ★v6.24（§7-B8 R1）：**"我在看哪一组"是页面状态、不进存储** —— 存储里只回答
         #   "这只票属于哪一组"（§11.5-11 单一状态源）。None = 全部（聚合视图）。

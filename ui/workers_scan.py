@@ -8,7 +8,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 from core.cross_section import ScanCancelled
 from data.backfill import plan_startup
-from data.market_db import DataLakeManager
+from data.market_db import DataLakeManager, get_lake
 from data.readiness import ReadinessCancelled, probe_readiness
 from data.scan_store import scan_cached
 from data.sync_service import MarketSyncService
@@ -41,7 +41,7 @@ class ScanWorker(QThread):
     def __init__(self, zone: str, lake: DataLakeManager = None, parent=None):
         super().__init__(parent)
         self._zone = zone
-        self._lake = lake or DataLakeManager()
+        self._lake = lake or get_lake()
 
     def run(self):
         try:

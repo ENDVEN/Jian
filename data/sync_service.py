@@ -42,7 +42,7 @@ from data.fetch_messages import (abort_reason_text, failure_hint,
 from data.akshare_feed import (ADJUST_NONE, ADJUST_QFQ, DAILY_KEEP_COLUMNS,
                                AkShareFeed, last_fetch_error)
 from data.futures import normalize_future_symbol, parse_future_symbol
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 # ★v6.72：代理指纹的**定义**已搬 `data/net_env.py`（`em_market` 传输层也要用，反向 import 会成环）；
 #   这里只是把同一个对象再导出 ⇒ 老调用点与断言零改动。
 from data.net_env import looks_like_proxy_error  # noqa: F401
@@ -374,7 +374,7 @@ class MarketSyncService:
     """
 
     def __init__(self):
-        self.lake = DataLakeManager()
+        self.lake = get_lake()
 
     # ==========================================
     # 名册类查询（成分股等"名单"，非行情序列）

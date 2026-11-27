@@ -384,6 +384,8 @@ _pf = win.page_portfolio
 check("★ 2.03 惰性建页：访问 `page_portfolio` 才建（内容栈 +1，且与路由表同一对象）",
       _pf is win._PAGES['portfolio'] and set(win._built_pages) == {"overview", "portfolio"}
       and win.content_area.count() == 2)
+check("★ 2.16 / P1-2：组合页构造期**不刷新**（首次可见才渲染，列表仍空）",
+      _pf._loaded is False and _pf.lst.count() == 0)
 try:
     win._PAGES['hub'] = None
     _ro = False
@@ -7334,6 +7336,28 @@ try:
     check("★ 1.85：主导航有「🧺 组合」且**按身份**切得到（`_PAGES['portfolio']`）",
           hasattr(win, 'btn_portfolio') and win._PAGES.get('portfolio') is _pv
           and (win.switch_to('portfolio'), win.content_area.currentWidget() is _pv)[1])
+    check("★ 2.16 / P1-2：首次切到组合页才触发刷新（`_loaded` 已置真）",
+          _pv._loaded is True)
+
+    # 300ms 防抖：点选只启动定时器，不立刻写偏好；超时/切页才落盘。
+    import ui.views.portfolio_view as _pvmod16  # noqa: E402
+    _pv._save_timer.stop()
+    _saved16 = []
+    _orig_set16 = _pvmod16.preferences.set
+    _pvmod16.preferences.set = lambda *a, **k: (_saved16.append(a), True)[1]
+    try:
+        _pv._save_ui()
+        check("★ 2.16 / P1-2：选中组合后**不立刻写盘**（300ms 单次定时器）",
+              not _saved16 and _pv._save_timer.isActive()
+              and _pv._save_timer.interval() == 300)
+        from PyQt6.QtTest import QTest as _QTest16  # noqa: E402
+        _QTest16.qWait(350)
+        app.processEvents()
+        check("★ 2.16 / P1-2：定时器到期才写「上次选中」",
+              bool(_saved16) and not _pv._save_timer.isActive())
+    finally:
+        _pvmod16.preferences.set = _orig_set16
+        _pv._save_timer.stop()
 
     _keys85 = list(win._PAGES)
     _bad85 = []

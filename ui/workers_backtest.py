@@ -139,9 +139,9 @@ class PoolSweepWorker(QThread):
             from core.param_sweep import run_sweep
             from core.sweep_plan import StudyInterval
             from core.sweep_stats import rank_ic
-            from data.market_db import DataLakeManager
+            from data.market_db import get_lake
 
-            lake = DataLakeManager()
+            lake = get_lake()
             total = max(1, len(self._members) * len(self._folds))
             done, out = 0, {}
             for sym, _w in self._members:

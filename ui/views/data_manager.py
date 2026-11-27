@@ -34,7 +34,7 @@ from ui.widgets.custom_widgets import (FLAT_QSS_WIDE,      # ★v6.70 §9-F③ �
                                         ui_painter_font)    # ★v1.46 §10-15 开源字体栈
 
 from data.fundamentals import latest_report_date
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 from data.scan_store import kline_zone_dir
 from data.sync_service import (MarketSyncService, ZONE_ETF, ZONE_FIN_REPORT,
                                ZONE_FUTURES, ZONE_KLINE, ZONE_KLINE_RAW,
@@ -95,7 +95,7 @@ class DataManagerView(QWidget):
     def __init__(self, main_win):
         super().__init__()
         self.main_win = main_win
-        self.lake = DataLakeManager()
+        self.lake = get_lake()
         self.service = MarketSyncService()
 
         self._items: list[dict] = []      # 当前分区的清单

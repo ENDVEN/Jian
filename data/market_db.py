@@ -1,6 +1,7 @@
 # data/market_db.py
 import os
 import logging
+import threading
 from datetime import datetime
 
 import pandas as pd
@@ -311,3 +312,26 @@ def _fmt_day(value) -> str | None:
         return pd.to_datetime(value).strftime("%Y-%m-%d")
     except Exception:  # noqa: BLE001
         return None
+
+
+# ★2.16 / ARCH-PERF P1-3：数据湖进程内单例。
+# 旧版每个页面/服务都 `DataLakeManager()`：每次都重建 12 个路径并 `makedirs`
+# （启动构造热点之一）。按 `USER_DATA_DIR` 记住实例；测试切换用户目录时自动重建，
+# 不会把临时目录的湖泄漏到下一组测试。
+_LAKE = None
+_LAKE_ROOT = None
+_LAKE_LOCK = threading.Lock()
+
+
+def get_lake() -> DataLakeManager:
+    """取进程级数据湖单例（按用户数据目录隔离，线程安全）。"""
+    global _LAKE, _LAKE_ROOT
+    root = str(settings.USER_DATA_DIR)
+    lake = _LAKE
+    if lake is not None and _LAKE_ROOT == root:
+        return lake
+    with _LAKE_LOCK:
+        if _LAKE is None or _LAKE_ROOT != root:
+            _LAKE = DataLakeManager()
+            _LAKE_ROOT = root
+        return _LAKE

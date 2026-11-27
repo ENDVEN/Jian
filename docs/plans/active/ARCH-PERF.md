@@ -6,7 +6,7 @@ skip_if: 只改某一个页面的文案
 verified: 2026-11-27
 ---
 
-# 架构与性能优化方案 · ★1.93（2026-10-29 评估 · **P0 已随 2.03 提交 2026-11-03**）
+# 架构与性能优化方案 · ★1.93（2026-10-29 评估 · **P0 已随 2.03 提交；P1 已随 2.16 提交**）
 
 > 用户 2026-10-29：**"以资深架构师视角看架构 / 文档 / 启动速度 / 目录归类还有什么可优化"**。
 > 本文件是**评估 + 执行清单**，不含代码改动；每条都带实测数字或代码位置，不靠感觉。
@@ -18,7 +18,7 @@ verified: 2026-11-27
 
 1. **启动 4.05s，其中 2.48s 是"9 个页面全在 `__init__` 里建好"** —— 首屏只用 1 个，其余 8 个白建（还各自扫数据湖）。
    ⇒ 惰性建页 + 三处热点修法，预计 **4.05s → 1.8~2.2s**，且**不改任何 UI 行为**。
-2. **测试形态仍是最大的结构债**：`tests/` 2 个脚本约 **16.4k 行**；`tests/unit` 已 **147 条** + CI `unit` job，但 integration/ui_smoke 仍未分层。
+2. **测试形态仍是最大的结构债**：`tests/` 2 个脚本约 **16.4k 行**；`tests/unit` 已 **163 条** + CI `unit` job，但 integration/ui_smoke 仍未分层。
 3. **文档已分卷**：RULES 约 **88k / 上限 100k**，HISTORY / PLAYBOOK / ARCHIVE 已分册，根目录已有 `README.md`。
 4. **目录归类基本规范**（根目录仅 7 个文件、`.gitignore` 到位），只有 `models/`、`samples/` 两处像遗留物。
 
@@ -96,8 +96,8 @@ verified: 2026-11-27
 
 | 阶段 | 目标 | 依据 |
 |---|---|---|
-| P0 完成 | **≤2.2s** | 惰性建页 −1.5~2.0s，其余三件 −0.6~0.9s（有重叠） |
-| P1 完成 | **≤1.8s** | akshare 惰性 −0.4s、组合页延迟渲染 −0.4s |
+| P0 完成 | ✅ **≤2.2s** | 惰性建页 −1.5~2.0s，其余三件 −0.6~0.9s（有重叠） |
+| P1 完成 | ✅ **1.53–1.75s** | akshare 惰性导入；组合页首次可见才渲染；`get_lake()` 单例 |
 | 不追求 | <1.0s | pandas+pyqtgraph+Qt 硬成本 ≈1.1s |
 
 ---
@@ -140,13 +140,13 @@ verified: 2026-11-27
 | P0-4 | `data/readiness.py` | `_footer_last_date` 以 `(path, size, mtime_ns)` 为键做 **LRU(4096)**；`probe_readiness(..., use_cache=True)` | 文件没变就不重读 footer；补下载后 mtime 变 ⇒ 自动失效 |
 | P0-5 | `scripts/probe_startup.py`（新增） | 打印"import / 构造 / 首绘"三段耗时 + 已建页面数 | 优化前后**同一把尺子**；不参与运行 |
 
-### P1（吸收进下一轮）
+### P1（✅ 已完成 · 2.16）
 
 | # | 文件 | 改动 |
 |---|---|---|
-| P1-1 | `data/akshare_feed.py` | 顶层 `import akshare` → 惰性（`_ak()` 内 import），启动省 0.4s |
-| P1-2 | `ui/views/portfolio_view.py` | `refresh()` 延迟到页面**首次可见**；`_save_ui` 加 300ms 防抖（现在 `setCurrentRow` 就写盘） |
-| P1-3 | `data/market_db.py` + 各调用点 | `get_lake()` 单例（与 `get_industry_store()` 统一风格），去掉重复 `makedirs` |
+| P1-1 ✅ | `data/akshare_feed.py` | 顶层 `import akshare` → `_LazyAkShare` 代理，首次访问才导入；启动 import 1.78s→1.32–1.51s |
+| P1-2 ✅ | `ui/views/portfolio_view.py` | `refresh()` 延迟到页面**首次可见**；`_save_ui` 300ms 单次防抖，切页时冲刷 |
+| P1-3 ✅ | `data/market_db.py` + 各调用点 | `get_lake()` 单例（按 `USER_DATA_DIR` 隔离，线程安全），生产页面/服务去掉重复 `makedirs` |
 
 ### P2（结构/文档，独立轮次）
 测试分层 · README + 文档分卷 · `models`→`core/models` · `widgets` 按页分组 · CI 跑 unit + smoke 子集。
@@ -155,7 +155,13 @@ verified: 2026-11-27
 
 ## 7. 步骤拆分（P0 可执行）
 
-> **执行状态（2026-11-03）：P0-1a … P0-5 全部完成 ✅**（结果见 §1.5；代码在工作区，**未提交**）。
+> **执行状态（2026-11-03）：P0-1a … P0-5 全部完成 ✅**（结果见 §1.5；已随 2.03 提交）。
+>
+> **执行状态（2026-11-27）：P1-1 … P1-3 全部完成 ✅**（已随 2.16 提交）。同一探针实测：
+> `2.015s → 1.53 / 1.53 / 1.57s`（另一次 1.75s）；`import` 1.78s→1.32–1.51s。
+> 行为断言：未导入 `data.akshare_feed` 时 `akshare` 不在 `sys.modules`；组合页构造后
+> `_loaded=False`、首次切页才刷新；`_save_ui` 不立即写盘、300ms 后才落；`get_lake()` 同一
+> 用户目录返回同一实例、切换 `USER_DATA_DIR` 自动换湖。
 
 | 步骤 | 内容 | 验收（可机器判） | 估时 |
 |---|---|---|---|

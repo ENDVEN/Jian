@@ -51,7 +51,7 @@ from core.backtest import (DEFAULT_START_DATE,
                            risk_summary, tick_to_yuan, yuan_to_tick)
 from core.preferences import preferences
 from core.utils import parse_params_text, synthetic_bars
-from data.market_db import DataLakeManager
+from data.market_db import get_lake
 # P7：公式资产化（配方库）+ 与行情页互送
 from data.formula_store import (SOURCE_BACKTEST, get_formula_store, make_formula,
                                 segments_as_texts)
@@ -131,7 +131,7 @@ class SingleStockBacktestView(BacktestPreviewMixin, QWidget):
     def __init__(self, main_win):
         super().__init__()
         self.main_win = main_win
-        self.data_lake = DataLakeManager()
+        self.data_lake = get_lake()
         self.store = StrategyStore()
         # P7：与行情页**共用同一个配方库实例**（否则后保存的会覆盖先保存的）
         self.formula_store = get_formula_store()

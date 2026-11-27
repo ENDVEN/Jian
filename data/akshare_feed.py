@@ -1,11 +1,60 @@
 # data/akshare_feed.py
-import akshare as ak
 import pandas as pd
 import logging
 import os
 import threading
 import time
 from datetime import datetime
+
+
+class _LazyAkShare:
+    """AkShare **按需导入**代理（★2.16 / ARCH-PERF P1-1）。
+
+    顶层 `import akshare` 实测占启动 ~0.4s，而首屏不联网。这里只保留一个代理：
+    第一次真正访问 `ak.xxx()` 时才 import；测试里的
+    `patch.object(af.ak, "...")` / `af.ak = fake` 仍按原方式工作。
+    """
+
+    def __init__(self):
+        object.__setattr__(self, "_module", None)
+        object.__setattr__(self, "_lock", threading.Lock())
+
+    def _load(self):
+        module = object.__getattribute__(self, "_module")
+        if module is None:
+            with object.__getattribute__(self, "_lock"):
+                module = object.__getattribute__(self, "_module")
+                if module is None:
+                    import akshare as module  # noqa: PLC0415
+                    object.__setattr__(self, "_module", module)
+        return module
+
+    def __getattr__(self, name):
+        return getattr(self._load(), name)
+
+    def __setattr__(self, name, value):
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._load(), name, value)
+
+    def __delattr__(self, name):
+        if name.startswith("_"):
+            object.__delattr__(self, name)
+        else:
+            delattr(self._load(), name)
+
+    def __dir__(self):
+        return dir(self._load())
+
+    def __bool__(self):
+        return True
+
+    def __repr__(self):
+        return "<lazy akshare>"
+
+
+ak = _LazyAkShare()
 
 from core.utils import MINUTE_PERIODS, normalize_period
 from data import em_market

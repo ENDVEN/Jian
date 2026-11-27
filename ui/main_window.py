@@ -302,10 +302,10 @@ class JianMainWindow(QMainWindow):
         if os.environ.get("JIAN_AUTO_DAILY", "1") == "0" or self._exiting:
             return
         try:
-            from data.market_db import DataLakeManager
+            from data.market_db import get_lake
             from data.scan_store import kline_zone_dir
             from data.sync_service import ZONE_KLINE
-            lake = DataLakeManager()
+            lake = get_lake()
             symbols = self.engine.list_stock_symbols()
             if len(symbols) < 500 or self.downloads.is_busy():
                 return

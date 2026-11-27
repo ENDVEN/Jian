@@ -497,3 +497,10 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - 真实验证：氢氧化锂 `LI0` / `LI2706` 各下载 2 根（2026-11-26/27），持仓量入湖；
 - 港股仍按用户要求暂缓；
 - 同时修复 `scripts/bootstrap_history.py` 默认新浪分支缺 `pandas` 导入，并完成文档/测试基线对齐。
+
+## ★2.16 · ARCH-PERF P1 启动优化（2026-11-27 提交）
+
+- `data/akshare_feed.py`：顶层 `import akshare` 改为线程安全惰性代理，首次访问才加载；导入 1.78s→1.32–1.51s；
+- `ui/views/portfolio_view.py`：构造期不刷新，首次 `showEvent` 才 `refresh`；`_save_ui` 改 300ms 单次防抖，切页冲刷；
+- `data/market_db.py`：新增 `get_lake()` 单例（按 `USER_DATA_DIR` 隔离、线程安全），生产页面/服务统一复用；
+- 启动探针：**2.015s → 1.53–1.75s**（目标 ≤1.8s）；单测 163、冒烟 1080/1280。

@@ -2,7 +2,7 @@ name: CI
 
 # static = 确定性、零依赖检查（不 pip install，几十秒跑完）。
 # unit   = 纯内核单测（pandas/numpy/pyarrow/akshare，不读 ~/.jian_data、不联网）；
-#          当前 161 条，给 PR 一个秒级~分钟级的快速反馈。
+#          当前 163 条，给 PR 一个秒级~分钟级的快速反馈。
 # 为什么不在 CI 跑两份冒烟：
 #   · 它们会真的打开 ~/.jian_data（空数据机器上有 8 条已知环境性失败，见 docs/reference/SETUP.md）；
 #   · 依赖 PyQt6 + 2000 只行情，既慢又易受网络/频控影响，红绿不由代码决定。
