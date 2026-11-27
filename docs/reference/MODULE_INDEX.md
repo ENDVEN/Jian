@@ -50,12 +50,14 @@ verified: auto
 | `data/catalog.py` | 数据目录（★2.09 / DATA-PLATFORM P3-1）。 | 3 | 175 |
 | `data/compaction.py` | P5 快照压实（只处理 `snapshots/bar_daily` 中转/审计层）。 | 7 | 111 |
 | `data/contracts.py` | 数据平台契约（★2.09 / DATA-PLATFORM P3-1）。 | 4 | 97 |
+| `data/corporate_action.py` | P5 除权除息审计（只读）。 | 4 | 111 |
 | `data/daily_store.py` | 日快照中转（★2.05 / DATA-PLATFORM P1）。 | 7 | 122 |
 | `data/data_feed.py` | 交易账单解析层 (Bill Parsing Layer)。 | 9 | 365 |
 | `data/em_auth.py` | 东财**登录态凭据**的唯一出口（★v6.73）—— 存储、有效性判据、Cookie 头、每日预算。 | 17 | 206 |
 | `data/em_history.py` | 东财单只历史直连（登录档，★2.06 / DATA-PLATFORM P2）。 | 2 | 83 |
 | `data/em_market.py` | 东财 `push2` 的**两条取数通道**（★v6.69）—— 全仓库唯一的东财行情明细出口。 | 31 | 590 |
 | `data/em_throttle.py` | 东财取数的**退避闸门**（★v6.69 起；★v6.74 改为**按通道**）—— 全仓库唯一出处。 | 16 | 169 |
+| `data/etf_action_audit.py` | P5 ETF 除权事件只读审计。 | 5 | 134 |
 | `data/etf_adjust.py` | 场内 ETF/LOF 的**本地等比前复权**（★2.12 / ETF-LOF P1-7）。 | 9 | 160 |
 | `data/feed_cells.py` | 交割单解析的**单元格 / 工作表工具层**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 12 | 208 |
 | `data/feed_fifo.py` | 交割单解析的**数据模型 + FIFO 配对引擎**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 7 | 218 |
@@ -97,6 +99,8 @@ verified: auto
 | `models/__init__.py` | — | 0 | 0 |
 | `models/trade.py` | — | 1 | 103 |
 | `scripts/analyze_index_regimes.py` | 上证指数切块 · 离线脚本（§7-B15 SW-2 · 方案书 §11 决议 3）。 | 1 | 73 |
+| `scripts/audit_corporate_actions.py` | P5 除权除息只读审计（不联网、不写盘）。 | 1 | 47 |
+| `scripts/audit_etf_actions.py` | ETF 除权事件只读试点（不写盘、不联网落库）。 | 1 | 62 |
 | `scripts/bench_data.py` | 数据下载 / 存储布局基准（★2.05 / DATA-PLATFORM P0）。 | 19 | 460 |
 | `scripts/bootstrap_history.py` | 一次性全历史 bootstrap（★2.06 / DATA-PLATFORM P2）。 | 1 | 147 |
 | `scripts/check_docs.py` | 文档契约自检（秒级、不依赖 Qt）：写完/搬完文档跑一次。 | 9 | 100 |
@@ -123,10 +127,12 @@ verified: auto
 | `tests/unit/test_contracts_catalog.py` | — | 4 | 153 |
 | `tests/unit/test_core_math_and_store.py` | 指标 / 净额 / 参数文本 / 组合成分 diff 的纯函数测试（★2.04 / B1 第四层）。 | 4 | 105 |
 | `tests/unit/test_core_p0.py` | 纯函数单元测试（★2.04 / B1 测试分层第一层）。 | 4 | 91 |
+| `tests/unit/test_corporate_action.py` | — | 2 | 43 |
 | `tests/unit/test_daily_store.py` | — | 1 | 73 |
 | `tests/unit/test_db_isolation.py` | — | 1 | 51 |
 | `tests/unit/test_download_jobs.py` | — | 1 | 15 |
 | `tests/unit/test_em_history.py` | — | 1 | 23 |
+| `tests/unit/test_etf_action_audit.py` | — | 3 | 38 |
 | `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
 | `tests/unit/test_etf_feed.py` | — | 2 | 102 |
 | `tests/unit/test_fund_roster.py` | — | 3 | 108 |
@@ -284,4 +290,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 183 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 270 个 .py 文件。
+> 共 276 个 .py 文件。

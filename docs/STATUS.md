@@ -17,22 +17,22 @@ verified: 2026-11-27
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.18**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.18 数据修复 质量体检 快照压实` |
-| 推送 | ⬜ **已提交、未推送**（origin/main 仍在 2.14） |
-| 工作区 | ✅ 干净（2.18 提交后） |
-| 最近三版 | `2.18` 数据修复 / 质量体检 / 快照压实 · `2.17` 测试分层 / 下载中断 / 崩溃报告 · `2.16` 启动优化 / 惰性导入 / 组合延迟刷新 |
+| 版本 | **2.19**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.19 除权审计 ETF试点` |
+| 推送 | ⬜ **已提交、待推送**（push 后以 git 状态为准） |
+| 工作区 | ✅ 干净（2.19 提交后） |
+| 最近三版 | `2.19` 除权审计 / ETF试点 · `2.18` 数据修复 / 质量体检 / 快照压实 · `2.17` 测试分层 / 下载中断 / 崩溃报告 |
 
 ---
 
-## 2. 冒烟基线（最近一次全绿，2026-11-27 · 2.18）
+## 2. 冒烟基线（最近一次全绿，2026-11-27 · 2.19）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
 | `python -u tests/smoke_pages_overlay.py` | **1290 / 0** |
 | `py tests/run_smoke.py`（并行） | **25–42s**（实测 33.7 / 37.8 / 40.0 / 41.4s），两份均 0 失败 |
-| `py -m unittest discover -s tests/unit -q` | **185 tests / ~6s**（日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / 快照压实 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
+| `py -m unittest discover -s tests/unit -q` | **189 tests / ~6s**（日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / 快照压实 / 除权审计 / ETF 事件审计 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
 | `py -m unittest discover -s tests/integration -t . -v` | **3 / 0**（临时种子湖 → 读门面 → 期货独立分区 → 质量审计） |
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；前两层不联网、不读用户目录；ui_smoke 用 `tests/seed_data.py` |
@@ -77,9 +77,12 @@ verified: 2026-11-27
 - **P5 修复预演 + 执行接线**（2.18）：数据管理页「🛠 修复预演…」+ `ui/dialogs/repair_preview.py`；有自动候选才开放「开始修复」，二次确认后由 `RepairWorker` 执行，显示进度，同分区批量下载被 `DownloadHub` 拒收。
 - **P5 受控演练**（2.18）：真实股票/ETF/指数/期货筛查后没有“自动候选”（期货 20 个均为历史孤立异常），所以**没有对真实数据写盘**；临时湖 + 假服务验证 Worker 的“执行 → 备份 → 回读”。
 - **P5 快照压实**（2.18）：新增 `data/compaction.py` + `scripts/compact_snapshots.py`；默认 dry-run，只把旧 `snapshots/bar_daily` 移到 `compaction_backups/<session>/`，不直接删；真实环境 1 个快照，预演 0 个待移走。
+- **P5 corporate_action 设计与只读审计**（2.19）：实测 504 对 qfq/raw 中 raw 滞后、比率跳变 72–536 次，已拍板**不能用 qfq/raw 反推**；新增 `data/corporate_action.py` + `scripts/audit_corporate_actions.py`，输出覆盖/跳变/ETF meta，零写盘、零联网。
+- **东财 A 股分红送配试跑**（2.19 结论）：600000/601398 与巨潮逐日一致；300750 漏 2025-01-24 特别分红、2024-04-30 金额不一致；000001/000002 仅远古日期有差异。结论：**东财 A 股暂不作为事件真源，A 股待定；先只做 ETF**。
+- **ETF 事件审计试点**（2.19）：`data/etf_action_audit.py` + `scripts/audit_etf_actions.py`；510050 18 个事件 / 5288 个共同行、510300 14 个事件 / 3523 个共同行，重建 qfq 与本地 qfq **max_abs_diff=0**。证明 ETF 本地复权链路自洽。
 
 ### 当前下一步
-1. **P5 收尾**：冷热分层 / 除权因子表；
+1. **A 股只读扩展评估**：用巨潮/官方事件源（不使用东财单源）对 20–100 只样本做覆盖审计；只读、不生成/改写 qfq；
 2. **测试分层后续**：把旧 `smoke_*.py` 的可稳定片段继续搬进 `ui_smoke/`；
 3. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源；
 4. 等出现真实自动候选后，再做一次受控单文件实机演练。
@@ -100,7 +103,7 @@ verified: 2026-11-27
 
 | 类别 | 事实 | 影响 |
 |---|---|---|
-| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 182 / integration 3 / ui_smoke 8**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟待继续拆分 |
+| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 189 / integration 3 / ui_smoke 8**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟待继续拆分 |
 | 视图层 | `ui/` 37,388 行（57%）· `widgets/` **94 个平铺** · ≥800 行文件 **11 个** | 改动要读多处 |
 | 启动 | P1 后真机探针 **1.53–1.75s**（P0 基线 2.145s / 旧基线 4.05s）；构造 **≈0.14s**、已建页 **1/9** | 首次切到组合页才渲染（一次性成本已移出启动） |
 | 文档 | 总计约 700k 字符（RULES **≈87.8k / <100k** · ARCHIVE 242k · HISTORY · PLAYBOOK · CODEMAP） | 见 §7 |

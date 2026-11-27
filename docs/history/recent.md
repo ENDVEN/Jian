@@ -550,3 +550,14 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - 取消确认不发出执行信号；没有自动候选时执行按钮禁用；
 - 真实筛查：股票/ETF/指数/期货均无自动候选（期货 20 个均为历史孤立异常），因此未对真实数据写盘；临时湖 + 假服务验证 Worker 执行/备份/回读；
 - 快照压实：`data/compaction.py` + `scripts/compact_snapshots.py`；默认 dry-run，旧快照只移动到备份 session，不直接删；真实环境仅 1 个快照，预演 0 个待移走。
+
+## ★2.19 · corporate_action 审计与 ETF 试点（2026-11-27 提交）
+
+- 实测 `kline_daily` 1373 / `kline_daily_raw` 504 / 交集 504；raw 末日约 2026-09-24，qfq 约 2026-11-26；
+- 抽样 qfq/raw 比率跳变 72–536 次（不等于除权次数），**禁止用比率反推**；
+- 设计事件表 `corporate_action` + 事件级 `adjust_factor`；先只读审计覆盖率/缺口/ETF meta，不改 qfq 读路径；
+- 新增 `data/corporate_action.py` + `scripts/audit_corporate_actions.py`：只读输出 qfq/raw 覆盖、跳变次数、raw 滞后、ETF meta；真实样本 5 只全部 raw 滞后、合计 854 次比率跳变；
+- 东财 A 股试跑：600000/601398 与巨潮逐日一致；300750 漏 2025-01-24 特别分红、2024-04-30 金额不一致 ⇒ **A 股暂不落表**；
+- ETF 源确认：`fund_etf_dividend_sina` 510050 18 条 / 510300 14 条，与现有 meta events 一致；
+- 新增 ETF 事件只读审计：510050 18 事件 / 5288 共同行、510300 14 事件 / 3523 共同行，重建 qfq 与本地 qfq max_abs_diff=0；只读、不写事件表；
+- A 股扩展边界：只能用巨潮/官方事件源做只读审计，禁止用东财单源/QFQ-RAW 比率；不生成/改写 qfq。

@@ -6,7 +6,7 @@ skip_if: 只改某个页面的展示或文案
 verified: 2026-11-27
 ---
 
-# 数据底层重构与下载提速方案 · ★2.18（P1/P2/P3 完成；P4-1/P4-2/P4-4 完成；P4-3/P4-5/P5 待做）
+# 数据底层重构与下载提速方案 · ★2.19（P1/P2/P3 完成；P4-1/P4-2/P4-4 完成；P4-3/P4-5/P5 待做）
 
 > **用户 2026-11-04 明确**：现有下载链路是早期按 A 股日线设计的，面对港股 / ETF / 期货 /
 > ROE·PE·PB·财报 / 分钟线会越来越乱；同时“5000 多只全 A 下载要 1 小时 20 分”不可接受。
@@ -668,7 +668,74 @@ done/failed → rolled_back
 - `data/repair.py`：计划/闸门/备份/替换/复检/单文件恢复/清理已实现；批量 session 回滚尚未接 CLI；
 - `scripts/repair_data.py`：默认 dry-run，必须 `--apply --yes` 才写盘；
 - 数据管理页：质量体检 → 修复预演 → 二次确认 → `RepairWorker` 执行；同分区下载在修复期间被拒收；
-- 尚未做：受控实机演练、批量 session 回滚 UI、压实/冷热分层、除权因子表。
+- 尚未做：受控实机演练、批量 session 回滚 UI、冷热分层、除权因子表。
+
+#### P5 corporate_action 设计（2026-11-27 · 只读审计优先，暂不写行情）
+
+**实测现状**
+
+- `kline_daily` **1373** 个 qfq 文件，`kline_daily_raw` **504** 个；两者交集 **504**；
+- raw 文件大多截至 **2026-09-24**，qfq 截至 **2026-11-26** ⇒ raw 本身滞后；
+- 抽样 qfq/raw 比率跳变：`000009` 211 次、`000021` 72 次、`000027` 536 次；
+  这不等于除权次数，更多是两套数据的覆盖/来源差异；
+- 当前没有 `corporate_action` 分区；ETF 只有 2 个文件，meta 也仅有 `events/div_last/boundary`，没有逐事件明细。
+
+**硬结论**
+
+**不能直接拿 qfq/raw 的比率反推除权因子。** raw 滞后且来源不一致，反推会把数据缺口/增量拼接误判成除权事件。
+
+**目标结构**
+
+```text
+corporate_action/            # 事件真源，按 symbol 存
+  <symbol>.parquet
+    symbol, ex_date, action_type, cash_div, stock_div,
+    rights_ratio, rights_price, announce_date, record_date,
+    pay_date, factor, source, source_version, fetched_at
+
+adjust_factor/               # 可选：事件级因子，不存全量日频因子
+  <symbol>.parquet
+    symbol, effective_date, factor, source_version, fetched_at
+```
+
+- `factor` 只记事件级乘数；日频序列在读取时按事件表计算，避免每日一份大表；
+- `action_type` 至少区分分红、送股、转增、配股、拆分；
+- `source_version` 必须进 catalog 与质量报告，便于追责；
+- 不对现有 qfq 文件做原地改写；qfq 仍是当前读路径。
+
+**候选数据源（2026-11-27 试跑）**
+
+1. 交易所/官方披露（权威，仍可作为后续 A 股真源）；
+2. **东财分红送配表：A 股暂不使用**。样本中 600000/601398 与巨潮逐日一致，但 300750 漏 2025-01-24 特别分红、2024-04-30 金额不一致；000001/000002 仅远古日期差异；
+3. **ETF 先行**：`fund_etf_dividend_sina` 已确认 510050 18 条 / 510300 14 条，与现有 meta `events` 一致；ETF 事件表可先做；
+4. qfq/raw 比率：**只做告警，不做真源**。
+
+**只读审计（第一阶段）**
+
+- `audit_corporate_actions`：
+  - 统计每个 symbol 的 qfq/raw 覆盖差、日期缺口、比率跳变；
+  - 标记“疑似除权但无事件记录”“有事件记录但价格无对应跳变”；
+  - ETF 读取现有 meta，检查 `adjust=raw` 的原因；
+- 全量只读，不建事件、不写 factor、不改行情；
+- 输出 JSON/表格：覆盖、缺口、疑似事件数、失败原因。
+
+**实施顺序（2026-11-27 调整）**
+
+1. [x] `data/corporate_action.py`：事件 schema、normalizer、只读审计（零写盘）；
+2. [x] 东财 A 股样本核对：发现特别分红缺口/金额差异 ⇒ **A 股暂不落表**；
+3. [x] **ETF 先行**：用 `fund_etf_dividend_sina` + 原始日线，做只读事件构建器/审计；
+   - 510050：18 事件 / 5288 共同行；510300：14 事件 / 3523 共同行；
+   - 重建 qfq 与本地 qfq **max_abs_diff=0**，证明现有 ETF 复权链路自洽；
+4. [ ] ETF 通过后再建 `corporate_action/<symbol>.parquet`，先只读消费；
+5. [ ] A 股：**只能用巨潮/官方事件源做只读审计**，不能用东财单源或 qfq/raw 比率；不生成/改写 qfq。
+
+**待拍板**
+
+1. 首选数据源：交易所官方 vs 东财分红送配；
+2. 范围：先 A 股 + ETF，还是只先 ETF；
+3. 配股/拆分是否纳入第一版；
+4. 因子计算口径：等比前复权（与现有新浪历史一致）还是其他；
+5. 是否接受 `corporate_action` 先作为“审计层”，暂不改 qfq 读路径。
 
 ---
 
@@ -780,7 +847,9 @@ done/failed → rolled_back
   - [x] 修复预演 UI：数据管理页「🛠 修复预演…」+ 只读弹窗
   - [x] 修复执行接线：二次确认 → `RepairWorker` → 进度/取消；`DownloadHub` 同分区下载互斥
   - [x] 快照压实后端/CLI：默认 dry-run，旧快照只移到 `compaction_backups`，不直接删
-  - [ ] 冷热分层 / 除权因子表 / 受控实机演练（等真实自动候选）
+  - [x] corporate_action 设计：事件表 + 事件级 factor；明确禁止用 qfq/raw 反推
+  - [x] corporate_action 只读审计：`data/corporate_action.py` + CLI；覆盖/跳变/ETF meta，零写盘
+  - [ ] 选事件数据源并做 20–100 只样本核对 / 冷热分层（数据量仅 228MB，暂不做） / 受控实机演练（等真实自动候选）
 
 ---
 
