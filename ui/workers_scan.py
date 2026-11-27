@@ -9,6 +9,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from core.cross_section import ScanCancelled
 from data.backfill import plan_startup
 from data.market_db import DataLakeManager, get_lake
+from data.quality import audit_zone
 from data.readiness import ReadinessCancelled, probe_readiness
 from data.scan_store import scan_cached
 from data.sync_service import MarketSyncService
@@ -19,7 +20,8 @@ from ui.workers_throttle import _load_calendar_safely
 logger = logging.getLogger(__name__)
 
 __all__ = ["ScanWorker", "ConstituentsWorker", "CrossSectionWorker",
-           "ReadinessWorker", "CalendarWorker", "StartupCheckWorker"]
+           "ReadinessWorker", "QualityAuditWorker", "CalendarWorker",
+           "StartupCheckWorker"]
 
 
 def _resolve_worker_dep(name: str, fallback):
@@ -192,6 +194,38 @@ class ReadinessWorker(QThread):
             self.failed.emit(self._job_id, str(e))
             return
         self.finished.emit(self._job_id, report)
+
+
+class QualityAuditWorker(QThread):
+    """分区质量体检（只读 parquet，不联网）；回执含坏文件数、异常行数和样例。"""
+
+    progress = pyqtSignal(int, int, str)
+    finished = pyqtSignal(str, object)
+    failed = pyqtSignal(str, str)
+
+    def __init__(self, zone: str, lake: DataLakeManager = None,
+                 limit: int = 0, parent=None):
+        super().__init__(parent)
+        self._zone = str(zone)
+        self._lake = lake or get_lake()
+        self._limit = int(limit or 0)
+        self._cancel = False
+
+    def cancel(self):
+        self._cancel = True
+
+    def _on_progress(self, done: int, total: int, note: str):
+        self.progress.emit(int(done), int(total), str(note))
+
+    def run(self):
+        try:
+            report = audit_zone(self._lake, self._zone, limit=self._limit,
+                                progress=self._on_progress,
+                                should_stop=lambda: self._cancel)
+            self.finished.emit(self._zone, report)
+        except Exception as e:  # noqa: BLE001 —— 线程边界必须回包
+            logger.warning("质量体检失败 [%s]: %s", self._zone, e)
+            self.failed.emit(self._zone, f"{type(e).__name__}: {e}")
 
 
 class StartupCheckWorker(QThread):

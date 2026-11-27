@@ -15,6 +15,7 @@ from config import settings
 from data import akshare_feed as af
 from data.market_db import get_lake
 from data.market_store import MarketDataStore
+from data.quality import audit_zone
 from data.sync_service import (MarketSyncService, ThrottlePolicy, ZONE_FUTURES,
                                ZONE_KLINE)
 from tests.seed_data import seed_lake
@@ -65,6 +66,13 @@ class TestDataPipeline(unittest.TestCase):
         self.assertEqual(rep["key"], "LI2706")
         self.assertTrue(get_lake().exists(ZONE_FUTURES, "LI2706"))
         self.assertFalse(get_lake().exists(ZONE_KLINE, "LI2706"))
+
+    def test_quality_audit_reads_seeded_zone(self):
+        report = audit_zone(get_lake(), ZONE_FUTURES)
+        self.assertFalse(report["aborted"])
+        self.assertEqual(report["scanned"], 1)
+        self.assertEqual(report["bad"], 0)
+        self.assertEqual(report["rows"], 6)
 
 
 if __name__ == "__main__":

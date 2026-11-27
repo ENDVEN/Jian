@@ -713,6 +713,23 @@ class MarketSyncService:
         )
         return result
 
+    def fetch_for_repair(self, symbol: str, zone: str,
+                         min_date: str = None) -> pd.DataFrame:
+        """只取数、不落盘：供 `data.repair` 的质量闸门先校验再替换。
+
+        与 `refresh_one(force_full=True)` 的区别：这里**绝不 save_data**；
+        修复服务负责备份、闸门和原子替换。仅支持 OHLCV 日线分区。
+        """
+        if zone not in (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF,
+                        ZONE_FUTURES, ZONE_INDEX):
+            return pd.DataFrame()
+        key = str(symbol or "").strip()
+        if zone == ZONE_FUTURES:
+            key = normalize_future_symbol(key) or ""
+            if not key:
+                return pd.DataFrame()
+        return self._fetch(key, zone, min_date or DEFAULT_MIN_DATE)
+
     def refresh_fin_report(self, report_date) -> dict:
         """按报告期抓取全市场财报 → `fin_report/<YYYY-MM-DD>.parquet`。"""
         result = {"ok": False, "zone": ZONE_FIN_REPORT, "key": "", "rows": 0,

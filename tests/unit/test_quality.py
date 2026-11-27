@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from data import em_history
-from data.quality import check_ohlcv
+from data.quality import audit_ohlcv, check_ohlcv
 
 
 def _df():
@@ -34,6 +34,22 @@ class TestQuality(unittest.TestCase):
         df = _df()
         df.loc[1, "date"] = df.loc[0, "date"]
         self.assertIn("date 重复", check_ohlcv(df))
+
+    def test_audit_counts_bad_rows(self):
+        df = _df()
+        df.loc[0, "close"] = -1
+        df.loc[1, "date"] = df.loc[0, "date"]
+        audit = audit_ohlcv(df)
+        self.assertEqual(audit["rows"], 2)
+        self.assertGreaterEqual(audit["bad_rows"], 2)
+        self.assertGreaterEqual(audit["duplicate_dates"], 2)
+        self.assertGreaterEqual(audit["nonpositive_rows"], 1)
+        self.assertTrue(audit["problems"])
+        self.assertEqual(audit["last_bad_date"], "2026-11-03")
+
+    def test_audit_empty_and_missing(self):
+        self.assertEqual(audit_ohlcv(pd.DataFrame())["problems"], ["空表"])
+        self.assertTrue(audit_ohlcv(pd.DataFrame({"close": [1] }))["problems"])
 
 
 class TestEMHistoryRejectsBadRows(unittest.TestCase):

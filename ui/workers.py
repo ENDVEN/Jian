@@ -38,9 +38,10 @@ from ui.workers_download import (CacheCleanWorker, DailySnapshotWorker,
                                  FuturesSyncWorker, NetSelfCheckWorker,
                                  SyncWorker, UpdateCheckWorker)
 from ui.workers_imports import FuturesImportWorker
+from ui.workers_repair import RepairWorker
 from ui.workers_scan import (CalendarWorker, ConstituentsWorker,
-                             CrossSectionWorker, ReadinessWorker, ScanWorker,
-                             StartupCheckWorker)
+                             CrossSectionWorker, QualityAuditWorker,
+                             ReadinessWorker, ScanWorker, StartupCheckWorker)
 from ui.workers_sync import (FundamentalsWorker, IndustryMapWorker,
                              IndustryPoolWorker, RosterSyncWorker,
                              SingleSyncWorker, SpotValuationWorker)
@@ -56,6 +57,7 @@ __all__ = [
     "NetSelfCheckWorker", "CacheCleanWorker", "UpdateCheckWorker",
     "BacktestRunWorker", "ParamSweepWorker", "PoolSweepWorker",
     "ConstituentsWorker", "FuturesImportWorker", "CrossSectionWorker",
-    "ReadinessWorker", "CalendarWorker", "StartupCheckWorker", "JobGuard", "RateGovernor",
+    "ReadinessWorker", "QualityAuditWorker", "RepairWorker", "CalendarWorker",
+    "StartupCheckWorker", "JobGuard", "RateGovernor",
     "inject_expected_latest", "_load_calendar_safely", "_CAL_UNSET",
 ]

@@ -101,6 +101,53 @@ def main() -> int:
               _main_src.find("from ui.main_window import JianMainWindow"))
         win.close()
         app.processEvents()
+
+        # P5 修复 Worker：临时湖 + 假服务，验证“执行 → 备份 → 回读”链路。
+        import pandas as _pd
+        from unittest.mock import patch as _patch
+        from data.market_db import DataLakeManager as _Lake
+        from data.repair import (RepairCandidate as _RC,
+                                 RepairPlan as _RP)
+        from data.sync_service import ZONE_KLINE as _ZK
+        from ui.workers_repair import RepairWorker as _RW
+
+        _repair_root = tempfile.mkdtemp(prefix="jian_ui_repair_")
+        _old_root = settings.USER_DATA_DIR
+        settings.USER_DATA_DIR = _repair_root
+        try:
+            _lake = _Lake()
+            _dates = _pd.bdate_range("2026-01-05", periods=10)
+            _old = _pd.DataFrame({
+                "date": _dates, "open": 10.0, "high": 10.1,
+                "low": 9.9, "close": 10.0, "volume": 1000.0})
+            _new = _old.copy()
+            _new["open"] = 12.0
+            _new["high"] = 12.1
+            _new["low"] = 11.9
+            _new["close"] = 12.0
+            _lake.save_data(_ZK, "600000", _old)
+            _plan = _RP(zone=_ZK, total=1,
+                        candidates=[_RC("600000", ("非正价",))])
+            _got = []
+            _worker = _RW(_plan, lake=_lake)
+            _worker.finished.connect(
+                lambda results, cancelled: _got.append((results, cancelled)))
+
+            class _FakeService:
+                def fetch_for_repair(self, _symbol, _zone):
+                    return _new
+
+            with _patch("ui.workers_repair.MarketSyncService",
+                        return_value=_FakeService()):
+                _worker.run()
+            _res = _got[0][0] if _got else []
+            check("P5 修复 Worker 执行/备份/回读",
+                  len(_res) == 1 and _res[0].status == "ok"
+                  and bool(_res[0].backup)
+                  and abs(float(_lake.load_data(_ZK, "600000")["close"].iloc[0]) - 12.0) < 1e-9)
+        finally:
+            settings.USER_DATA_DIR = _old_root
+            shutil.rmtree(_repair_root, ignore_errors=True)
     except Exception:
         traceback.print_exc()
         shutil.rmtree(root, ignore_errors=True)

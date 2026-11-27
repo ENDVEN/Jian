@@ -17,24 +17,24 @@ verified: 2026-11-27
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.17**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.17 测试分层 下载中断 崩溃报告` |
+| 版本 | **2.18**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.18 数据修复 质量体检 快照压实` |
 | 推送 | ⬜ **已提交、未推送**（origin/main 仍在 2.14） |
-| 工作区 | ✅ 干净（2.17 提交后） |
-| 最近三版 | `2.17` 测试分层 / 下载中断 / 崩溃报告 · `2.16` 启动优化 / 惰性导入 / 组合延迟刷新 · `2.15` 期货接入 / 动态名册 / 新上市品种 |
+| 工作区 | ✅ 干净（2.18 提交后） |
+| 最近三版 | `2.18` 数据修复 / 质量体检 / 快照压实 · `2.17` 测试分层 / 下载中断 / 崩溃报告 · `2.16` 启动优化 / 惰性导入 / 组合延迟刷新 |
 
 ---
 
-## 2. 冒烟基线（最近一次全绿，2026-11-27 · 2.17）
+## 2. 冒烟基线（最近一次全绿，2026-11-27 · 2.18）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
-| `python -u tests/smoke_pages_overlay.py` | **1283 / 0** |
+| `python -u tests/smoke_pages_overlay.py` | **1290 / 0** |
 | `py tests/run_smoke.py`（并行） | **25–42s**（实测 33.7 / 37.8 / 40.0 / 41.4s），两份均 0 失败 |
-| `py -m unittest discover -s tests/unit -q` | **164 tests / ~6s**（日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
-| `py -m unittest discover -s tests/integration -t . -v` | **2 / 0**（临时种子湖 → 读门面 → 期货独立分区） |
-| `py tests/ui_smoke/smoke_boot.py` | **7 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告） |
+| `py -m unittest discover -s tests/unit -q` | **185 tests / ~6s**（日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / 快照压实 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
+| `py -m unittest discover -s tests/integration -t . -v` | **3 / 0**（临时种子湖 → 读门面 → 期货独立分区 → 质量审计） |
+| `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；前两层不联网、不读用户目录；ui_smoke 用 `tests/seed_data.py` |
 
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
@@ -72,11 +72,17 @@ verified: 2026-11-27
 - **启动优化 P1**（2.16）：`akshare` 首次访问才导入；组合页首次可见才刷新 + `_save_ui` 300ms 防抖；`get_lake()` 数据湖单例。真机探针 **2.015s → 1.53–1.75s**。
 - **测试分层首段**（2.17）：`tests/seed_data.py` 统一临时种子；新增 `tests/integration/` 与 `tests/ui_smoke/`；CI 增加 integration / ui_smoke 两个 job。
 - **下载中断与崩溃定位**（2.17）：用户任务可让启动快照让位；中断立即显示“正在停止”；worker 延迟到 `isRunning()` 为假再回收；新增 `ui/crash_reporter.py`（Python/线程/原生崩溃报告 + 可复制窗口）。
+- **P5 首片**（2.18）：数据管理页新增「质量体检」（非正价/重复日期/OHLC 矛盾/坏文件，只读不修复）；新增当前分区的 catalog 覆盖/来源/最新日期视图。
+- **P5 修复工作流**（2.18）：预演 → 质量/体量/日期闸门 → 备份 → 原子替换 → 复检 → catalog；新增 `data/repair.py` 与 `scripts/repair_data.py`，CLI 默认 dry-run。
+- **P5 修复预演 + 执行接线**（2.18）：数据管理页「🛠 修复预演…」+ `ui/dialogs/repair_preview.py`；有自动候选才开放「开始修复」，二次确认后由 `RepairWorker` 执行，显示进度，同分区批量下载被 `DownloadHub` 拒收。
+- **P5 受控演练**（2.18）：真实股票/ETF/指数/期货筛查后没有“自动候选”（期货 20 个均为历史孤立异常），所以**没有对真实数据写盘**；临时湖 + 假服务验证 Worker 的“执行 → 备份 → 回读”。
+- **P5 快照压实**（2.18）：新增 `data/compaction.py` + `scripts/compact_snapshots.py`；默认 dry-run，只把旧 `snapshots/bar_daily` 移到 `compaction_backups/<session>/`，不直接删；真实环境 1 个快照，预演 0 个待移走。
 
 ### 当前下一步
-1. **P5 数据质量与目录**：质量校验扩展、修复任务、压实、数据管理页 dataset 视图；
-2. **测试分层后续**：把旧 `smoke_*.py` 的可稳定片段继续搬进 `ui_smoke/`，最终只留发布前全量回归；
-3. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源。
+1. **P5 收尾**：冷热分层 / 除权因子表；
+2. **测试分层后续**：把旧 `smoke_*.py` 的可稳定片段继续搬进 `ui_smoke/`；
+3. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源；
+4. 等出现真实自动候选后，再做一次受控单文件实机演练。
 
 ### 分钟线（P4-5）口径已澄清，暂缓实现
 - 只做 **5 / 15 / 30 / 60 分钟**，**不做 1 分钟**（数据量过大）；
@@ -94,7 +100,7 @@ verified: 2026-11-27
 
 | 类别 | 事实 | 影响 |
 |---|---|---|
-| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 164 / integration 2 / ui_smoke 7**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟待继续拆分 |
+| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 182 / integration 3 / ui_smoke 8**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟待继续拆分 |
 | 视图层 | `ui/` 37,388 行（57%）· `widgets/` **94 个平铺** · ≥800 行文件 **11 个** | 改动要读多处 |
 | 启动 | P1 后真机探针 **1.53–1.75s**（P0 基线 2.145s / 旧基线 4.05s）；构造 **≈0.14s**、已建页 **1/9** | 首次切到组合页才渲染（一次性成本已移出启动） |
 | 文档 | 总计约 700k 字符（RULES **≈87.8k / <100k** · ARCHIVE 242k · HISTORY · PLAYBOOK · CODEMAP） | 见 §7 |

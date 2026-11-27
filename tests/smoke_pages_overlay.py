@@ -4507,6 +4507,57 @@ try:
           _dm16._current_zone == "futures_daily"
           and "期货日线" in _dm16.lbl_zone_title.text()
           and not _dm16.btn_sync.isHidden() and not _dm16.btn_force.isHidden())
+    from ui.workers import QualityAuditWorker as _QA16  # noqa: E402
+    check("★ 2.17 / P5：数据管理页提供质量体检入口与 catalog 数据集标签",
+          hasattr(_dm16, "btn_quality") and hasattr(_dm16, "lbl_catalog")
+          and _dm16.lbl_catalog.text().startswith("数据目录")
+          and _QA16 is not None)
+    from data.repair import RepairPolicy as _RP16  # noqa: E402
+    from data.repair import build_repair_plan as _BRP16  # noqa: E402
+    from ui.dialogs.repair_preview import RepairPreviewDialog as _RPD16  # noqa: E402
+    _rep16 = {
+        "zone": "futures_daily", "bad": 2,
+        "bad_symbols": ["B0", "BU0"],
+        "issues": {"B0": ["low 高于 open/close"],
+                   "BU0": ["high 低于 open/close"]},
+        "details": {
+            "B0": {"rows": 3000, "bad_rows": 2, "last_date": "2026-11-27",
+                   "last_bad_date": "2014-01-24"},
+            "BU0": {"rows": 3000, "bad_rows": 1, "last_date": "2026-11-27",
+                    "last_bad_date": "2026-11-27"},
+        },
+    }
+    _plan16 = _BRP16(_rep16, policy=_RP16())
+    _pd16 = _RPD16(_rep16, _plan16, _dm16)
+    check("★ P5 预演弹窗：有自动候选才开放执行入口",
+          _pd16.btn_start.isEnabled() is True
+          and "1 个" in _pd16.btn_start.text()
+          and _pd16.table.rowCount() == 2)
+    check("★ P5 预演弹窗：自动候选与人工确认分开显示",
+          any(_pd16.table.item(r, 2).text() == "自动候选"
+              for r in range(_pd16.table.rowCount()))
+          and any(_pd16.table.item(r, 2).text() == "需人工确认"
+                  for r in range(_pd16.table.rowCount())))
+    # 用户在确认框选“否”时，绝不能发开始信号（更不会写盘）。
+    _started16 = []
+    _pd16.start_requested.connect(lambda: _started16.append(True))
+    _orig_warn16 = _QMessageBox.warning
+    _QMessageBox.warning = staticmethod(
+        lambda *a, **k: _QMessageBox.StandardButton.No)
+    try:
+        _pd16._confirm_start()
+    finally:
+        _QMessageBox.warning = _orig_warn16
+    check("★ P5 预演弹窗：确认框选“否” ⇒ 不发执行信号", not _started16)
+    _review_only16 = dict(_rep16)
+    _review_only16["bad_symbols"] = ["B0"]
+    _review_only16["issues"] = {"B0": ["low 高于 open/close"]}
+    _pd16b = _RPD16(_review_only16,
+                    _BRP16(_review_only16, policy=_RP16()), _dm16)
+    check("★ P5 预演弹窗：没有自动候选 ⇒ 执行按钮禁用",
+          _pd16b.btn_start.isEnabled() is False)
+    _pd16b.close()
+    _pd16.close()
     for _z_fund16, _btn_txt16 in (("fin_report", "抓取最新财报"),
                                   ("valuation", "抓取当前估值")):
         _dm16._current_zone = _z_fund16
@@ -5112,6 +5163,15 @@ try:
         hub7.cancel(None)
         _made13[-1].finished.emit(dict(_DONE, aborted=True, aborted_by="cancel"))
         app.processEvents()
+
+        # ---- ⑭c 修复锁：同分区修复期间，下载队列必须拒收 ----
+        hub8 = DownloadHub()
+        check("★ P5：修复登记成功，同分区下载被拒收",
+              hub8.begin_repair(_ZF16) is True
+              and hub8.is_repairing(_ZF16)
+              and hub8.submit("期货主连", ["LI0"], zone=_ZF16) == 0)
+        hub8.end_repair(_ZF16)
+        check("★ P5：修复结束后分区锁释放", not hub8.is_repairing(_ZF16))
 
         # ---- ⑮ 源码级防漂移：token 只剩一处实现；下载条不再拿 cancel(None) 当「中断」----
         for _f13 in ('ui/widgets/desk_data.py', 'ui/widgets/backtest_flow.py',

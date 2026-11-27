@@ -23,6 +23,7 @@
   这里绝不发网络请求、绝不直接 os.remove —— 与 §10-3 保持一致。
 """
 from datetime import datetime
+from pathlib import Path
 
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
@@ -33,14 +34,19 @@ from PyQt6.QtGui import QColor, QFont
 from ui.widgets.custom_widgets import (FLAT_QSS_WIDE,      # ★v6.70 §9-F③ 样式唯一出口
                                         ui_painter_font)    # ★v1.46 §10-15 开源字体栈
 
+from config import settings
 from data.fundamentals import latest_report_date
 from data.market_db import get_lake
+from data.quality import OHLCV_ZONES
+from data.repair import RepairPolicy, build_repair_plan
 from data.scan_store import kline_zone_dir
 from data.sync_service import (MarketSyncService, ZONE_ETF, ZONE_FIN_REPORT,
                                ZONE_FUTURES, ZONE_KLINE, ZONE_KLINE_RAW,
                                ZONE_INDEX, ZONE_VALUATION)
 from ui.dialogs.bulk_download import BulkDownloadDialog
-from ui.workers import FundamentalsWorker, ReadinessWorker, ScanWorker
+from ui.dialogs.repair_preview import RepairPreviewDialog
+from ui.workers import (FundamentalsWorker, QualityAuditWorker,
+                        ReadinessWorker, RepairWorker, ScanWorker)
 
 # 分区按“资产/用途”分组：同一类数据排在一起，不再把基金混进股票、把宏观混进财报。
 # 左栏会渲染组标题；组内顺序 = 日常使用频率（股票日线 → 基金 → 指数/分钟 → 基本面 → 另类）。
@@ -68,6 +74,14 @@ ZONE_LABELS = {
 }
 # 当前具备"联网同步"能力的区（v6.13 起含"不复权日线"；★2.12 起含场内基金）
 SYNCABLE = (ZONE_KLINE, ZONE_KLINE_RAW, ZONE_ETF, ZONE_FUTURES, ZONE_INDEX)
+# 数据湖分区 → catalog 数据集名（只映射已注册的；未注册的如实显示“未记录”）。
+ZONE_DATASET = {
+    "kline_daily": "bar_daily",
+    "etf_daily": "etf_daily",
+    "futures_daily": "futures_daily",
+    "fin_report": "fin_report",
+    "valuation": "valuation_daily",
+}
 
 _COLUMNS = ["☑", "标的", "行数", "起始", "结束", "大小", "更新时间"]
 _COL_CHECK, _COL_NAME = 0, 1
@@ -104,6 +118,11 @@ class DataManagerView(QWidget):
         self._scan_worker = None
         self._readiness_worker = None
         self._readiness_job = 0
+        self._quality_worker = None
+        self._quality_job = 0
+        self._last_quality_report = None
+        self._repair_worker = None
+        self._repair_zone = ""
         self._fund_worker = None
         # ★v1.43 / §7-B11：批量下载不再在本页开线程 —— 任务归主窗口的队列，
         #   本页只是它的一个发起方 + 一个"跑完刷新清单"的订阅者。
@@ -139,6 +158,21 @@ class DataManagerView(QWidget):
         self.btn_rescan.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_rescan.clicked.connect(self._rescan)
         head.addWidget(self.btn_rescan)
+
+        self.btn_quality = QPushButton("🩺 质量体检")
+        self.btn_quality.setStyleSheet(FLAT_QSS_WIDE)
+        self.btn_quality.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_quality.setToolTip("只读本地 parquet，检查非正价、重复日期、OHLC 矛盾和坏文件。")
+        self.btn_quality.clicked.connect(self._audit_current_zone)
+        head.addWidget(self.btn_quality)
+
+        self.btn_repair = QPushButton("🛠 修复预演…")
+        self.btn_repair.setStyleSheet(FLAT_QSS_WIDE)
+        self.btn_repair.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_repair.setEnabled(False)
+        self.btn_repair.setToolTip("先做质量体检；这里只预览修复计划，不会写盘。")
+        self.btn_repair.clicked.connect(self._open_repair_preview)
+        head.addWidget(self.btn_repair)
 
         self.btn_bulk = QPushButton("⬇ 批量预下载…")
         self.btn_bulk.setStyleSheet(
@@ -197,6 +231,10 @@ class DataManagerView(QWidget):
         self.lbl_coverage = QLabel("")
         self.lbl_coverage.setStyleSheet("font-size: 11.5px; color:#8A94A6;")
         tools.addWidget(self.lbl_coverage)
+        # 数据集视图：显示当前分区在 catalog 中的覆盖/最新日期/来源。
+        self.lbl_catalog = QLabel("数据目录 —")
+        self.lbl_catalog.setStyleSheet("font-size: 11.5px; color:#8A94A6;")
+        tools.addWidget(self.lbl_catalog)
         tools.addStretch()
         self.txt_filter = QLineEdit()
         self.txt_filter.setPlaceholderText("过滤代码…")
@@ -347,6 +385,13 @@ class DataManagerView(QWidget):
         if zone not in ZONE_LABELS:
             return                                      # 组标题/空行：不触发扫描
         self._current_zone = zone
+        self._quality_job += 1                          # 丢弃迟到的旧分区体检
+        if self._quality_worker is not None and self._quality_worker.isRunning():
+            self._quality_worker.cancel()
+        self._last_quality_report = None
+        if hasattr(self, "btn_repair"):
+            self.btn_repair.setEnabled(False)
+        self.lbl_catalog.setText("数据目录 —")
         self._scan_current_zone()
 
     def _rescan(self):
@@ -366,6 +411,10 @@ class DataManagerView(QWidget):
         if zone != self._current_zone:
             return
         self._items = items or []
+        # 重新扫描后旧的质量报告可能已失效；重新体检后才允许预演。
+        self._last_quality_report = None
+        if hasattr(self, "btn_repair"):
+            self.btn_repair.setEnabled(False)
         # 勾选集合只保留仍存在于当前分区的标的
         self._checked &= {item["name"] for item in self._items}
         self._render_items()
@@ -374,19 +423,35 @@ class DataManagerView(QWidget):
             f"{len(self._items)} 项 · 合计 {_fmt_bytes(total_bytes)}"
             + ("" if self._current_zone in SYNCABLE else "　（该分区暂不支持联网同步）"))
         self._update_coverage(zone, self._items)
+        self._update_catalog(zone)
         self._sync_ops_enabled()
 
-    def _catalog_line(self) -> str:
-        """读 catalog 的日线汇总；失败不影响页面（只读元数据）。"""
+    def _update_catalog(self, zone: str) -> None:
+        """显示当前分区对应的 catalog 覆盖；未注册的数据集如实说“未记录”。"""
+        dataset = ZONE_DATASET.get(zone)
+        if not dataset:
+            self.lbl_catalog.setText("数据目录 未记录")
+            self.lbl_catalog.setToolTip(f"分区 {zone} 暂未登记 catalog 数据集。")
+            return
         try:
             from data.catalog import Catalog
-            s = Catalog().summary("bar_daily")
-            if not s.get("total"):
-                return ""
-            return (f"catalog {s.get('covered', 0)}/{s.get('total', 0)}"
-                    f" · {s.get('last_date') or '—'}")
-        except Exception:  # noqa: BLE001
-            return ""
+            summary = Catalog().summary(dataset)
+        except Exception as e:  # noqa: BLE001
+            self.lbl_catalog.setText("数据目录 读取失败")
+            self.lbl_catalog.setToolTip(f"{type(e).__name__}: {e}")
+            return
+        if not summary.get("total"):
+            self.lbl_catalog.setText(f"数据目录 {dataset} 未记录")
+            self.lbl_catalog.setToolTip("catalog 还没有该数据集的元数据；扫描/下载后会自动写入。")
+            return
+        self.lbl_catalog.setText(
+            f"数据目录 {summary.get('covered', 0)}/{summary.get('total', 0)}"
+            f" · {summary.get('last_date') or '—'}")
+        sources = "、".join(summary.get("sources") or []) or "—"
+        self.lbl_catalog.setToolTip(
+            f"数据集：{dataset}\n有记录：{summary.get('covered', 0)} / "
+            f"{summary.get('total', 0)} 个标的\n最新：{summary.get('last_date') or '—'}\n"
+            f"来源：{sources}\n（只读 catalog 元数据，不联网）")
 
     def _update_coverage(self, zone: str, items: list) -> None:
         """先给文件计数，再由后台体检补正式三态（只读 footer，不联网）。"""
@@ -458,8 +523,7 @@ class DataManagerView(QWidget):
         if report is None:
             self.lbl_coverage.setText("体检已取消")
             return
-        cat = self._catalog_line()
-        self.lbl_coverage.setText(report.summary_line() + (f" · {cat}" if cat else ""))
+        self.lbl_coverage.setText(report.summary_line())
         self.lbl_coverage.setToolTip(
             "只读 parquet footer：就绪=行数≥250；历史不足=有文件但不够；"
             "未下载=本地无文件。catalog 为元数据汇总，不联网。")
@@ -468,6 +532,151 @@ class DataManagerView(QWidget):
         if job_id != self._readiness_job or zone != self._current_zone:
             return
         self.lbl_coverage.setText(f"体检失败：{err}")
+
+    # ==========================================
+    # 质量体检
+    # ==========================================
+    def _audit_current_zone(self) -> None:
+        """只读 local parquet 的 OHLCV 质量体检；不修文件、不联网。"""
+        zone = self._current_zone
+        if zone not in OHLCV_ZONES:
+            QMessageBox.information(
+                self, "该分区暂不体检",
+                "质量体检目前只针对日线类分区（股票/ETF/期货/指数）。")
+            return
+        if not self._items:
+            QMessageBox.information(self, "分区为空", "当前分区没有可体检的文件。")
+            return
+        if self._quality_worker is not None and self._quality_worker.isRunning():
+            self._quality_worker.cancel()
+        self._last_quality_report = None
+        self.btn_repair.setEnabled(False)
+        self._quality_job += 1
+        job = self._quality_job
+        worker = QualityAuditWorker(zone, lake=self.lake, parent=self)
+        worker.finished.connect(
+            lambda z, rep, j=job: self._on_quality_done(j, z, rep))
+        worker.failed.connect(
+            lambda z, err, j=job: self._on_quality_failed(j, z, err))
+        self._quality_worker = worker
+        self.btn_quality.setEnabled(False)
+        self.lbl_status.setText(f"正在质量体检 {zone}…（只读本地文件）")
+        worker.start()
+
+    def _on_quality_done(self, job_id: int, zone: str, report: dict) -> None:
+        if job_id != self._quality_job or zone != self._current_zone:
+            return
+        self.btn_quality.setEnabled(self._current_zone in OHLCV_ZONES)
+        if (report or {}).get("aborted"):
+            self.lbl_status.setText("质量体检已取消")
+            return
+        report = report or {}
+        self._last_quality_report = report
+        scanned = int(report.get("scanned") or 0)
+        bad = int(report.get("bad") or 0)
+        self.btn_repair.setEnabled(bool(bad and zone in OHLCV_ZONES))
+        bad_rows = int(report.get("bad_rows") or 0)
+        counts = report.get("problem_counts") or {}
+        top = "；".join(f"{k} × {v}" for k, v in
+                        sorted(counts.items(), key=lambda kv: kv[1], reverse=True)[:4])
+        if bad:
+            text = f"质量体检：{scanned} 个文件 · {bad} 个有问题 · {bad_rows} 行异常"
+            self.lbl_status.setText(text)
+            examples = report.get("examples") or []
+            sample = "\n".join(
+                f"{e.get('symbol')}: {'；'.join(e.get('problems') or [])}"
+                for e in examples[:8])
+            self.lbl_status.setToolTip(top + ("\n" + sample if sample else ""))
+        else:
+            self.lbl_status.setText(
+                f"质量体检：{scanned} 个文件全部通过（{report.get('rows', 0)} 行）")
+            self.lbl_status.setToolTip("检查项：非正价、重复日期、OHLC 矛盾、空表/坏文件。")
+
+    def _on_quality_failed(self, job_id: int, zone: str, err: str) -> None:
+        if job_id != self._quality_job or zone != self._current_zone:
+            return
+        self.btn_quality.setEnabled(self._current_zone in OHLCV_ZONES)
+        self._last_quality_report = None
+        self.btn_repair.setEnabled(False)
+        self.lbl_status.setText(f"质量体检失败：{err}")
+        self.lbl_status.setToolTip(err)
+
+    def _open_repair_preview(self) -> None:
+        """只读预演：生成计划并打开弹窗；绝不调用 apply_plan。"""
+        report = self._last_quality_report
+        zone = self._current_zone
+        if not report or zone not in OHLCV_ZONES:
+            return
+        plan = build_repair_plan(report, zone, policy=RepairPolicy())
+        dialog = RepairPreviewDialog(report, plan, parent=self)
+        dialog.start_requested.connect(lambda p=plan: self._start_repair(p))
+        dialog.exec()
+
+    def _start_repair(self, plan) -> None:
+        """用户已在预演弹窗二次确认；这里只调度 Worker，不与下载抢同分区。"""
+        if not plan.candidates:
+            return
+        if self._repair_worker is not None and self._repair_worker.isRunning():
+            QMessageBox.information(self, "正在修复", "上一轮修复还没结束，请稍等。")
+            return
+        hub = self.main_win.downloads
+        if not hub.begin_repair(plan.zone):
+            QMessageBox.information(
+                self, "暂不能修复",
+                "当前分区还有下载任务在跑/排队，或已经在修复。\n"
+                "请先等它完成或在下载条中断，再重新体检后预演。")
+            return
+        worker = RepairWorker(plan, lake=self.lake, parent=self)
+        worker.progress.connect(self._on_repair_progress)
+        worker.finished.connect(self._on_repair_finished)
+        worker.failed.connect(self._on_repair_failed)
+        self._repair_worker = worker
+        self._repair_zone = plan.zone
+        for btn in (self.btn_quality, self.btn_repair, self.btn_sync,
+                    self.btn_force, self.btn_delete, self.btn_clear, self.btn_bulk):
+            btn.setEnabled(False)
+        self.lbl_status.setText(
+            f"正在修复 {plan.zone}：{len(plan.candidates)} 个自动候选…")
+        worker.start()
+
+    def _on_repair_progress(self, done: int, total: int, symbol: str) -> None:
+        self.lbl_status.setText(f"修复中 {done}/{total} · {symbol}（当前标的结束后才停）")
+
+    def _on_repair_finished(self, results, cancelled: bool) -> None:
+        zone = self._repair_zone
+        self.main_win.downloads.end_repair(zone)
+        self._repair_worker = None
+        self._repair_zone = ""
+        self._last_quality_report = None
+        rows = list(results or [])
+        ok = sum(1 for r in rows if r.status == "ok")
+        blocked = sum(1 for r in rows if r.status == "blocked")
+        failed = sum(1 for r in rows if r.status == "failed")
+        self.btn_bulk.setEnabled(True)
+        self.btn_quality.setEnabled(zone in OHLCV_ZONES)
+        self.btn_repair.setEnabled(False)
+        self._refresh_zones()
+        self._scan_current_zone()
+        self.lbl_status.setText(
+            f"修复完成：成功 {ok} · 阻断 {blocked} · 失败 {failed}"
+            + ("（已取消）" if cancelled else ""))
+        QMessageBox.information(
+            self, "修复完成",
+            f"成功 {ok} 个，阻断 {blocked} 个，失败 {failed} 个。\n"
+            f"备份目录：{Path(settings.USER_DATA_DIR) / 'repair_backups'}\n"
+            "阻断项表示闸门拒绝或问题不适配，旧文件未改。")
+
+    def _on_repair_failed(self, err: str) -> None:
+        zone = self._repair_zone
+        self.main_win.downloads.end_repair(zone)
+        self._repair_worker = None
+        self._repair_zone = ""
+        self._last_quality_report = None
+        self.btn_bulk.setEnabled(True)
+        self.btn_quality.setEnabled(self._current_zone in OHLCV_ZONES)
+        self.btn_repair.setEnabled(False)
+        self.lbl_status.setText(f"修复失败：{err}")
+        QMessageBox.warning(self, "修复失败", str(err))
 
     # ==========================================
     # 明细表
@@ -598,9 +807,11 @@ class DataManagerView(QWidget):
             # 让用户看得见"现在按哪个标的下载"（否则按钮突然可点会显得莫名其妙）
             extra = f"　→ 下载对象：{targets[0]}（取自过滤框）"
         self.lbl_selected.setText(f"已选 {count} 项{extra}")
-        self.btn_delete.setEnabled(count > 0)          # 删除仍只认勾选
+        _repairing = (self._repair_worker is not None
+                      and self._repair_worker.isRunning())
+        self.btn_delete.setEnabled(count > 0 and not _repairing)  # 删除仍只认勾选
         for btn in (self.btn_sync, self.btn_force):
-            btn.setEnabled(bool(targets))
+            btn.setEnabled(bool(targets) and not _repairing)
 
     def _sync_ops_enabled(self):
         available = self._current_zone in SYNCABLE
@@ -610,6 +821,16 @@ class DataManagerView(QWidget):
         self.btn_fund.setVisible(_fund_zone)
         self.btn_fund.setText("⬇ 抓取最新财报…" if self._current_zone == ZONE_FIN_REPORT
                               else "⬇ 抓取当前估值")
+        _repairing = (self._repair_worker is not None
+                      and self._repair_worker.isRunning())
+        self.btn_quality.setEnabled(
+            self._current_zone in OHLCV_ZONES and bool(self._items)
+            and not _repairing
+            and not (self._quality_worker is not None
+                     and self._quality_worker.isRunning()))
+        self.btn_repair.setEnabled(
+            bool(self._last_quality_report)
+            and self._current_zone in OHLCV_ZONES and not _repairing)
         self.btn_fund.setToolTip(
             "按报告期批量抓取全市场财报；一次请求覆盖全市场，不逐只打接口。"
             if self._current_zone == ZONE_FIN_REPORT else

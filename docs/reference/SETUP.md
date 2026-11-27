@@ -23,7 +23,7 @@ verified: 2026-11-02
 
 1. **Git**（默认选项即可）；
 2. **Python 3.12+ 64 位**（预检机 = 3.14.4；**3.12.0 已实测全绿**：`compileall` 全过 +
-   冒烟 `chart 1080/0` + `overlay 1283/0` + 主窗口能起。原先写「3.13+」是白挡掉 3.11/3.12 用户，已下调；
+   冒烟 `chart 1080/0` + `overlay 1290/0` + 主窗口能起。原先写「3.13+」是白挡掉 3.11/3.12 用户，已下调；
    Windows 下统一用 `py` 启动器）；
 3. 仓库根目录执行 `py -m pip install -r requirements.txt`
    （**唯一依赖清单**：7 个直接依赖 + 28 个传递依赖，全部 `==` 精确锁定 = 本机实测全绿那一套；
@@ -106,7 +106,7 @@ Copy-on-Write 默认开启（链式赋值静默失效）、默认 `str` dtype（
 ## 5. 预检记录（2026-10-04 · 台式机实测）
 
 - 干净 clone（`git clone --no-local`，等价 GitHub 拉取）：`compileall` 全过；
-  `smoke_chart` **1080/0** · `smoke_pages_overlay` **1283/0**；
+  `smoke_chart` **1080/0** · `smoke_pages_overlay` **1290/0**；
 - 代码**零机器绑定路径**（`USER_DATA_DIR` 走用户主目录 / `UPDATE_CHECK_URL` 指远端 `version.json`）；`version.json` 合法；
 - `~/.jian_data`（186 MB，其中数据湖 183 MB）**零绝对路径引用**（偏好 / 标注 / 策略 / `trades.screenshot_paths` 逐一查过）；
 - 台式机**有意留守**（不随 clone 走）：本地 stash×2（1.34 时代 R7 换序半成品备份，无法编译）

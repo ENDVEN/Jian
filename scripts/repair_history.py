@@ -1,8 +1,9 @@
 # scripts/repair_history.py
-"""修复被 bootstrap 污染的日线（★2.07）。
+"""旧版日线修复脚本（已退役）。
 
-默认只修“close <= 0”的明显坏文件，用新浪比例前复权重拉；
-`--all` 才重拉全部非北交所标的。绝不静默覆盖：先校验，再写盘。
+2026-11-27 起实际写盘统一走 `scripts/repair_data.py`：
+- 它有 90% 行数闸门、首末日期闸门、session 备份、写后复检和回滚；
+- 本脚本保留 `--dry-run` 只读检查，**不允许再直接写盘**，防止绕过安全闸门把好数据改坏。
 """
 from __future__ import annotations
 
@@ -35,6 +36,12 @@ def main() -> int:
     ap.add_argument("--start", default="20100101")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+
+    if not args.dry_run:
+        print("旧版 repair_history 已退役：为保护数据，不再直接写盘。")
+        print("请改用：py scripts/repair_data.py --zone kline_daily --apply --yes")
+        print("预演：py scripts/repair_data.py --zone kline_daily")
+        return 2
 
     import pyarrow.parquet as pq
     from data.akshare_feed import AkShareFeed

@@ -137,6 +137,8 @@ class DownloadHub(QObject):
         # 单只同步的"占位登记"：不排队、不接管回包，只用来避免与批量重复抓同一只
         self._singles: set[tuple[str, str]] = set()
         self._active_flag = False
+        # ★P5：修复任务直接写 parquet，必须与同分区下载互斥；不同分区可并行。
+        self._repairing_zones: set[str] = set()
 
     # ==========================================
     # 提交 / 查询
@@ -157,6 +159,9 @@ class DownloadHub(QObject):
             # ★v6.70 / §9-F①：退出守卫在分片等待期间会让窗口重画（转一圈事件循环），
             #   这扇子里“还能投新任务”必须先关掉 —— 否则刚排空的队列会被用户的一次误点重新填上。
             logger.info(f"正在退出，已拒绝新任务：{label}")
+            return 0
+        if zone in self._repairing_zones:
+            logger.warning("分区 %s 正在修复，拒绝同时下载：%s", zone, label)
             return 0
         # ★2.17：用户主动任务不再排在“启动日快照/后台补历史”后面。
         #   旧行为：启动快照一个 job 占住唯一坑位 50s~2min，用户点期货下载后只看到
@@ -198,6 +203,24 @@ class DownloadHub(QObject):
 
     def jobs(self) -> list:
         return list(self._jobs)
+
+    def begin_repair(self, zone: str) -> bool:
+        """登记分区修复；同分区已有下载（在跑/排队）或修复时拒绝。"""
+        zone = str(zone or "")
+        if not zone or zone in self._repairing_zones:
+            return False
+        if self._running is not None and self._running.zone == zone:
+            return False
+        if any(job.zone == zone for job in self._queue):
+            return False
+        self._repairing_zones.add(zone)
+        return True
+
+    def end_repair(self, zone: str) -> None:
+        self._repairing_zones.discard(str(zone or ""))
+
+    def is_repairing(self, zone: str) -> bool:
+        return str(zone or "") in self._repairing_zones
 
     def snapshot(self) -> list:
         """给队列面板的只读视图（面板不许存状态，只画这里给的东西）。"""
