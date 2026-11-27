@@ -47,6 +47,7 @@ class DownloadJob:
     done: int = 0
     total: int = 0
     current: str = ""
+    cancel_requested: bool = False   # 已点中断，等当前网络请求返回
     stats: dict = field(default_factory=dict)
     # ★v6.70 加固（二次修改）：这条任务"没轮到的那些"已经续传给了哪个 job（0 = 没有）。
     #   面板据此把旧行收成**不可点**的「已续传」—— 否则旧行会一直挂着「继续 N 只」，
@@ -70,6 +71,8 @@ class DownloadJob:
         if self.status == STATUS_QUEUED:
             return f"排队中 · {self.total} 只"
         if self.running:
+            if self.cancel_requested:
+                return f"正在停止…（{self.done}/{self.total}）等待当前请求返回"
             return f"{self.done}/{self.total} · 正在处理 {self.current}"
         return self.receipt_text()
 
@@ -80,7 +83,7 @@ class DownloadJob:
         ⇒ K=3 时把耗时**高估约 3 倍**（用户 2026-10-16 反馈"每次补 12 天要半小时"，估时得能对得上），
         且 `interval=0` 的激进档会算出"约剩 0 秒"。口径一律走那一个函数（它也已按同一口径修好）。
         """
-        if not self.running or not self.total:
+        if not self.running or not self.total or self.cancel_requested:
             return ""
         remain = max(0, self.total - self.done)
         pol = self.policy if self.policy is not None else ThrottlePolicy()
@@ -141,6 +144,7 @@ class DownloadJob:
         return {"id": self.id, "label": self.label, "origin": self.origin,
                 "status": self.status, "done": self.done, "total": self.total,
                 "current": self.current, "percent": self.percent,
+                "cancel_requested": self.cancel_requested,
                 "text": self.progress_text(), "eta": self.eta_text(),
                 "receipt": self.receipt_text(), "failed": len(self.failures),
                 "rest": self.rest_count(),            # ★v6.70 §9-F②：没轮到的只数（O(1)）

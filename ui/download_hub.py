@@ -33,7 +33,7 @@ import os
 from collections import deque
 from typing import Iterable
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from core.preferences import preferences
 from data.scheduler import PRIORITY   # ★2.11：队列优先级单一真源
@@ -121,6 +121,7 @@ class DownloadHub(QObject):
     jobs_changed = pyqtSignal()                        # 队列增删 / 状态变化
     job_progress = pyqtSignal(int, int, int, str)      # (job_id, done, total, symbol)
     job_failed = pyqtSignal(int, str, str)             # (job_id, symbol, 一句话原因)
+    _orphan_done = pyqtSignal(object)                  # 工作线程 finished → 主线程回收
     job_finished = pyqtSignal(int, dict)               # (job_id, stats)
     activity_changed = pyqtSignal(bool)                # 有没有活在跑（驱动角标与下载条显隐）
 
@@ -132,6 +133,7 @@ class DownloadHub(QObject):
         self._worker: SyncWorker | None = None
         self._next_id = 1
         self._closing = False                       # ★v6.70 §9-F①：退出中 ⇒ 拒收新任务
+        self._orphan_done.connect(self._release_orphan)
         # 单只同步的"占位登记"：不排队、不接管回包，只用来避免与批量重复抓同一只
         self._singles: set[tuple[str, str]] = set()
         self._active_flag = False
@@ -156,6 +158,19 @@ class DownloadHub(QObject):
             #   这扇子里“还能投新任务”必须先关掉 —— 否则刚排空的队列会被用户的一次误点重新填上。
             logger.info(f"正在退出，已拒绝新任务：{label}")
             return 0
+        # ★2.17：用户主动任务不再排在“启动日快照/后台补历史”后面。
+        #   旧行为：启动快照一个 job 占住唯一坑位 50s~2min，用户点期货下载后只看到
+        #   “排队 1”，误以为期货坏了；中断又只停自己的任务，启动任务仍在跑。
+        #   这里只中断低优先级的启动/后台任务（数据已落盘的部分保留，下次启动会续），
+        #   让用户任务在当前网络请求返回后立即接班。
+        _user_origins = {"", "bulk", "data_manager", "scan", "watchlist",
+                         "user", "m2m3"}
+        if (self._running is not None
+                and str(self._running.origin or "") in ("startup", "backfill", "prefetch")
+                and str(origin or "") in _user_origins):
+            logger.info("用户任务优先：请求中断后台启动任务 #%s（%s）",
+                        self._running.id, self._running.label)
+            self.cancel(self._running.id)
         # ★v1.45：未传策略 ⇒ 读全局下载偏好（间隔/抖动/熍断/跳过/并发均一处真源）；
         #   传了策略（目前仅单测/去重验证会传）⇒ 完全尊重它，不再自动升档。
         policy = policy if policy is not None else download_policy_from_prefs()
@@ -229,6 +244,8 @@ class DownloadHub(QObject):
                 job.stats = {"aborted": True, "aborted_by": "cancel"}
                 self._emit_finished(job, job.stats)
             self._queue.clear()
+            if self._running is not None:
+                self._running.cancel_requested = True
             if self._worker is not None:
                 self._worker.cancel()
             self.jobs_changed.emit()
@@ -238,6 +255,7 @@ class DownloadHub(QObject):
         if job is None or job.status in FINISHED_STATUSES:
             return
         if job is self._running:
+            job.cancel_requested = True        # 立即回执“正在停止”，不让界面像没响应
             if self._worker is not None:
                 self._worker.cancel()          # 等当前这一只跑完再停（不硬杀线程）
         else:
@@ -422,9 +440,16 @@ class DownloadHub(QObject):
 
     def _on_finished(self, stats: dict) -> None:
         job = self._running
-        worker, self._worker = self._worker, None
-        if worker is not None:
-            worker.deleteLater()          # 线程已结束 ⇒ 交还 Qt 回收（parent 是本 hub）
+        worker = self._worker
+        if worker is None:
+            # 孤儿线程的迟到回包（或旧任务回包）绝不能误伤当前新 worker。
+            logger.warning("收到没有归属的下载回包，已丢弃")
+            return
+        self._worker = None
+        # ⚠ 自定义 finished 是在 run() **返回前**发出的（不是 QThread.finished），
+        #   立即 deleteLater 存在“QThread 还在跑就被销毁”的竞态。延后到 isRunning()
+        #   为 False 再回收；这比赌“信号排队一定晚于 run 返回”可靠。
+        self._schedule_worker_reap(worker)
         if job is None:                   # 理论上不该发生：无跑动任务时的迟到回包 ⇒ 丢弃
             logger.warning("收到没有归属的下载回包，已丢弃")
             return
@@ -516,20 +541,67 @@ class DownloadHub(QObject):
           （危险的是"运行中被 delete"，那正是本路径要避免的）。
         """
         worker.setParent(None)
-        self._worker = None           # 之后它的 `finished` 迟到也不会再被 `_on_finished` 收
+        self._worker = None
+        # 先断掉旧 worker 与 hub 的普通回包连接，否则它迟到时会误操作**新任务**。
+        for _sig, _slot in ((getattr(worker, "progress", None), self._on_progress),
+                            (getattr(worker, "failed", None), self._on_failed),
+                            (getattr(worker, "finished", None), self._on_finished)):
+            if _sig is not None:
+                try:
+                    _sig.disconnect(_slot)
+                except (TypeError, RuntimeError):
+                    pass
         _ORPHAN_WORKERS.append(worker)
-        fin = getattr(worker, "finished", None)      # 真 worker 必有；测试假件可能没有
+        # ⚠ 不能在 worker 线程里的 finished 回调直接 deleteLater（QThread.run 没 exec，
+        #   延迟删除可能永远不执行）。用 hub 自身信号排队回主线程，并加 50ms 轮询兜底。
+        fin = getattr(worker, "finished", None)
         if fin is not None:
-            fin.connect(lambda *_, w=worker: self._release_orphan(w))
+            fin.connect(lambda *_, w=worker: self._orphan_done.emit(w))
+        QTimer.singleShot(50, lambda w=worker: self._poll_orphan(w))
+
+    def _poll_orphan(self, worker) -> None:
+        if worker not in _ORPHAN_WORKERS:
+            return
+        try:
+            running = bool(worker.isRunning())
+        except (AttributeError, RuntimeError):
+            running = False
+        if running:
+            QTimer.singleShot(50, lambda w=worker: self._poll_orphan(w))
+            return
+        self._release_orphan(worker)
 
     @staticmethod
     def _release_orphan(worker) -> None:
-        """孤儿线程跑完 ⇒ 摘引用 + 交还 Qt（**幂等**：重复回调不会炸）。"""
+        """孤儿线程跑完 ⇒ 摘引用 + 延后交还 Qt（**幂等**：重复回调不会炸）。"""
         try:
             _ORPHAN_WORKERS.remove(worker)
         except ValueError:
             pass
-        worker.deleteLater()
+        # 与 _on_finished 同因：finished 是自定义信号，发出时 run 可能尚未完全退出。
+        DownloadHub._schedule_worker_reap(worker)
+
+    @staticmethod
+    def _schedule_worker_reap(worker) -> None:
+        """把 QThread 的 deleteLater 推迟到 isRunning() 为 False；定时器闭包握住引用。"""
+        if worker is None:
+            return
+        QTimer.singleShot(0, lambda w=worker: DownloadHub._reap_worker(w))
+
+    @staticmethod
+    def _reap_worker(worker) -> None:
+        try:
+            try:
+                running = bool(worker.isRunning())
+            except AttributeError:
+                running = False             # 测试用假 worker（QObject）没有 isRunning
+            if running:
+                QTimer.singleShot(50, lambda w=worker: DownloadHub._reap_worker(w))
+                return
+            worker.deleteLater()
+        except RuntimeError:
+            # C++ 对象已随父对象销毁；没什么可回收的。
+            pass
 
     def has_unfinished(self) -> bool:
         """是否还有未完成（排队或在跑）的任务 —— 主窗口 closeEvent 的退出守卫用。

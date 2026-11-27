@@ -171,10 +171,13 @@ class DownloadBar(QWidget):
         self.lbl_name.setText(job.label)
         self.bar.setValue(job.percent)
         self.lbl_txt.setText(job.progress_text())
+        _eta_txt = job.eta_text()
         self.lbl_txt.setToolTip(
             f"#{job.id} {job.label}\n{job.progress_text()}\n"
-            + (f"预计：{job.eta_text()}" if running else job.receipt_text()))
-        self.lbl_eta.setText(job.eta_text())
+            + ((f"预计：{_eta_txt}" if _eta_txt else "") if running
+               else job.receipt_text()))
+        _stopping = bool(getattr(job, "cancel_requested", False))
+        self.lbl_eta.setText("" if _stopping else job.eta_text())
         hint = job.hint_text
         fail = len(job.failures)
         self.lbl_warn.setVisible(bool(hint or fail))
@@ -182,7 +185,8 @@ class DownloadBar(QWidget):
         self.lbl_queue.setText(f"· 排队 {queued}" if queued and running else "")
         live = running or job.status == STATUS_QUEUED or queued > 0
         self.btn_stop.setVisible(live)
-        self.btn_stop.setEnabled(live)
+        self.btn_stop.setText("正在停止" if _stopping else "中断")
+        self.btn_stop.setEnabled(live and not _stopping)
         # ✕ 只在"回执态"给：任务在跑时它按了也收不起来（下一次投影会立刻把条弹回来，
         #   因为运行中的任务不走 `_dismissed_id` 分支）⇒ 给了等于骗用户。
         #   要收起请到队列面板；要停请按「中断」。

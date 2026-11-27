@@ -297,22 +297,40 @@ class FuturesSyncWorker(SyncWorker):
     刷新失败时：本机已有旧清单 ⇒ 明确使用旧清单继续；没有任何清单 ⇒ 失败并说原因。
     """
 
+    def _emit_abort(self, reason: str, by: str = "cancel") -> None:
+        self.finished.emit({
+            "ok": 0, "fail": 0, "skipped": 0, "added": 0,
+            "aborted": True, "aborted_by": by,
+            "symbols_failed": [], "symbols_attempted": [],
+            "total": len(self._symbols), "message": reason,
+        })
+
     def run(self):
+        # 一开跑就告诉用户“还在刷新名册”，别让 84 只任务看起来毫无动静。
+        self.progress.emit(0, max(1, len(self._symbols)),
+                           "正在刷新期货动态名册…")
+        if self._cancel:
+            self._emit_abort("用户已中断（尚未开始取数）")
+            return
         reason = ""
         try:
             from data.roster_sync import sync_futures_roster
-            rep = sync_futures_roster(include_contracts=True)
+            # 下载只需要主连清单；合约全量名册很重（800+ 行），留给手动“同步花名册”。
+            # 这样首次下载不会被合约表拖住，也不会因为合约源超时而看起来卡死。
+            rep = sync_futures_roster(include_contracts=False)
         except Exception as e:  # noqa: BLE001
             rep, reason = {}, f"{type(e).__name__}: {e}"
+        if self._cancel:
+            self._emit_abort("用户已中断（名册刷新返回后停止）")
+            return
         if rep.get("ok"):
             fresh = [str(s).strip().upper() for s in rep.get("main_symbols") or []
                      if str(s).strip()]
             if fresh:
                 self._symbols = fresh
             self.progress.emit(
-                0, len(self._symbols),
-                f"期货动态名册已刷新：{rep.get('futures_main', 0)} 主连 / "
-                f"{rep.get('futures_contract', 0)} 合约")
+                0, max(1, len(self._symbols)),
+                f"期货动态名册已刷新：{rep.get('futures_main', 0)} 个主连")
         else:
             reason = str(rep.get("reason") or reason or "期货名册刷新失败")
             if not self._symbols:
@@ -326,8 +344,17 @@ class FuturesSyncWorker(SyncWorker):
                 return
             logger.warning("期货名册刷新失败，使用本机旧清单继续: %s", reason)
             self.progress.emit(
-                0, len(self._symbols),
+                0, max(1, len(self._symbols)),
                 f"期货名册刷新失败，使用本机清单 {len(self._symbols)} 个：{reason}")
+        if not self._symbols:
+            self.failed.emit("期货名册", "动态名册为空且本机没有可用主连")
+            self.finished.emit({
+                "ok": 0, "fail": 1, "skipped": 0, "added": 0,
+                "aborted": True, "aborted_by": "roster",
+                "symbols_failed": ["期货名册"], "symbols_attempted": [],
+                "total": 0, "message": "动态名册为空且本机没有可用主连",
+            })
+            return
         super().run()
 
 
@@ -491,7 +518,8 @@ class DailySnapshotWorker(QThread):
                 except Exception as e:  # noqa: BLE001 —— 单只失败不废整批
                     return sym, "fail", 0, f"{type(e).__name__}: {e}", False, None
 
-            with ThreadPoolExecutor(max_workers=min(16, max(1, total))) as ex:
+            ex = ThreadPoolExecutor(max_workers=min(16, max(1, total)))
+            try:
                 futures = [ex.submit(_merge_one, rec) for rec in snap.to_dict("records")]
                 for index, fut in enumerate(as_completed(futures), start=1):
                     sym, status, added, err, was_empty, cat_entry = fut.result()
@@ -515,6 +543,10 @@ class DailySnapshotWorker(QThread):
                     if self._cancel:
                         stats.update(aborted=True, aborted_by="cancel")
                         break
+            finally:
+                # 中断时别再让已排队但没启动的 5000 个合并任务逐个跑一遍；
+                # 在途任务仍等它结束（本地 IO，毫秒级），保证“完成”不会早于真实写入。
+                ex.shutdown(wait=True, cancel_futures=bool(self._cancel))
             if catalog_updates and os.environ.get("JIAN_CATALOG", "1") != "0":
                 try:
                     from data.catalog import Catalog

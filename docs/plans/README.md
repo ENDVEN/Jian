@@ -23,7 +23,7 @@ verified: 2026-11-27
 |---|---|---|
 | [`active/DATA-PLATFORM.md`](active/DATA-PLATFORM.md) | 数据底层平台与下载提速：provider 抽象 / 日更批量快照 / 目录与调度 / 存储 benchmark / 资产扩展 | **P1/P2 完成 + 2.09 日更覆盖**；P3 完成（2.11）；**P4-1 完成（2.13）**；**P4-2 完成**（数据层/入口/M2/组合）；**P4-4 完成（2.15）**（期货独立分区 + 动态主连/合约名册） |
 | [`active/ETF-LOF.md`](active/ETF-LOF.md) | 场内 ETF/LOF 接入：`etf_daily` 独立分区 · 基金代码路由 · 名册分表 · **本地等比前复权补跳空** · 不进 A 股扫描/广度 | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） |
-| [`active/ARCH-PERF.md`](active/ARCH-PERF.md) | 架构与启动性能：4.05s → ≤2.2s 的 P0 四件 + 测试分层 + 文档分卷 | **P0 已完成**（2.03）；**P1 已完成（2.16：启动 1.53–1.75s）**；P2 未做 |
+| [`active/ARCH-PERF.md`](active/ARCH-PERF.md) | 架构与启动性能：4.05s → ≤2.2s 的 P0 四件 + 测试分层 + 文档分卷 | **P0 已完成**（2.03）；**P1 已完成（2.16：启动 1.53–1.75s）**；**P2 测试分层首段已完成（2.17）** |
 | [`active/TEST-HARNESS.md`](active/TEST-HARNESS.md) | 测试基建：overlay 偶发 fastfail（`0xC0000409`）与"跑完不退出"的根因排查 | **进行中**：fastfail 已修复（10/10 绿）；挂死已复现并收口（硬退出 + 通用线程收尾），2 个 `ScanWorker` 来源另立 |
 
 ---

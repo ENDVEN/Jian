@@ -1,12 +1,14 @@
 name: CI
 
-# static = 确定性、零依赖检查（不 pip install，几十秒跑完）。
-# unit   = 纯内核单测（pandas/numpy/pyarrow/akshare，不读 ~/.jian_data、不联网）；
-#          当前 163 条，给 PR 一个秒级~分钟级的快速反馈。
-# 为什么不在 CI 跑两份冒烟：
+# static      = 确定性、零依赖检查（不 pip install，几十秒跑完）。
+# unit        = 纯内核单测（pandas/numpy/pyarrow/akshare，不读 ~/.jian_data、不联网）；
+#               当前 164 条，给 PR 一个秒级~分钟级的快速反馈。
+# integration = 临时种子湖 + 同步门面，跨模块但不碰网络/用户目录。
+# ui_smoke    = 离屏启动主窗口的冒烟子集（CI 数据种子 = tests/seed_data.py）。
+# 为什么 CI 不跑两份 16k 行旧冒烟：
 #   · 它们会真的打开 ~/.jian_data（空数据机器上有 8 条已知环境性失败，见 docs/reference/SETUP.md）；
-#   · 依赖 PyQt6 + 2000 只行情，既慢又易受网络/频控影响，红绿不由代码决定。
-# 冒烟仍是发布前**本地必跑**（docs/AGENTS.md）。等 CI 数据种子方案定了再把它加进来。
+#   · 依赖 2000 只行情，慢且红绿受网络影响。
+# 旧冒烟仍是发布前**本地必跑**（docs/AGENTS.md）；CI 只跑确定性的 ui_smoke 子集。
 
 on:
   push:
@@ -72,3 +74,53 @@ jobs:
 
       - name: 单元测试
         run: python -m unittest discover -s tests/unit -v
+
+  integration:
+    name: 集成测试
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: 'utf-8'
+      JIAN_CATALOG: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # 与 unit 同源的最小数据依赖；不装 Qt，确保这层只测数据跨模块。
+      - name: 安装 integration 依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pandas==2.3.3 numpy==2.5.3 pyarrow==25.0.1 akshare==1.19.1 requests==2.34.2
+
+      - name: 集成测试
+        run: python -m unittest discover -s tests/integration -t . -v
+
+  ui_smoke:
+    name: UI 冒烟子集
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: 'utf-8'
+      QT_QPA_PLATFORM: 'offscreen'
+      JIAN_AUTO_DAILY: '0'
+      JIAN_AUTO_BACKFILL: '0'
+      JIAN_CATALOG: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安装 UI 依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: UI 启动子集
+        run: python tests/ui_smoke/smoke_boot.py

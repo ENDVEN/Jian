@@ -17,23 +17,25 @@ verified: 2026-11-27
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.16**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.16 启动优化 惰性导入 组合延迟刷新` |
+| 版本 | **2.17**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.17 测试分层 下载中断 崩溃报告` |
 | 推送 | ⬜ **已提交、未推送**（origin/main 仍在 2.14） |
-| 工作区 | ✅ 干净（2.16 提交后） |
-| 最近三版 | `2.16` 启动优化 / 惰性导入 / 组合延迟刷新 · `2.15` 期货接入 / 动态名册 / 新上市品种 · `2.14` 财报估值接入 / M2组合展示 |
+| 工作区 | ✅ 干净（2.17 提交后） |
+| 最近三版 | `2.17` 测试分层 / 下载中断 / 崩溃报告 · `2.16` 启动优化 / 惰性导入 / 组合延迟刷新 · `2.15` 期货接入 / 动态名册 / 新上市品种 |
 
 ---
 
-## 2. 冒烟基线（最近一次全绿，2026-11-27 · 2.16）
+## 2. 冒烟基线（最近一次全绿，2026-11-27 · 2.17）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
-| `python -u tests/smoke_pages_overlay.py` | **1280 / 0** |
-| `py tests/run_smoke.py`（并行） | **25–40s**（实测 33.7 / 37.8 / 40.0s），两份均 0 失败 |
-| `py -m unittest discover -s tests/unit -q` | **163 tests / ~6s**（日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
-| `.github/workflows/ci.yml` | `static` + `unit` 两个 job；unit 不读数据湖、不联网；冒烟仍本地跑 |
+| `python -u tests/smoke_pages_overlay.py` | **1283 / 0** |
+| `py tests/run_smoke.py`（并行） | **25–42s**（实测 33.7 / 37.8 / 40.0 / 41.4s），两份均 0 失败 |
+| `py -m unittest discover -s tests/unit -q` | **164 tests / ~6s**（日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
+| `py -m unittest discover -s tests/integration -t . -v` | **2 / 0**（临时种子湖 → 读门面 → 期货独立分区） |
+| `py tests/ui_smoke/smoke_boot.py` | **7 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告） |
+| `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；前两层不联网、不读用户目录；ui_smoke 用 `tests/seed_data.py` |
 
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/active/TEST-HARNESS.md` §4；连跑 10/10 通过。
@@ -47,7 +49,7 @@ verified: 2026-11-27
 |---|---|---|---|
 | **数据底层平台与下载提速** | `docs/plans/active/DATA-PLATFORM.md` | **P1/P2/P3 完成**；**P4-1/P4-2/P4-4 完成**（2.15） | 全市场日更 **117s** · 财报按报告期 · 估值按 asof 快照 · 期货动态名册 942 条 |
 | **场内基金 ETF/LOF 接入** | `docs/plans/active/ETF-LOF.md` | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） | 只做场内 ETF/LOF；`etf_daily` 独立分区；用新浪分红表**本地等比前复权**补跳空；不进 A 股扫描/广度 |
-| **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· **P1 已完成（2.16）** · P2 未做 | 构造 3.6s→0.27s；已建页面 9→1；启动探针 **1.53–1.75s**（目标 ≤1.8s） |
+| **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· **P1 已完成（2.16）** · **P2 测试分层首段已完成（工作区）** | 构造 3.6s→0.27s；已建页面 9→1；启动探针 **1.53–1.75s**；unit/integration/ui_smoke 三层入口已接 CI |
 | **测试基建** | `docs/plans/active/TEST-HARNESS.md` | **进行中**（2.02 已提交） | fastfail 10/10 绿；挂死已复现并收口（存活 QThread + `ExitProcess` 死锁 ⇒ 硬退出）；2 个 ScanWorker 来源另立 |
 
 ---
@@ -68,11 +70,18 @@ verified: 2026-11-27
 - **财报/估值 P4-2**（2.14）：数据层/数据管理入口/M2/组合展示；登录后估值实测 5849 只、财报 5823 只。
 - **期货 P4-4**（2.15）：`futures_daily` 独立分区；主连/具体合约分开；动态名册（新浪主连 + 东财合约）不维护品种白名单；氢氧化锂 `LI0` / `LI2706` 实测可下载。
 - **启动优化 P1**（2.16）：`akshare` 首次访问才导入；组合页首次可见才刷新 + `_save_ui` 300ms 防抖；`get_lake()` 数据湖单例。真机探针 **2.015s → 1.53–1.75s**。
+- **测试分层首段**（2.17）：`tests/seed_data.py` 统一临时种子；新增 `tests/integration/` 与 `tests/ui_smoke/`；CI 增加 integration / ui_smoke 两个 job。
+- **下载中断与崩溃定位**（2.17）：用户任务可让启动快照让位；中断立即显示“正在停止”；worker 延迟到 `isRunning()` 为假再回收；新增 `ui/crash_reporter.py`（Python/线程/原生崩溃报告 + 可复制窗口）。
 
 ### 当前下一步
-1. **测试分层**：先定"CI 数据种子"，再拆 `integration/` / `ui_smoke/`，把冒烟子集接进 CI；
-2. **P4-5 分钟线**：只做自选/当前标的按需；
-3. **P5 数据质量与目录**：质量校验扩展、修复任务、压实、数据管理页 dataset 视图。
+1. **P5 数据质量与目录**：质量校验扩展、修复任务、压实、数据管理页 dataset 视图；
+2. **测试分层后续**：把旧 `smoke_*.py` 的可稳定片段继续搬进 `ui_smoke/`，最终只留发布前全量回归；
+3. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源。
+
+### 分钟线（P4-5）口径已澄清，暂缓实现
+- 只做 **5 / 15 / 30 / 60 分钟**，**不做 1 分钟**（数据量过大）；
+- 只允许用户**选择性下载**：自选股或指定范围，不做全市场默认下载；
+- 先等下载范围/保留期限/复权口径讨论清楚，再排期。
 
 ### 之后
 - **港股 P4-3**：用户明确暂缓，不排入当前执行；
@@ -85,7 +94,7 @@ verified: 2026-11-27
 
 | 类别 | 事实 | 影响 |
 |---|---|---|
-| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + `tests/unit` **163 条**（~6s）；无 pytest。`tests/run_smoke.py` 并行 **25–40s**。overlay fastfail 已修；"跑完不退出"已复现并收口（2 个 `ScanWorker` 来源另立） | 日常 ~35s；unit 秒级；失败仍靠行眼找 |
+| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 164 / integration 2 / ui_smoke 7**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟待继续拆分 |
 | 视图层 | `ui/` 37,388 行（57%）· `widgets/` **94 个平铺** · ≥800 行文件 **11 个** | 改动要读多处 |
 | 启动 | P1 后真机探针 **1.53–1.75s**（P0 基线 2.145s / 旧基线 4.05s）；构造 **≈0.14s**、已建页 **1/9** | 首次切到组合页才渲染（一次性成本已移出启动） |
 | 文档 | 总计约 700k 字符（RULES **≈87.8k / <100k** · ARCHIVE 242k · HISTORY · PLAYBOOK · CODEMAP） | 见 §7 |

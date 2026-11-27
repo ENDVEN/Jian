@@ -91,7 +91,7 @@ verified: auto
 | `data/trade_calendar.py` | A 股交易日历获取件（v6.45 / §7-B10 · 用户拍板引入真交易日历）。 | 9 | 134 |
 | `data/watchlist_change.py` | 自选分组的「组合当日涨跌」（§7-B8 R3）—— **零 Qt**：纯函数 + 一层带 TTL 的快照缓存。 | 7 | 155 |
 | `data/watchlist_store.py` | 自选股（Watchlist）—— 用户关心的标的清单，JSON 原子写（§7-B3 P8）。 | 5 | 340 |
-| `main.py` | — | 5 | 208 |
+| `main.py` | — | 5 | 169 |
 | `models/__init__.py` | — | 0 | 0 |
 | `models/trade.py` | — | 1 | 103 |
 | `scripts/analyze_index_regimes.py` | 上证指数切块 · 离线脚本（§7-B15 SW-2 · 方案书 §11 决议 3）。 | 1 | 73 |
@@ -102,9 +102,15 @@ verified: auto
 | `scripts/probe_startup.py` | 启动耗时探针（★2.03 / ARCH-PERF P0-5）—— **同一把尺子**，不参与运行。 | 1 | 63 |
 | `scripts/repair_history.py` | 修复被 bootstrap 污染的日线（★2.07）。 | 1 | 97 |
 | `scripts/sync_roster.py` | — | 2 | 48 |
+| `tests/__init__.py` | — | 0 | 0 |
+| `tests/integration/__init__.py` | — | 0 | 0 |
+| `tests/integration/test_data_pipeline.py` | Integration 层：真实数据湖 + 同步门面 + 多模块，但**不碰网络、不碰用户目录**。 | 2 | 58 |
 | `tests/run_smoke.py` | 一键跑两份冒烟（默认**并行**）+ 分段耗时 + 紧凑汇总（★2.04 / B1 测试提速）。 | 6 | 247 |
+| `tests/seed_data.py` | 确定性测试数据种子（CI integration / ui_smoke 共用）。 | 4 | 87 |
 | `tests/smoke_chart.py` | — | 14 | 5856 |
-| `tests/smoke_pages_overlay.py` | 「回测页 + 行情工作台」公式叠层 / 标注 / 配方 / 自选 / 周期 / 成交模型（§7-B5）的**页面级**验收（P3–P8）。 | 35 | 9262 |
+| `tests/smoke_pages_overlay.py` | 「回测页 + 行情工作台」公式叠层 / 标注 / 配方 / 自选 / 周期 / 成交模型（§7-B5）的**页面级**验收（P3–P8）。 | 35 | 9282 |
+| `tests/ui_smoke/__init__.py` | — | 0 | 0 |
+| `tests/ui_smoke/smoke_boot.py` | UI smoke 子集：离屏启动主窗口 + 惰性建页 + 组合页首次可见。 | 1 | 100 |
 | `tests/unit/test_arch_perf.py` | — | 2 | 39 |
 | `tests/unit/test_backfill.py` | — | 2 | 68 |
 | `tests/unit/test_bootstrap_history.py` | — | 1 | 20 |
@@ -114,6 +120,7 @@ verified: auto
 | `tests/unit/test_core_p0.py` | 纯函数单元测试（★2.04 / B1 测试分层第一层）。 | 4 | 91 |
 | `tests/unit/test_daily_store.py` | — | 1 | 73 |
 | `tests/unit/test_db_isolation.py` | — | 1 | 51 |
+| `tests/unit/test_download_jobs.py` | — | 1 | 15 |
 | `tests/unit/test_em_history.py` | — | 1 | 23 |
 | `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
 | `tests/unit/test_etf_feed.py` | — | 2 | 102 |
@@ -132,6 +139,7 @@ verified: auto
 | `tests/unit/test_sina_market.py` | — | 1 | 54 |
 | `tests/unit/test_tencent_market.py` | — | 1 | 27 |
 | `ui/__init__.py` | — | 0 | 0 |
+| `ui/crash_reporter.py` | 崩溃报告：把“软件突然没了”变成可复制的诊断文件。 | 3 | 235 |
 | `ui/dialogs/__init__.py` | — | 0 | 0 |
 | `ui/dialogs/bulk_download.py` | 批量预下载弹窗 (v5.8 · §7-A3)。 | 2 | 575 |
 | `ui/dialogs/em_login.py` | 东财登录（**粘贴凭据**）对话框（★v6.73 / §7-B13 · S2-1）—— **唯一的登录入口**。 | 2 | 128 |
@@ -143,8 +151,8 @@ verified: auto
 | `ui/dialogs/manual_entry.py` | — | 1 | 181 |
 | `ui/dialogs/portfolio_edit.py` | 🧺 组合「编辑成分」对话框（★1.87 补漏：**手工增删改成分**）。 | 1 | 478 |
 | `ui/dialogs/watchlist_picker.py` | 从自选股里挑选 → 批量移入某个分组（§7-B8 R2 的**第二种添加入口**）。 | 1 | 98 |
-| `ui/download_hub.py` | 全局后台下载调度器 (v1.43 · §7-B11) —— 把"下载任务"的归属从**弹窗**搬到**主窗口**。 | 2 | 483 |
-| `ui/download_jobs.py` | 下载任务的"数据与判据"件（★v6.70 / §4 体积债：从 `ui/download_hub.py` 拆出）。 | 3 | 173 |
+| `ui/download_hub.py` | 全局后台下载调度器 (v1.43 · §7-B11) —— 把"下载任务"的归属从**弹窗**搬到**主窗口**。 | 2 | 552 |
+| `ui/download_jobs.py` | 下载任务的"数据与判据"件（★v6.70 / §4 体积债：从 `ui/download_hub.py` 拆出）。 | 3 | 177 |
 | `ui/main_window.py` | — | 2 | 1006 |
 | `ui/settings_registry.py` | 设置项的**唯一真源**（★v6.73 / §7-B13 · S2 路径表 **S2-0**）。 | 37 | 579 |
 | `ui/views/__init__.py` | — | 0 | 0 |
@@ -208,7 +216,7 @@ verified: auto
 | `ui/widgets/desk_panel.py` | 行情工作台的「图标轨 + 分页面板」（v6.21 · §7-B6 STEP 4）—— **纯容器、零业务**。 | 3 | 220 |
 | `ui/widgets/desk_readout.py` | 读数条的业务翻译（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 5/6）。 | 1 | 80 |
 | `ui/widgets/desk_watch.py` | ★ 自选股（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6；v6.24 加分组 · §7-B8 R1/R2）。 | 1 | 486 |
-| `ui/widgets/download_bar.py` | 主窗口底部的**下载状态条** (v1.43 · §7-B11) —— 后台下载时的唯一全局可见出口。 | 1 | 193 |
+| `ui/widgets/download_bar.py` | 主窗口底部的**下载状态条** (v1.43 · §7-B11) —— 后台下载时的唯一全局可见出口。 | 1 | 197 |
 | `ui/widgets/download_queue_panel.py` | 下载队列面板 (v1.43 · §7-B11) —— **主窗口内的浮层**，不是独立窗口。 | 4 | 332 |
 | `ui/widgets/draw_overlay.py` | 公式叠层的**唯一渲染器**（§7-B3 B③ · P3）。 | 4 | 238 |
 | `ui/widgets/formula_hub_panel.py` | ƒ 函数总库的**统一浮窗**（★1.61 / §7-B16 · H7「用户实测后重做」）。 | 2 | 160 |
@@ -262,10 +270,10 @@ verified: auto
 | `ui/workers.py` | 全 app 的 QThread 门面（★2.04 / P2 拆件后只做再导出）。 | 0 | 55 |
 | `ui/workers_backtest.py` | 回测 / 参数扫描 / 组合池化类 QThread（★2.04 / P2 拆件）。 | 3 | 150 |
 | `ui/workers_core.py` | 任务竞态守卫（★2.04 / P2 拆件）。 | 1 | 34 |
-| `ui/workers_download.py` | 批量下载 / 网络自检 / 缓存清理 / 更新检查类 QThread（★2.04 / P2 拆件）。 | 7 | 580 |
+| `ui/workers_download.py` | 批量下载 / 网络自检 / 缓存清理 / 更新检查类 QThread（★2.04 / P2 拆件）。 | 7 | 611 |
 | `ui/workers_imports.py` | 期货交割单解析 worker（★2.04 / P2 拆件）。 | 1 | 28 |
 | `ui/workers_scan.py` | 扫描 / 成分股 / 就绪度 / 日历类 QThread（★2.04 / P2 拆件）。 | 7 | 207 |
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 183 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 254 个 .py 文件。
+> 共 262 个 .py 文件。

@@ -4900,6 +4900,11 @@ try:
         # ---- ⑤ 中断单个 / 重试失败 ----
         hub.cancel(j2)
         check("★ 中断只停当前任务（cancel 真的传到 worker）", _made13[1].cancelled)
+        check("★ 中断后立即显示“正在停止”，不再像没响应",
+              hub.get(j2).cancel_requested
+              and "正在停止" in hub.get(j2).progress_text()
+              and "正在停止" in bar.lbl_txt.text()
+              and not bar.btn_stop.isEnabled())
         _made13[1].finished.emit(dict(_DONE, aborted=True, aborted_by="cancel"))
         app.processEvents()
         check("★ 中断后状态=已中断，队列回到空坑位（不卡死）",
@@ -5089,6 +5094,22 @@ try:
         check("★ 拿不到队列时是**空操作**（假页面 / 单测不会炸）",
               not SingleSyncGate(None).blocked_by("600519"))
         hub6.cancel(None)
+        _made13[-1].finished.emit(dict(_DONE, aborted=True, aborted_by="cancel"))
+        app.processEvents()
+
+        # ---- ⑭b 用户任务优先：不让期货排在启动日快照后面 ----
+        hub7 = DownloadHub()
+        _start_j = hub7.submit("启动补日快照", ["S1"], origin="startup")
+        _user_j = hub7.submit("期货主连", ["LI0"], origin="bulk")
+        check("★ 用户任务提交时请求中断启动快照（不再排在它后面干等）",
+              hub7.get(_start_j).cancel_requested
+              and _made13[-1].cancelled
+              and hub7.current.id == _start_j)
+        _made13[-1].finished.emit(dict(_DONE, aborted=True, aborted_by="cancel"))
+        app.processEvents()
+        check("★ 启动任务收尾后立即接跑用户任务",
+              hub7.current is not None and hub7.current.id == _user_j)
+        hub7.cancel(None)
         _made13[-1].finished.emit(dict(_DONE, aborted=True, aborted_by="cancel"))
         app.processEvents()
 
