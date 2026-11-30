@@ -41,7 +41,7 @@ verified: auto
 | `core/updater.py` | — | 1 | 57 |
 | `core/utils.py` | 通用无副作用工具函数集合 (Pure Helpers)。 | 24 | 369 |
 | `data/__init__.py` | — | 0 | 0 |
-| `data/akshare_feed.py` | — | 9 | 974 |
+| `data/akshare_feed.py` | — | 9 | 993 |
 | `data/annotations.py` | 用户手绘标注：对象模型 + 持久化 CRUD（§7-B3 ④ · P6）。 | 19 | 524 |
 | `data/asset_codes.py` | 资产代码分类（★2.12 / ETF-LOF P1-1）。 | 2 | 22 |
 | `data/backfill.py` | 历史补全计划（★2.05 / DATA-PLATFORM P1）。 | 4 | 122 |
@@ -87,6 +87,7 @@ verified: auto
 | `data/scan_strategy_store.py` | M2/M3「筛选方案」本地持久化 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 90 |
 | `data/scheduler.py` | 按 provider/channel 的调度器内核（★2.09 / DATA-PLATFORM P3-3）。 | 5 | 226 |
 | `data/sina_market.py` | 新浪批量报价（★2.06 / DATA-PLATFORM P2 备源）。 | 5 | 95 |
+| `data/stock_action_audit.py` | P5 A 股除权事件只读审计（巨潮事件源）。 | 11 | 385 |
 | `data/storage_maintenance.py` | 存储与维护（★v6.75 · §7-B13 · **S2-5**）—— 数据目录 / 缓存清理 / 配置导出导入的**唯一实现处**。 | 9 | 143 |
 | `data/strategy_store.py` | 回测策略本地持久化 (JSON, 位于用户数据目录，物理隔离不随代码分发)。 | 8 | 183 |
 | `data/sweep_archive.py` | 参数研究快照存档（§7-B15 SW-4）· 照抄 `data/backtest_archive.py` 范式。 | 6 | 281 |
@@ -101,6 +102,7 @@ verified: auto
 | `scripts/analyze_index_regimes.py` | 上证指数切块 · 离线脚本（§7-B15 SW-2 · 方案书 §11 决议 3）。 | 1 | 73 |
 | `scripts/audit_corporate_actions.py` | P5 除权除息只读审计（不联网、不写盘）。 | 1 | 47 |
 | `scripts/audit_etf_actions.py` | ETF 除权事件只读试点（不写盘、不联网落库）。 | 1 | 62 |
+| `scripts/audit_stock_actions.py` | A 股除权事件只读审计（巨潮源，不写盘）。 | 1 | 99 |
 | `scripts/bench_data.py` | 数据下载 / 存储布局基准（★2.05 / DATA-PLATFORM P0）。 | 19 | 460 |
 | `scripts/bootstrap_history.py` | 一次性全历史 bootstrap（★2.06 / DATA-PLATFORM P2）。 | 1 | 147 |
 | `scripts/check_docs.py` | 文档契约自检（秒级、不依赖 Qt）：写完/搬完文档跑一次。 | 9 | 100 |
@@ -134,14 +136,14 @@ verified: auto
 | `tests/unit/test_em_history.py` | — | 1 | 23 |
 | `tests/unit/test_etf_action_audit.py` | — | 3 | 38 |
 | `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
-| `tests/unit/test_etf_feed.py` | — | 2 | 102 |
+| `tests/unit/test_etf_feed.py` | — | 2 | 110 |
 | `tests/unit/test_fund_roster.py` | — | 3 | 108 |
 | `tests/unit/test_fundamentals.py` | — | 2 | 77 |
 | `tests/unit/test_futures.py` | — | 7 | 182 |
 | `tests/unit/test_market_store.py` | — | 1 | 75 |
 | `tests/unit/test_planner.py` | — | 2 | 46 |
 | `tests/unit/test_portfolio_and_merge.py` | 组合统计 / 横截面增量续接的纯函数测试（★2.04 / B1 第三层）。 | 7 | 112 |
-| `tests/unit/test_portfolio_etf.py` | — | 2 | 68 |
+| `tests/unit/test_portfolio_etf.py` | — | 2 | 74 |
 | `tests/unit/test_provider_caps.py` | — | 2 | 35 |
 | `tests/unit/test_quality.py` | — | 3 | 51 |
 | `tests/unit/test_repair.py` | — | 4 | 200 |
@@ -149,6 +151,7 @@ verified: auto
 | `tests/unit/test_scheduler.py` | — | 1 | 82 |
 | `tests/unit/test_scheduler_gate.py` | — | 1 | 19 |
 | `tests/unit/test_sina_market.py` | — | 1 | 54 |
+| `tests/unit/test_stock_action_audit.py` | — | 2 | 187 |
 | `tests/unit/test_tencent_market.py` | — | 1 | 27 |
 | `ui/__init__.py` | — | 0 | 0 |
 | `ui/crash_reporter.py` | 崩溃报告：把“软件突然没了”变成可复制的诊断文件。 | 3 | 235 |
@@ -290,4 +293,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 183 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 276 个 .py 文件。
+> 共 279 个 .py 文件。

@@ -561,3 +561,18 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - ETF 源确认：`fund_etf_dividend_sina` 510050 18 条 / 510300 14 条，与现有 meta events 一致；
 - 新增 ETF 事件只读审计：510050 18 事件 / 5288 共同行、510300 14 事件 / 3523 共同行，重建 qfq 与本地 qfq max_abs_diff=0；只读、不写事件表；
 - A 股扩展边界：只能用巨潮/官方事件源做只读审计，禁止用东财单源/QFQ-RAW 比率；不生成/改写 qfq。
+
+## ★2.20 · A 股全历史审计 + CI 修正（2026-11-30 提交）
+
+- `data/stock_action_audit.py` + `scripts/audit_stock_actions.py`：巨潮事件归一化、qfq/raw 覆盖审计，不写盘；
+- 20 只样本：20/20 成功，513 个事件；raw 覆盖内 202 个，raw 之后 5 个；
+- raw 仅覆盖 2016 年起、qfq 从 2010 起 ⇒ 大量早期事件不可验证；事件源可用，但 A 股事件表仍不落盘；
+- 新增单只全历史模式 `--full --symbols`：600000（1999–2026，26 事件）/000001（1991–2026，29 事件）raw/qfq 均可从上市日取到、事件全部可定位；
+- 重建 qfq 与新浪 qfq 仍有差异（600000 max_abs 0.4867 / 000001 0.6854），只能审计，不能生成/改写 qfq；
+- 根因定位：600000 在 2006-05-12 有一次约 30% 的 qfq/raw 比率跳变，巨潮分红送配表无对应事件；很可能是股改/非分红公司行为。巨潮分红表不足以覆盖全历史公司行为；
+- 全历史模式改为“只告警”：输出 `unexplained_jumps` / `event_mismatches`，不再把重建差异当成可直接生成 qfq 的依据；
+- 新增巨潮股本变动（股改/送转/增发）与配股方案源：600000 的 2006-05-12 股权分置、000001 的配股/送转均可解释；
+- 低价 qfq 舍入与单日反转坏价单独归类；
+- 状态语义拆分：`coverage_ok` / `attributed_only` / `data_quality_warning` / `factor_mismatch` / `unresolved` / `verified`；
+- 600000=`attributed_only`（股改只归因、因子未全验证），000001=`data_quality_warning`；没有 A 股 `verified`。仍不落事件表、不生成 qfq。
+- CI 修正：GitHub unit job 不装 PyQt，`test_etf_feed` 的 DeskData 路由测试与 `test_portfolio_etf` 整组在无 PyQt 时明确 skip；CI 3.12 实测 198 通过 + 2 skip，不再 ImportError。

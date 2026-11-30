@@ -7,7 +7,15 @@ from types import SimpleNamespace
 
 from data import akshare_feed as af
 from data.sync_service import ADJUST_QFQ, DAILY_ZONES, MarketSyncService, ZONE_ETF
-from ui.widgets.desk_data import DeskData
+
+try:
+    from ui.widgets.desk_data import DeskData
+except ModuleNotFoundError as _qt_err:
+    # unit job 的最小依赖不装 PyQt；只有这一条用 DeskData 的测试跳过，
+    # 其余纯数据路由测试仍必须运行。
+    if _qt_err.name != "PyQt6":
+        raise
+    DeskData = None
 
 
 def _etf_frame():
@@ -95,6 +103,7 @@ class TestEtfFeed(unittest.TestCase):
         fund.assert_called_once_with("510300")
         self.assertIn(ZONE_ETF, DAILY_ZONES)
 
+    @unittest.skipIf(DeskData is None, "unit 最小依赖不装 PyQt6")
     def test_desk_routes_etf_to_etf_zone(self):
         d = DeskData.__new__(DeskData)
         d.page = SimpleNamespace(current_period="D", current_adjust=ADJUST_QFQ,

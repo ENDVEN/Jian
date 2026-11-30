@@ -854,6 +854,29 @@ class AkShareFeed:
         return out.reset_index(drop=True)
 
     @staticmethod
+    def fetch_cninfo_dividends(symbol: str) -> pd.DataFrame:
+        """巨潮资讯个股历史分红送配（A 股事件只读源）。
+
+        返回原始中文字段；调用方负责列名/单位归一。网络失败抛异常，由审计层
+        单只记失败，不影响整批。
+        """
+        return ak.stock_dividend_cninfo(symbol=str(symbol).strip())
+
+    @staticmethod
+    def fetch_cninfo_share_changes(symbol: str, start_date: str = "19900101",
+                                   end_date: str = "20261231") -> pd.DataFrame:
+        """巨潮资讯个股股本变动（股改/送转/增发/配股上市等，只读源）。"""
+        return ak.stock_share_change_cninfo(
+            symbol=str(symbol).strip(), start_date=start_date, end_date=end_date)
+
+    @staticmethod
+    def fetch_cninfo_allotments(symbol: str, start_date: str = "19900101",
+                                end_date: str = "20261231") -> pd.DataFrame:
+        """巨潮资讯个股配股实施方案（除权基准日/比例/价格，只读源）。"""
+        return ak.stock_allotment_cninfo(
+            symbol=str(symbol).strip(), start_date=start_date, end_date=end_date)
+
+    @staticmethod
     def fetch_etf_dividends(symbol: str) -> pd.DataFrame:
         """拉取 ETF/LOF 累计分红表 ⇒ `[date, cumdiv]`；**网络失败抛异常**。
 

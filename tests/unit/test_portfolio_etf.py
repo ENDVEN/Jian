@@ -7,7 +7,14 @@ from config import settings
 from core.portfolio_stats import (build_returns, holdings_rows, industry_mix,
                                   market_caps, nav_series)
 from data.market_db import DataLakeManager
-from ui.views.portfolio_view import PortfolioView
+
+try:
+    from ui.views.portfolio_view import PortfolioView
+except ModuleNotFoundError as _qt_err:
+    # 这组测试全部依赖 PortfolioView；unit job 不装 PyQt，明确跳过而不是报错。
+    if _qt_err.name != "PyQt6":
+        raise
+    raise unittest.SkipTest("portfolio UI tests require PyQt6")
 
 
 def _daily(symbol, closes, with_share=False):

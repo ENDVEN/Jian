@@ -2,7 +2,7 @@ name: CI
 
 # static      = 确定性、零依赖检查（不 pip install，几十秒跑完）。
 # unit        = 纯内核单测（pandas/numpy/pyarrow/akshare，不读 ~/.jian_data、不联网）；
-#               当前 189 条，给 PR 一个秒级~分钟级的快速反馈。
+#               当前 201 条；CI 不装 PyQt，2 条 UI 依赖测试会 skip，实际执行 198 条。
 # integration = 临时种子湖 + 同步门面，跨模块但不碰网络/用户目录。
 # ui_smoke    = 离屏启动主窗口的冒烟子集（CI 数据种子 = tests/seed_data.py）。
 # 为什么 CI 不跑两份 16k 行旧冒烟：
