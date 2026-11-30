@@ -18,8 +18,8 @@ verified: 2026-11-27
 | 项 | 值 |
 |---|---|
 | 版本 | **2.20**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.20 全历史审计 CI修正` |
-| 推送 | ⬜ **已提交、待推送**（push 后以 git 状态为准） |
+| HEAD | 本版提交（`git log -1`）· `2.20 文档：CI全绿` |
+| 推送 | ✅ **已推送**（origin/main 已对齐） |
 | 工作区 | ✅ 干净（2.20 提交后） |
 | 最近三版 | `2.20` 全历史审计 / CI修正 · `2.19` 除权审计 / ETF试点 · `2.18` 数据修复 / 质量体检 / 快照压实 |
 
@@ -84,7 +84,7 @@ verified: 2026-11-27
 - **A 股单只全历史审计**（工作区）：`--full --symbols` 可按上市日拉取 raw/qfq + 巨潮分红 + 股本变动 + 配股方案；600000（1999 起，26 分红事件 / 76 公司行为）状态为 `attributed_only`，000001（1991 起，29 分红事件 / 67 公司行为）状态为 `data_quality_warning`；**没有 A 股样本达到 `verified`**。
 - **非分红公司行为源已接入**：`stock_share_change_cninfo` 解释股权分置/送转/增发，`stock_allotment_cninfo` 解释配股；早期低价 qfq 舍入与单日反转坏价分别单独归类。只做审计，不生成/改写 qfq。
 - **状态语义已拆分**：`coverage_ok`（只覆盖统计）/ `attributed_only`（归因但因子未全验证）/ `data_quality_warning`（精度或坏价）/ `factor_mismatch` / `unresolved` / `verified`（仅完全对齐且无告警）。
-- **CI 修正**（工作区）：unit job 不装 PyQt，`test_etf_feed` 只跳过 DeskData 路由一条，`test_portfolio_etf` 整组跳过；CI 3.12 实测 **198 通过 + 2 skip**，不再 ImportError。
+- **CI 修正**（2.20）：unit job 不装 PyQt，`test_etf_feed` 只跳过 DeskData 路由一条，`test_portfolio_etf` 整组跳过；GitHub 2.20 四 job 全绿，unit 3.12 **198 通过 + 2 skip**。
 
 ### 当前下一步
 1. **A 股全历史审计收口**：保持 `attributed_only` / `data_quality_warning` 的真实语义，不把“能解释”说成“已验证”；不落事件表、不改 qfq；
