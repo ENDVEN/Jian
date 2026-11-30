@@ -179,6 +179,7 @@ class ScanEnrichMixin:
         payload = data if isinstance(data, dict) else {}
         got = payload.get('map') or {}
         pages_done = int(payload.get('pages_done') or 0)
+        err = str(payload.get('error') or '').strip()
         if got or pages_done:
             store = get_industry_store()
             store.merge(got)                         # ★分批 ⇒ **并入**（不是整体替换）
@@ -192,7 +193,14 @@ class ScanEnrichMixin:
                     p.lbl_receipt.setText(
                         (p.lbl_receipt.text() or '')
                         + f" · ✅ 行业映射已补齐（{store.coverage()} 只）")
+            elif err:
+                # 本批抓到了部分页，但后面某页失败。必须把“已并入 N 条 + 断点已前进”
+                # 与“本批剩余页失败”同时说出来，否则用户会以为整批都没生效。
+                p.lbl_receipt.setText(
+                    (p.lbl_receipt.text() or '')
+                    + f" · 行业本批并入 {len(got)} 条，断点到第 {nxt} 页；"
+                      f"后续失败：{err}")
             return
         # 失败（None / 空）：**可见回执 + 出路**（下次扫描会从断点继续 —— 缓存命中也算）
         # ★v6.69：把退避原因一起说出来（"东财限流冷却中（约 N 分钟后再试）"）⇒ 用户该等、不必连点
-        self._note_industry_failure(str(payload.get('error') or ''))
+        self._note_industry_failure(err)

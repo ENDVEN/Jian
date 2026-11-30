@@ -881,6 +881,9 @@ class JianMainWindow(QMainWindow):
             #   `wait(3000)` 的静默阻塞，排在前面就等于“先闷三秒再说话”——
             #   而下载 worker 本来就是 hub 的孩子，hub 先停干净后它已不在跑，后排自然跳过。
             self._wait_downloads_to_stop()
+            data_page = self._built_pages.get("data")
+            if data_page is not None and hasattr(data_page, "shutdown"):
+                data_page.shutdown()          # 先清 pending，再统一取消/等待
             self._shutdown_background_threads(on_wait=self._paint_stopping)
             super().closeEvent(event)
         finally:

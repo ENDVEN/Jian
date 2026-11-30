@@ -335,6 +335,80 @@ def apply_plan(lake, plan: RepairPlan, fetch_fn: Callable,
     return results
 
 
+def rollback_session(lake, session_dir: str | Path, apply: bool = False) -> list[RepairResult]:
+    """按 session manifest 回滚已成功修复的文件；默认只预演。
+
+    安全闸：
+    - 只回滚 `status=ok` 且有备份的条目；
+    - 备份必须先通过 `check_ohlcv`；
+    - 当前文件行数若与 `new_rows` 不一致（后续又被改过）⇒ blocked，不覆盖；
+    - 恢复后重新写 catalog。
+    """
+    session = Path(session_dir)
+    manifest_path = session / "manifest.json"
+    if not manifest_path.exists():
+        return [RepairResult("", "blocked", f"缺 manifest：{manifest_path}")]
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        return [RepairResult("", "blocked", f"manifest 无法解析：{type(e).__name__}: {e}")]
+    zone = str(manifest.get("zone") or "")
+    if zone not in OHLCV_ZONES:
+        return [RepairResult("", "blocked", f"分区不在回滚范围：{zone}")]
+    out: list[RepairResult] = []
+    for item in manifest.get("results") or []:
+        symbol = str(item.get("symbol") or "")
+        if not symbol:
+            continue
+        if str(item.get("status")) != "ok":
+            out.append(RepairResult(symbol, "skipped", "该条修复未成功，无需回滚"))
+            continue
+        backup = str(item.get("backup") or "")
+        if not backup or not Path(backup).exists():
+            out.append(RepairResult(symbol, "blocked", "备份文件不存在"))
+            continue
+        try:
+            old = pd.read_parquet(backup)
+        except Exception as e:  # noqa: BLE001
+            out.append(RepairResult(symbol, "blocked", f"备份无法读取：{type(e).__name__}: {e}"))
+            continue
+        problems = check_ohlcv(old)
+        if problems:
+            out.append(RepairResult(symbol, "blocked", "备份质量不通过：" + "；".join(problems[:3])))
+            continue
+        current = lake.load_data(zone, symbol)
+        current_rows = 0 if current is None or current.empty else len(current)
+        expected_rows = int(item.get("new_rows") or 0)
+        if expected_rows and current_rows != expected_rows:
+            out.append(RepairResult(
+                symbol, "blocked",
+                f"当前文件 {current_rows} 行 ≠ 修复后 {expected_rows} 行，可能已被改动"))
+            continue
+        if not apply:
+            out.append(RepairResult(symbol, "planned", "预演：可回滚",
+                                    old_rows=current_rows, new_rows=len(old),
+                                    backup=backup))
+            continue
+        if restore_file(lake, zone, symbol, backup):
+            _record_catalog(zone, symbol, old)
+            out.append(RepairResult(symbol, "ok", "已回滚到修复前",
+                                    old_rows=current_rows, new_rows=len(old),
+                                    backup=backup))
+        else:
+            out.append(RepairResult(symbol, "failed", "回滚写入失败，当前文件未改"))
+    try:
+        (session / "rollback.json").write_text(json.dumps({
+            "session": session.name,
+            "zone": zone,
+            "applied": bool(apply),
+            "created": datetime.now().isoformat(timespec="seconds"),
+            "results": [asdict(r) for r in out],
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+    return out
+
+
 def prune_backups(root: str | Path, policy: RepairPolicy = None,
                   keep_session: str | Path = None) -> None:
     """按 session 保留策略清理旧备份；当前 session 永不删除。"""

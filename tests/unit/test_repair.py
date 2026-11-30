@@ -10,7 +10,7 @@ from data.market_db import DataLakeManager
 from data.repair import (RepairCandidate, RepairPlan, RepairPolicy,
                          apply_plan, backup_file, build_repair_plan,
                          prune_backups, repair_one, restore_file,
-                         validate_new)
+                         rollback_session, validate_new)
 from data.sync_service import ZONE_KLINE
 
 
@@ -213,6 +213,42 @@ class TestRepairApply(unittest.TestCase):
         manifests = list((Path(self._tmp.name) / "backups").glob("*/manifest.json"))
         self.assertEqual(len(manifests), 1)
         self.assertTrue('"cancelled": true' in manifests[0].read_text(encoding="utf-8"))
+
+    def test_rollback_session_previews_then_restores(self):
+        self.assertTrue(self.lake.save_data(ZONE_KLINE, "600000", _frame(10, close=10.0)))
+        plan = RepairPlan(zone=ZONE_KLINE, total=1,
+                          candidates=[RepairCandidate("600000", ("空表",))])
+        session = Path(self._tmp.name) / "backups" / "rollback_me"
+        apply_plan(self.lake, plan, lambda _s, _z: _frame(10, close=12.0),
+                   session_dir=session)
+        self.assertAlmostEqual(
+            float(self.lake.load_data(ZONE_KLINE, "600000")["close"].iloc[0]), 12.0)
+
+        preview = rollback_session(self.lake, session, apply=False)
+        self.assertEqual(preview[0].status, "planned")
+        self.assertAlmostEqual(
+            float(self.lake.load_data(ZONE_KLINE, "600000")["close"].iloc[0]), 12.0)
+
+        applied = rollback_session(self.lake, session, apply=True)
+        self.assertEqual(applied[0].status, "ok")
+        self.assertAlmostEqual(
+            float(self.lake.load_data(ZONE_KLINE, "600000")["close"].iloc[0]), 10.0)
+        self.assertTrue((session / "rollback.json").exists())
+
+    def test_rollback_blocks_current_file_changed(self):
+        self.assertTrue(self.lake.save_data(ZONE_KLINE, "600000", _frame(10, close=10.0)))
+        plan = RepairPlan(zone=ZONE_KLINE, total=1,
+                          candidates=[RepairCandidate("600000", ("空表",))])
+        session = Path(self._tmp.name) / "backups" / "rollback_changed"
+        apply_plan(self.lake, plan, lambda _s, _z: _frame(10, close=12.0),
+                   session_dir=session)
+        self.assertTrue(self.lake.save_data(ZONE_KLINE, "600000", _frame(5, close=13.0)))
+
+        results = rollback_session(self.lake, session, apply=True)
+        self.assertEqual(results[0].status, "blocked")
+        self.assertIn("可能已被改动", results[0].reason)
+        self.assertAlmostEqual(
+            float(self.lake.load_data(ZONE_KLINE, "600000")["close"].iloc[0]), 13.0)
 
     def test_prune_keeps_current_session(self):
         root = Path(self._tmp.name) / "backups"

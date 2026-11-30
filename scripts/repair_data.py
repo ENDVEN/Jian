@@ -33,9 +33,11 @@ for _stream in (sys.stdout, sys.stderr):
 
 
 def main() -> int:
+    from config import settings
     from data.market_db import get_lake
     from data.quality import OHLCV_ZONES, audit_zone
-    from data.repair import RepairPolicy, apply_plan, build_repair_plan
+    from data.repair import (RepairPolicy, apply_plan, build_repair_plan,
+                             rollback_session)
     from data.sync_service import MarketSyncService
 
     ap = argparse.ArgumentParser(description="Jian 数据修复（默认 dry-run）")
@@ -44,12 +46,35 @@ def main() -> int:
                     help="只检查/修复指定代码；省略=整个分区")
     ap.add_argument("--limit", type=int, default=200,
                     help="单批最多修复数量（默认 200）")
+    ap.add_argument("--rollback", metavar="SESSION", default=None,
+                    help="按 session 名或目录回滚（默认只预演）")
     ap.add_argument("--apply", action="store_true", help="真正执行（默认只预演）")
     ap.add_argument("--yes", action="store_true", help="确认执行；必须与 --apply 同用")
     args = ap.parse_args()
 
-    policy = RepairPolicy(max_batch=max(1, args.limit))
     lake = get_lake()
+    if args.rollback:
+        session = os.path.expanduser(args.rollback)
+        if not os.path.isdir(session):
+            session = os.path.join(str(settings.USER_DATA_DIR),
+                                   "repair_backups", args.rollback)
+        if not os.path.isdir(session):
+            print(f"回滚失败：找不到 session {args.rollback}")
+            return 2
+        if args.apply and not args.yes:
+            print("拒绝回滚：`--apply` 必须同时给 `--yes`。")
+            return 2
+        results = rollback_session(lake, session, apply=bool(args.apply))
+        print(f"session：{session}")
+        for result in results:
+            print(f"  {result.symbol or '—'}: {result.status} — {result.reason}")
+        if not args.apply:
+            print("\n预演结束：未改文件；确认后加 `--rollback SESSION --apply --yes`。")
+            return 0
+        bad = sum(1 for r in results if r.status in ("blocked", "failed"))
+        return 0 if bad == 0 else 2
+
+    policy = RepairPolicy(max_batch=max(1, args.limit))
     print(f"质量体检：{args.zone}（只读本地 parquet）…", flush=True)
     report = audit_zone(lake, args.zone, symbols=args.symbols)
     plan = build_repair_plan(report, args.zone, policy=policy,

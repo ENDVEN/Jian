@@ -17,24 +17,24 @@ verified: 2026-11-27
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.21**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.21 测试分层收口` |
+| 版本 | **2.22**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.22 测试收口 回滚 行业覆盖` |
 | 推送 | ✅ **已推送**（origin/main 已对齐） |
-| 工作区 | ✅ 干净（2.21 提交后） |
-| 最近三版 | `2.21` 测试分层收口 · `2.20` 全历史审计 / CI修正 · `2.19` 除权审计 / ETF试点 |
+| 工作区 | ✅ 干净（2.22 提交后） |
+| 最近三版 | `2.22` 测试收口 / 回滚 / 行业覆盖 · `2.21` 测试分层收口 · `2.20` 全历史审计 / CI修正 |
 
 ---
 
-## 2. 冒烟基线（最近一次全绿，2026-11-30 · 2.21）
+## 2. 冒烟基线（最近一次全绿，2026-11-30 · 2.22）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
 | `python -u tests/smoke_pages_overlay.py` | **1290 / 0** |
 | `py tests/run_smoke.py`（并行） | **25–42s**（实测 33.7 / 37.8 / 40.0 / 41.4s），两份均 0 失败 |
-| `py -m unittest discover -s tests/unit -q` | **196 / 0**（纯数据层，不依赖 Qt；日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / 快照压实 / 除权审计 / ETF 事件审计 / A股事件覆盖/全历史告警+非分红公司行为 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
+| `py -m unittest discover -s tests/unit -q` | **198 / 0**（纯数据层，不依赖 Qt；日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / session 回滚 / 快照压实 / 除权审计 / ETF 事件审计 / A股事件覆盖/全历史告警+非分红公司行为 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
 | `py -m unittest discover -s tests/integration -t . -v` | **3 / 0**（临时种子湖 → 读门面 → 期货独立分区 → 质量审计） |
-| `py -m unittest discover -s tests/ui_smoke -t . -v` | **5 / 0**（DeskData 路由 + 组合页 ETF 连接） |
+| `py -m unittest discover -s tests/ui_smoke -t . -v` | **7 / 0**（DeskData 路由 + 组合页 ETF 连接 + 扫描串行化） |
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；unit 不联网、不读用户目录、不装 Qt；ui_smoke 用 `tests/seed_data.py` |
 
@@ -50,15 +50,15 @@ verified: 2026-11-27
 |---|---|---|---|
 | **数据底层平台与下载提速** | `docs/plans/active/DATA-PLATFORM.md` | **P1/P2/P3 完成**；**P4-1/P4-2/P4-4 完成**（2.15） | 全市场日更 **117s** · 财报按报告期 · 估值按 asof 快照 · 期货动态名册 942 条 |
 | **场内基金 ETF/LOF 接入** | `docs/plans/active/ETF-LOF.md` | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） | 只做场内 ETF/LOF；`etf_daily` 独立分区；用新浪分红表**本地等比前复权**补跳空；不进 A 股扫描/广度 |
-| **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· **P1 已完成（2.16）** · **P2 测试分层已收口（2.21）** | 构造 3.6s→0.27s；已建页面 9→1；启动探针 **1.53–1.75s**；unit 196 / integration 3 / ui_smoke 5+8 |
-| **测试基建** | `docs/plans/active/TEST-HARNESS.md` | **进行中**（2.02 已提交） | fastfail 10/10 绿；挂死已复现并收口（存活 QThread + `ExitProcess` 死锁 ⇒ 硬退出）；2 个 ScanWorker 来源另立 |
+| **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· **P1 已完成（2.16）** · **P2 测试分层已收口（2.21）** | 构造 3.6s→0.27s；已建页面 9→1；启动探针 **1.53–1.75s**；unit 199 / integration 3 / ui_smoke 9+8 |
+| **测试基建** | `docs/plans/active/TEST-HARNESS.md` | **已收口（2.22）** | fastfail 10/10 绿；挂死改硬退出；2 个 ScanWorker 来源已定位并修复；overlay/chart 退出均 QThread 0 |
 
 ---
 
 ## 4. 当前状态与下一步（按顺序，别跳）
 
 ### 已完成（历史基线）
-- **测试基建 S1–S6**（2.02）：fastfail 根因修复 + 挂死改硬退出；仅剩"2 个 ScanWorker 来源"（测试侧）。
+- **测试基建 S1–S6**（2.02）：fastfail 根因修复 + 挂死改硬退出；2 个 ScanWorker 来源已在 2.21 定位并修复。
 - **启动优化 P0 四件**（2.03）：惰性建页 / roster 向量化 / 日历批量 / footer LRU + `probe_startup.py`；
   实测 3.6s → 0.27s、9 → 1 页、真机探针 **2.145s**。
 - **测试提速 + 工程拆件**（2.04）：`tests/unit` + `tests/run_smoke.py` 并行 + CI `unit` job；
@@ -87,12 +87,19 @@ verified: 2026-11-27
 - **状态语义已拆分**：`coverage_ok`（只覆盖统计）/ `attributed_only`（归因但因子未全验证）/ `data_quality_warning`（精度或坏价）/ `factor_mismatch` / `unresolved` / `verified`（仅完全对齐且无告警）。
 - **CI 修正**（2.20）：unit job 无 PyQt 时不再 ImportError；2.21 进一步把 Qt 测试迁出 unit。
 - **A 股审计最终边界**：只读审计，不落 `corporate_action`、不建 factor 表、不生成/改写 qfq；A 股没有 `verified` 样本。
-- **测试分层收口**（2.21）：unit 纯数据 **196 条**（不装 Qt、不 skip）；Qt 测试迁入 `ui_smoke`（独立 5 条 + 启动 8 条）；旧 16k 行冒烟只保留发布前全量回归，不再算待拆债务。
+- **测试分层收口**（2.21）：unit 纯数据 **196 条**（不装 Qt、不 skip）；Qt 测试迁入 `ui_smoke`（独立 7 条 + 启动 8 条）；旧 16k 行冒烟只保留发布前全量回归，不再算待拆债务。
+- **TEST-HARNESS ScanWorker**（2.22）：定位为数据管理页切区时覆盖旧 `_scan_worker`；已串行化 + `cancel()` + 关窗清 pending。overlay 1290/0、chart 1080/0，退出均 **QThread 0 个**。
+- **P5 session 回滚**（2.22）：`rollback_session()` + `repair_data.py --rollback SESSION`；默认预演，`--apply --yes` 才恢复；备份先过质量检查，当前文件行数变化则阻断。
+- **P5 收尾边界**：冷热分层暂不做（228MB 无收益）；除权因子表保持只读审计、不落表；真实修复演练等自动候选。
+- **B17 行业覆盖修复**（2.22）：实测登录档第 1 页正常、第 11 页起 `ProxyError → 直连 RemoteDisconnected`；已修“分页失败丢整批 + 断点不前进”和“部分回包把整块票标记已问”。
+  - 分页失败：保留本批已抓页并推进断点，剩余页单独报错；
+  - 按标的补全：只标记实际返回的票，缺失票重试两次后再停；
+  - 组合页：部分回包不再误报成“东财没给”；行业缓存当前 **1670/5169 ≈32%**，不是 5.8%。
 
 ### 当前下一步
-1. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源；
-2. **P5 收尾**：冷热分层暂不做（数据量仅 228MB）；等真实自动候选后做一次受控修复演练；
-3. **分钟线/港股**按之前口径暂缓。
+1. **B17 行业覆盖**：组合页只走按池补行业；全市场分页只做渐进续抓（不硬打 56 页，不承诺一次补满）；
+2. **分钟线/港股**按之前口径暂缓；
+3. 等真实自动候选后做一次单文件修复演练。
 
 ### 分钟线（P4-5）口径已澄清，暂缓实现
 - 只做 **5 / 15 / 30 / 60 分钟**，**不做 1 分钟**（数据量过大）；
@@ -101,7 +108,7 @@ verified: 2026-11-27
 
 ### 之后
 - **港股 P4-3**：用户明确暂缓，不排入当前执行；
-- **B17 组合剩余**：行业覆盖率（`industry_map` 302/5169 ≈5.8%）· 多组合对比（用户未提）；
+- **B17 组合剩余**：行业覆盖率（`industry_map` 当前 **1670/5169 ≈32%**，剩余主要受东财全市场分页端点断连限制）· 多组合对比（用户未提）；
 - **B13 外观/深色主题**：需先定范围；**S2-5 迁移 / B12「修回历史」已拍板不做**（2026-11-03）。
 
 ---
@@ -110,7 +117,7 @@ verified: 2026-11-27
 
 | 类别 | 事实 | 影响 |
 |---|---|---|
-| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 196 / integration 3 / ui_smoke 5+8**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟只做发布前全量回归 |
+| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 199 / integration 3 / ui_smoke 9+8**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟只做发布前全量回归 |
 | 视图层 | `ui/` 37,388 行（57%）· `widgets/` **94 个平铺** · ≥800 行文件 **11 个** | 改动要读多处 |
 | 启动 | P1 后真机探针 **1.53–1.75s**（P0 基线 2.145s / 旧基线 4.05s）；构造 **≈0.14s**、已建页 **1/9** | 首次切到组合页才渲染（一次性成本已移出启动） |
 | 文档 | 总计约 700k 字符（RULES **≈87.8k / <100k** · ARCHIVE 242k · HISTORY · PLAYBOOK · CODEMAP） | 见 §7 |

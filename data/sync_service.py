@@ -240,7 +240,8 @@ def fetch_industry_page(page_start: int = 1, pages: int = 1, **kwargs) -> dict:
 
     走东财 `push2 clist` 的 `f100`＝所属行业（与"全市场快照 / 估值"**同源同端点**），
     **每批只抓几页** + 页间隔 ⇒ 分次摊平，不撞"匿名高频"风控（§11.5-99）。
-    返回 `{"map", "page_start", "pages_done", "total_pages", "done"}`；失败回空 map（绝不上抛）。
+    返回 `{"map", "page_start", "pages_done", "total_pages", "done", "error"}`；
+    失败时保留失败前已抓到的页，`error` 只说明剩余页失败（绝不上抛）。
     """
     return AkShareFeed.fetch_industry_page(page_start, pages, **kwargs)
 

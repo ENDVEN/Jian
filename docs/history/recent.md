@@ -570,6 +570,30 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - 旧 16.4k 行冒烟明确只做发布前全量回归，不再继续拆分搬迁；
 - 分层边界写入 `tests/README.md`：unit 不碰 Qt、integration 不碰 Qt/网络、ui_smoke 不读真实用户目录。
 
+## ★2.22 · 测试收口 / 回滚 / 行业覆盖（2026-11-30 提交）
+
+### TEST-HARNESS ScanWorker
+
+- 定位 2 个 ScanWorker 来源：`DataManagerView._scan_current_zone()` 切区直接覆盖旧线程；
+- 修法：扫描串行化 + pending 最新分区 + `ScanWorker.cancel()` + 关窗清 pending；
+- 临时复现最多 2 个 → 最多 1 个；`smoke_pages_overlay` 1290/0、`smoke_chart` 1080/0，退出均 QThread 0。
+
+### P5 session 回滚
+
+- `data/repair.py` 新增 `rollback_session()`：按 manifest 回滚成功修复的条目；
+- 备份先过 `check_ohlcv`；当前文件行数 ≠ 修复后 `new_rows` 则阻断，防止覆盖后续改动；
+- `scripts/repair_data.py --rollback SESSION`：默认预演，`--apply --yes` 才恢复；
+- 新增 2 条单测：预演/应用、当前文件改动阻断。
+
+### B17 行业覆盖
+
+- 实测登录档：第 1 页正常，第 11 页起 `ProxyError → 直连 RemoteDisconnected`，clist 冷却；
+- 修复：`fetch_industry_page` 单页失败保留本批已抓页并推进断点；
+- 修复：`EnrichScheduler` 不再把整块 300 只预先标记“已问”，缺失票重试两次；
+- 修复：组合页按池补全时部分回包显示“只返回 N/M”，不误报“东财没给”；
+- 行业缓存当前 1670/5169 ≈32%；全市场分页仍受东财端点断连限制；
+- 产品口径（2026-11-30 用户拍板）：组合页只走按池补行业；全市场只做渐进续抓，不硬打 56 页。
+
 ## ★2.20 · A 股全历史审计 + CI 修正（2026-11-30 提交）
 
 - `data/stock_action_audit.py` + `scripts/audit_stock_actions.py`：巨潮事件归一化、qfq/raw 覆盖审计，不写盘；

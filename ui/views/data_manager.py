@@ -116,6 +116,7 @@ class DataManagerView(QWidget):
         self._current_zone = ZONE_KLINE
         self._checked: set[str] = set()   # 当前已勾选的标的名（跨过滤搜索保留勾选）
         self._scan_worker = None
+        self._scan_pending_zone = None
         self._readiness_worker = None
         self._readiness_job = 0
         self._quality_worker = None
@@ -398,13 +399,38 @@ class DataManagerView(QWidget):
         self._refresh_zones()
         self._scan_current_zone()
 
-    def _scan_current_zone(self):
-        zone = self._current_zone
+    def _scan_current_zone(self, zone: str = None):
+        zone = str(zone or self._current_zone)
         self.lbl_zone_title.setText(f"{ZONE_LABELS.get(zone, zone)}  ({zone})")
         self.lbl_status.setText("正在扫描…")
-        self._scan_worker = ScanWorker(zone, lake=self.lake, parent=self)
-        self._scan_worker.result.connect(self._on_scanned)
-        self._scan_worker.start()
+        # 分区切换不能并发启动多个 ScanWorker：旧线程还在扫大目录时先记 pending，
+        # 等它 finished 后再启动最新分区。否则引用被覆盖，退出时可能残留 2 个线程。
+        if self._scan_worker is not None and self._scan_worker.isRunning():
+            self._scan_pending_zone = zone
+            self._scan_worker.cancel()
+            return
+        worker = ScanWorker(zone, lake=self.lake, parent=self)
+        self._scan_worker = worker
+        worker.result.connect(self._on_scanned)
+        worker.finished.connect(self._on_scan_finished)
+        worker.start()
+
+    def _on_scan_finished(self):
+        """只允许一个扫描线程；旧线程结束后启动 pending 的最新分区。"""
+        worker = self.sender()
+        if worker is not self._scan_worker:
+            return
+        self._scan_worker = None
+        pending = self._scan_pending_zone
+        self._scan_pending_zone = None
+        if pending:
+            self._scan_current_zone(pending)
+
+    def shutdown(self):
+        """关窗前清掉待扫描分区，避免取消后的 finished 又启动新线程。"""
+        self._scan_pending_zone = None
+        if self._scan_worker is not None and self._scan_worker.isRunning():
+            self._scan_worker.cancel()
 
     def _on_scanned(self, zone: str, items: list):
         # 【竞态防护】快速切换分区时，迟到的旧扫描结果必须丢弃

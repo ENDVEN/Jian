@@ -602,8 +602,9 @@ def fetch_industry_page(page_start: int = 1, pages: int = 1,
     :param interval:   页间间隔秒；**None ⇒ 按档位**（`page_interval()`：登录 0.15 / 匿名 0.5）
     :param should_stop: 可调用对象；返回 True ⇒ **在页与页之间**收手（关窗/取消用）
     :return: `{"map", "page_start", "pages_done", "total_pages", "done", "error"}`；
-             `error` 非空 = 本次没抓成（已按退避规则记一笔），上层据此保留旧缓存并出声。
-    ⚠ 失败（网络/风控/接口变更）⇒ `map` 为空 dict、`done=False`，**绝不上抛**。
+             `error` 非空 = 本次剩余页失败（已按退避规则记一笔）；**失败前已抓到的页保留在 map**
+             并计入 `pages_done`，上层应先并入并推进断点，再显示失败。
+    ⚠ 失败（网络/风控/接口变更）⇒ 保留部分结果、`done=False`，**绝不上抛**。
     """
     empty = {"map": {}, "page_start": max(1, int(page_start)), "pages_done": 0,
              "total_pages": 0, "done": False, "error": ""}
@@ -626,9 +627,17 @@ def fetch_industry_page(page_start: int = 1, pages: int = 1,
             break
         try:
             rows, total = clist_page(page, EM_PAGE_SIZE)
-        except Exception as e:                   # noqa: BLE001 —— 单页失败 ⇒ 停在这页（下次续）
+        except Exception as e:                   # noqa: BLE001 —— 单页失败 ⇒ 保留本批已抓到的页
             logger.warning(f"行业分页拉取失败(page={page}): {e}")
-            return dict(empty, error=_record_failure('clist', e))
+            # ★2.21：绝不能把本批前面已拿到的页丢掉；否则用户体感就是“只加一小部分就停”，
+            #   而且断点永远卡在失败页。保留 out/pages_done，让上层先并入并推进游标；
+            #   error 只描述本批剩余页失败。
+            total_pages = (-(-int(total) // EM_PAGE_SIZE)) if total else 0
+            return {
+                "map": out, "page_start": max(1, int(page_start)),
+                "pages_done": pages_done, "total_pages": total_pages,
+                "done": False, "error": _record_failure('clist', e),
+            }
         if not rows:
             break
         out.update(rows_to_industry(rows))

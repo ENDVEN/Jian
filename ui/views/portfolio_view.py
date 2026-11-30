@@ -665,9 +665,14 @@ class PortfolioView(QWidget):
                 self.lbl_ind_note.setText(f"这次没取到（{_err}）{_hint}；已有映射不会丢。")
             elif miss:
                 _nm = "、".join(miss[:4]) + ("…" if len(miss) > 4 else "")
-                self.lbl_ind_note.setText(
-                    f"本组合 {len(mp)}/{len(members)} 只有行业 · 缺 {len(miss)} 只（{_nm}）"
-                    " —— 东财没给这几只（停牌/退市/非 A 股），**不瞎猜**")
+                if _err:
+                    self.lbl_ind_note.setText(
+                        f"本组合 {len(mp)}/{len(members)} 只有行业 · 缺 {len(miss)} 只"
+                        f"（{_err}）—— 已有映射不会丢，稍后再点一次")
+                else:
+                    self.lbl_ind_note.setText(
+                        f"本组合 {len(mp)}/{len(members)} 只有行业 · 缺 {len(miss)} 只（{_nm}）"
+                        " —— 东财没给这几只（停牌/退市/非 A 股），**不瞎猜**")
             else:
                 self.lbl_ind_note.setText(
                     f"本组合 {len(mp)}/{len(members)} 只都有行业了 · 库内共 {store.coverage()} 条")

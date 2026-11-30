@@ -72,8 +72,10 @@ class EnrichScheduler(QObject):
         self._gap = max(1, int(gap))
         self._asked = set()
         self._covered = set()
+        self._attempts: dict[str, int] = {}
         self._empty_rounds = 0
         self._rounds = 0
+        self._chunk: list[str] = []
         self._worker = None
         self._stopped = False
         self._active = False
@@ -103,7 +105,10 @@ class EnrichScheduler(QObject):
         if not self._symbols:
             return '池子为空，没有要补全的标的'
         if not self.next_chunk():
-            return f'已补齐 {self.covered}/{self.total}'
+            if self.covered >= self.total:
+                return f'已补齐 {self.covered}/{self.total}'
+            return (f'已处理 {self.asked}/{self.total}，其中 {self.covered} 只有行业；'
+                    f'缺的 {self.total - self.covered} 只源未返回，已停止重问')
         if self._empty_rounds >= EMPTY_ROUNDS_TO_STOP:
             return (f'连续 {EMPTY_ROUNDS_TO_STOP} 轮没拿到数据（东财限流或今日额度用尽）—— '
                     f'已问 {self.asked}/{self.total}，稍后再点一次扫描会自动接着补')
@@ -151,7 +156,9 @@ class EnrichScheduler(QObject):
             self.finished.emit(reason)
             return
         chunk = self.next_chunk()
-        self._asked.update(chunk)                 # ★先标记"问过"⇒ 没有行业字段的票不会被反复问
+        self._chunk = list(chunk)
+        # 不在这里标记“问过”：fetch_enrich_map 中途失败可能只返回部分票，
+        # 先全标记会让缺失的票永远不再重试（用户体感：只补了一小部分就停）。
         self._rounds += 1
         self._worker = EnrichRoundWorker(chunk, parent=self)
         self._worker.finished.connect(self._on_round_done)
@@ -169,6 +176,16 @@ class EnrichScheduler(QObject):
             self.rows.emit(got)
         else:
             self._empty_rounds += 1
+        # 回包只覆盖了一部分 ⇒ 缺失的票下一轮还要再问；源明确“有记录但没行业”
+        # 的票（rec 存在、industry 为空）标记已问，避免无限重问。
+        for sym in self._chunk:
+            if sym in got:
+                self._asked.add(sym)
+                continue
+            attempts = self._attempts.get(sym, 0) + 1
+            self._attempts[sym] = attempts
+            if attempts >= 2:
+                self._asked.add(sym)
         reason = self.should_stop()
         if reason:
             self._active = False

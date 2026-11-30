@@ -9786,6 +9786,7 @@ try:
     check("★ v6.74：下一轮**只问没问过的**（50 只）—— 绝不重问（否则无行业字段的票会被无限问）",
           _s77.next_chunk() == [f'{i:06d}' for i in range(201, 251)])
     _s77._asked.update(_s77.next_chunk())
+    _s77._covered.update(_s77._symbols)          # 2.21：区分“已补齐”与“源未返回”
     check("★ v6.74：问完 ⇒ `should_stop()` 说**人话**（「已补齐 X/Y」）且不再排新轮",
           _s77.should_stop().startswith('已补齐') and _s77.next_chunk() == [])
     _s78 = _ES77([f'{i:06d}' for i in range(1, 101)], per_round=3, gap=30)

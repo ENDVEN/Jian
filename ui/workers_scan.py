@@ -44,6 +44,12 @@ class ScanWorker(QThread):
         super().__init__(parent)
         self._zone = zone
         self._lake = lake or get_lake()
+        self._cancelled = False
+
+    def cancel(self):
+        """协作取消：inventory 本身不可中断，取消后不再回包；调用方等 finished 再收尾。"""
+        self._cancelled = True
+        self.requestInterruption()
 
     def run(self):
         try:
@@ -51,6 +57,8 @@ class ScanWorker(QThread):
         except Exception as e:  # noqa: BLE001 —— 扫描失败也要给 UI 一个确定的回包
             items = []
             print(f"数据湖扫描失败 [{self._zone}]: {e}")
+        if self._cancelled or self.isInterruptionRequested():
+            return
         self.result.emit(self._zone, items)
 
 

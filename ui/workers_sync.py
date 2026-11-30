@@ -168,7 +168,8 @@ class IndustryMapWorker(QThread):
     ⇒ **每批只抓几页** + 页间隔，分几次扫描摊平；进度由页面按"断点续抓"给出。
     ★v6.69：加 `cancel()` —— 关窗时页面会取消并 `wait()`，不再让 QThread 运行中被销毁
       （用户实测日志里的 `QThread: Destroyed while thread '' is still running`）。
-    回包 `{"map", "page_start", "pages_done", "total_pages", "done", "error"}`；整体失败回 None。
+    回包 `{"map", "page_start", "pages_done", "total_pages", "done", "error"}`；
+    失败前已抓到的页会保留在 map 中，`error` 只表示剩余页失败。
     走 `fetch_industry_page()` 门面（§9-H：ui 不直连行情源）。
     """
 
@@ -221,6 +222,9 @@ class IndustryPoolWorker(QThread):
             #   否则界面会误报成"东财没给这几只（停牌/退市）"—— 那是把网络问题说成数据问题。
             if not raw and self._symbols:
                 err = "行情源没有返回数据（网络 / 频控 / 未登录）"
+            elif raw and len(raw) < len(self._symbols):
+                # fetch_quotes 中途失败会返回已拿到的部分；不能把缺失票说成"东财没给"。
+                err = f"只返回 {len(raw)}/{len(self._symbols)} 只（网络/频控可能中断）"
         except Exception as e:            # noqa: BLE001 —— 异常绝不穿透 QThread
             logger.warning("按池补行业失败: %s", e)
             err = f"{type(e).__name__}: {e}"
