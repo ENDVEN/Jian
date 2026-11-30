@@ -59,8 +59,9 @@ AkShare → data/akshare_feed.py → ~/.jian_data/data_lake/*.parquet（Parquet 
 
 ```bash
 py tests/run_smoke.py                      # 两份全量冒烟（发布前；本地跑）
-py -m unittest discover -s tests/unit -q   # 纯函数 unit 层（秒级）
+py -m unittest discover -s tests/unit -q   # 纯数据 unit 层（秒级，不装 Qt）
 py -m unittest discover -s tests/integration -t . -v  # 临时种子湖跨模块
+py -m unittest discover -s tests/ui_smoke -t . -v     # Qt 独立测试模块
 py tests/ui_smoke/smoke_boot.py            # 离屏 UI 启动子集（CI 同款）
 
 # 单项排障（不走 runner）
@@ -74,7 +75,7 @@ python -u tests/smoke_pages_overlay.py
 "缓存命中"类断言会假红（先停下载）。改了纯内核（`core/` / `data/`）先跑 unit，
 页面改动再跑 overlay；`run_smoke.py` 会打印**最慢的 5 个区段**，便于继续优化。
 
-unit 当前 **201 条**，覆盖：日期批量解析 / roster 向量化 / footer LRU / 缓存键与数据版本 /
+unit 当前 **196 条**（纯数据层，不依赖 Qt），覆盖：日期批量解析 / roster 向量化 / footer LRU / 缓存键与数据版本 /
 批量耗时文案 / ETF 与财报估值 / 期货主连与合约 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / 组合统计与权重 / 横截面 `merge_tail` / 指标与净额 / 成分 diff / 风险文案与格式化。纯内核改动**不必等两份冒烟**。
 
 按改动选测试，别每次都等全量：
@@ -87,7 +88,8 @@ unit 当前 **201 条**，覆盖：日期批量解析 / roster 向量化 / foote
 | 提交前 | `py tests/run_smoke.py`（unit + 两份并行） |
 
 CI（push / PR）跑 **静态检查 + unit + integration + ui_smoke** 四个 job；ui_smoke 用
-`tests/seed_data.py` 的临时数据湖，不读用户目录。旧两份全量冒烟仍只在本地/发布前跑。
+`tests/seed_data.py` 的临时数据湖，不读用户目录，并同时跑独立 Qt 测试与启动子集。
+旧两份全量冒烟只做本地/发布前全量回归，不再继续拆分搬迁。
 
 文档/文件改动后另跑两条（各 <2 秒）：
 

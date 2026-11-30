@@ -1,5 +1,5 @@
 {
-  "version": "2.20",
-  "notes": "这一版补 A 股全历史审计与 CI 稳定性：\n· 接入巨潮分红、股本变动、配股方案，按需解释复权跳变；\n· 状态区分 verified / attributed_only / data_quality_warning / unresolved；\n· 不把“能解释”当成“已验证”，不生成或改写 qfq；\n· unit job 无 PyQt 时明确跳过 UI 测试，修复 GitHub CI。",
+  "version": "2.21",
+  "notes": "这一版完成测试分层收口：\n· unit 彻底移除 Qt 依赖，196 条全部执行；\n· Qt 相关测试迁入 ui_smoke，独立 5 条 + 启动 8 条；\n· CI ui_smoke 同时跑独立测试模块与启动子集；\n· 旧 16k 行冒烟只保留发布前全量回归，不再算待拆债务。",
   "url": "https://github.com/ENDVEN/Jian/releases"
 }

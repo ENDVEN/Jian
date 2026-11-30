@@ -3,19 +3,8 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from types import SimpleNamespace
-
 from data import akshare_feed as af
-from data.sync_service import ADJUST_QFQ, DAILY_ZONES, MarketSyncService, ZONE_ETF
-
-try:
-    from ui.widgets.desk_data import DeskData
-except ModuleNotFoundError as _qt_err:
-    # unit job 的最小依赖不装 PyQt；只有这一条用 DeskData 的测试跳过，
-    # 其余纯数据路由测试仍必须运行。
-    if _qt_err.name != "PyQt6":
-        raise
-    DeskData = None
+from data.sync_service import DAILY_ZONES, MarketSyncService, ZONE_ETF
 
 
 def _etf_frame():
@@ -102,15 +91,6 @@ class TestEtfFeed(unittest.TestCase):
         self.assertIs(got, sentinel)
         fund.assert_called_once_with("510300")
         self.assertIn(ZONE_ETF, DAILY_ZONES)
-
-    @unittest.skipIf(DeskData is None, "unit 最小依赖不装 PyQt6")
-    def test_desk_routes_etf_to_etf_zone(self):
-        d = DeskData.__new__(DeskData)
-        d.page = SimpleNamespace(current_period="D", current_adjust=ADJUST_QFQ,
-                                 current_symbol="510300")
-        self.assertEqual(d._data_zone_and_key(), (ZONE_ETF, "510300"))
-        d.page.current_symbol = "600000"
-        self.assertEqual(d._data_zone_and_key(), ("kline_daily", "600000"))
 
     def test_stock_route_unchanged(self):
         sentinel = pd.DataFrame({"date": pd.to_datetime(["2026-11-05"]),

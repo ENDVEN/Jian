@@ -562,6 +562,14 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - 新增 ETF 事件只读审计：510050 18 事件 / 5288 共同行、510300 14 事件 / 3523 共同行，重建 qfq 与本地 qfq max_abs_diff=0；只读、不写事件表；
 - A 股扩展边界：只能用巨潮/官方事件源做只读审计，禁止用东财单源/QFQ-RAW 比率；不生成/改写 qfq。
 
+## ★2.21 · 测试分层收口（2026-11-30 提交）
+
+- unit 彻底移除 Qt 依赖：`test_portfolio_etf` 与 DeskData 路由测试迁出，本地/CI 均为 **196 条 0 skip**；
+- Qt 测试迁入 `tests/ui_smoke/test_portfolio_etf.py` / `test_desk_routes.py`，独立 **5 条**；
+- CI `ui_smoke` 同时运行 `unittest discover -s tests/ui_smoke` 与 `smoke_boot.py`（启动 **8 条**）；
+- 旧 16.4k 行冒烟明确只做发布前全量回归，不再继续拆分搬迁；
+- 分层边界写入 `tests/README.md`：unit 不碰 Qt、integration 不碰 Qt/网络、ui_smoke 不读真实用户目录。
+
 ## ★2.20 · A 股全历史审计 + CI 修正（2026-11-30 提交）
 
 - `data/stock_action_audit.py` + `scripts/audit_stock_actions.py`：巨潮事件归一化、qfq/raw 覆盖审计，不写盘；

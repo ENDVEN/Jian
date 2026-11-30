@@ -121,6 +121,8 @@ verified: auto
 | `tests/smoke_pages_overlay.py` | 「回测页 + 行情工作台」公式叠层 / 标注 / 配方 / 自选 / 周期 / 成交模型（§7-B5）的**页面级**验收（P3–P8）。 | 35 | 9341 |
 | `tests/ui_smoke/__init__.py` | — | 0 | 0 |
 | `tests/ui_smoke/smoke_boot.py` | UI smoke 子集：离屏启动主窗口 + 惰性建页 + 组合页首次可见。 | 1 | 143 |
+| `tests/ui_smoke/test_desk_routes.py` | — | 1 | 14 |
+| `tests/ui_smoke/test_portfolio_etf.py` | — | 2 | 68 |
 | `tests/unit/test_arch_perf.py` | — | 2 | 39 |
 | `tests/unit/test_backfill.py` | — | 2 | 68 |
 | `tests/unit/test_bootstrap_history.py` | — | 1 | 20 |
@@ -136,14 +138,13 @@ verified: auto
 | `tests/unit/test_em_history.py` | — | 1 | 23 |
 | `tests/unit/test_etf_action_audit.py` | — | 3 | 38 |
 | `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
-| `tests/unit/test_etf_feed.py` | — | 2 | 110 |
+| `tests/unit/test_etf_feed.py` | — | 2 | 93 |
 | `tests/unit/test_fund_roster.py` | — | 3 | 108 |
 | `tests/unit/test_fundamentals.py` | — | 2 | 77 |
 | `tests/unit/test_futures.py` | — | 7 | 182 |
 | `tests/unit/test_market_store.py` | — | 1 | 75 |
 | `tests/unit/test_planner.py` | — | 2 | 46 |
 | `tests/unit/test_portfolio_and_merge.py` | 组合统计 / 横截面增量续接的纯函数测试（★2.04 / B1 第三层）。 | 7 | 112 |
-| `tests/unit/test_portfolio_etf.py` | — | 2 | 74 |
 | `tests/unit/test_provider_caps.py` | — | 2 | 35 |
 | `tests/unit/test_quality.py` | — | 3 | 51 |
 | `tests/unit/test_repair.py` | — | 4 | 200 |
@@ -293,4 +294,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 183 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 279 个 .py 文件。
+> 共 280 个 .py 文件。

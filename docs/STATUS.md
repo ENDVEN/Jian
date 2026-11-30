@@ -17,25 +17,26 @@ verified: 2026-11-27
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.20**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.20 A股审计收口` |
+| 版本 | **2.21**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.21 测试分层收口` |
 | 推送 | ✅ **已推送**（origin/main 已对齐） |
-| 工作区 | ✅ 干净（2.20 收口提交后） |
-| 最近三版 | `2.20` 全历史审计 / CI修正 · `2.19` 除权审计 / ETF试点 · `2.18` 数据修复 / 质量体检 / 快照压实 |
+| 工作区 | ✅ 干净（2.21 提交后） |
+| 最近三版 | `2.21` 测试分层收口 · `2.20` 全历史审计 / CI修正 · `2.19` 除权审计 / ETF试点 |
 
 ---
 
-## 2. 冒烟基线（最近一次全绿，2026-11-30 · 2.20）
+## 2. 冒烟基线（最近一次全绿，2026-11-30 · 2.21）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
 | `python -u tests/smoke_pages_overlay.py` | **1290 / 0** |
 | `py tests/run_smoke.py`（并行） | **25–42s**（实测 33.7 / 37.8 / 40.0 / 41.4s），两份均 0 失败 |
-| `py -m unittest discover -s tests/unit -q` | **201 tests / ~6s**（本地有 PyQt）；CI 3.12 无 PyQt：**198 通过 + 2 skip**（日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / 快照压实 / 除权审计 / ETF 事件审计 / A股事件覆盖/全历史告警+非分红公司行为 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
+| `py -m unittest discover -s tests/unit -q` | **196 / 0**（纯数据层，不依赖 Qt；日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / 快照压实 / 除权审计 / ETF 事件审计 / A股事件覆盖/全历史告警+非分红公司行为 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
 | `py -m unittest discover -s tests/integration -t . -v` | **3 / 0**（临时种子湖 → 读门面 → 期货独立分区 → 质量审计） |
+| `py -m unittest discover -s tests/ui_smoke -t . -v` | **5 / 0**（DeskData 路由 + 组合页 ETF 连接） |
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
-| `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；前两层不联网、不读用户目录；ui_smoke 用 `tests/seed_data.py` |
+| `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；unit 不联网、不读用户目录、不装 Qt；ui_smoke 用 `tests/seed_data.py` |
 
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/active/TEST-HARNESS.md` §4；连跑 10/10 通过。
@@ -49,7 +50,7 @@ verified: 2026-11-27
 |---|---|---|---|
 | **数据底层平台与下载提速** | `docs/plans/active/DATA-PLATFORM.md` | **P1/P2/P3 完成**；**P4-1/P4-2/P4-4 完成**（2.15） | 全市场日更 **117s** · 财报按报告期 · 估值按 asof 快照 · 期货动态名册 942 条 |
 | **场内基金 ETF/LOF 接入** | `docs/plans/active/ETF-LOF.md` | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） | 只做场内 ETF/LOF；`etf_daily` 独立分区；用新浪分红表**本地等比前复权**补跳空；不进 A 股扫描/广度 |
-| **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· **P1 已完成（2.16）** · **P2 测试分层首段已完成（工作区）** | 构造 3.6s→0.27s；已建页面 9→1；启动探针 **1.53–1.75s**；unit/integration/ui_smoke 三层入口已接 CI |
+| **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· **P1 已完成（2.16）** · **P2 测试分层已收口（2.21）** | 构造 3.6s→0.27s；已建页面 9→1；启动探针 **1.53–1.75s**；unit 196 / integration 3 / ui_smoke 5+8 |
 | **测试基建** | `docs/plans/active/TEST-HARNESS.md` | **进行中**（2.02 已提交） | fastfail 10/10 绿；挂死已复现并收口（存活 QThread + `ExitProcess` 死锁 ⇒ 硬退出）；2 个 ScanWorker 来源另立 |
 
 ---
@@ -84,14 +85,14 @@ verified: 2026-11-27
 - **A 股单只全历史审计**（2.20 收口）：`--full --symbols` 可按上市日拉取 raw/qfq + 巨潮分红 + 股本变动 + 配股方案；600000（1999 起，26 分红事件 / 76 公司行为）状态为 `attributed_only`，000001（1991 起，29 分红事件 / 67 公司行为）状态为 `data_quality_warning`；**没有 A 股样本达到 `verified`**。
 - **非分红公司行为源已接入**：`stock_share_change_cninfo` 解释股权分置/送转/增发，`stock_allotment_cninfo` 解释配股；早期低价 qfq 舍入与单日反转坏价分别单独归类。只做审计，不生成/改写 qfq。
 - **状态语义已拆分**：`coverage_ok`（只覆盖统计）/ `attributed_only`（归因但因子未全验证）/ `data_quality_warning`（精度或坏价）/ `factor_mismatch` / `unresolved` / `verified`（仅完全对齐且无告警）。
-- **CI 修正**（2.20）：unit job 不装 PyQt，`test_etf_feed` 只跳过 DeskData 路由一条，`test_portfolio_etf` 整组跳过；GitHub 2.20 四 job 全绿，unit 3.12 **198 通过 + 2 skip**。
+- **CI 修正**（2.20）：unit job 无 PyQt 时不再 ImportError；2.21 进一步把 Qt 测试迁出 unit。
 - **A 股审计最终边界**：只读审计，不落 `corporate_action`、不建 factor 表、不生成/改写 qfq；A 股没有 `verified` 样本。
+- **测试分层收口**（2.21）：unit 纯数据 **196 条**（不装 Qt、不 skip）；Qt 测试迁入 `ui_smoke`（独立 5 条 + 启动 8 条）；旧 16k 行冒烟只保留发布前全量回归，不再算待拆债务。
 
 ### 当前下一步
-1. **测试分层后续**：把旧 `smoke_*.py` 的可稳定片段继续搬进 `ui_smoke/`；
-2. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源；
-3. **P5 收尾**：冷热分层暂不做（数据量仅 228MB）；等真实自动候选后做一次受控修复演练；
-4. **分钟线/港股**按之前口径暂缓。
+1. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源；
+2. **P5 收尾**：冷热分层暂不做（数据量仅 228MB）；等真实自动候选后做一次受控修复演练；
+3. **分钟线/港股**按之前口径暂缓。
 
 ### 分钟线（P4-5）口径已澄清，暂缓实现
 - 只做 **5 / 15 / 30 / 60 分钟**，**不做 1 分钟**（数据量过大）；
@@ -109,7 +110,7 @@ verified: 2026-11-27
 
 | 类别 | 事实 | 影响 |
 |---|---|---|
-| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 201（CI 198+2skip）/ integration 3 / ui_smoke 8**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟待继续拆分 |
+| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 196 / integration 3 / ui_smoke 5+8**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟只做发布前全量回归 |
 | 视图层 | `ui/` 37,388 行（57%）· `widgets/` **94 个平铺** · ≥800 行文件 **11 个** | 改动要读多处 |
 | 启动 | P1 后真机探针 **1.53–1.75s**（P0 基线 2.145s / 旧基线 4.05s）；构造 **≈0.14s**、已建页 **1/9** | 首次切到组合页才渲染（一次性成本已移出启动） |
 | 文档 | 总计约 700k 字符（RULES **≈87.8k / <100k** · ARCHIVE 242k · HISTORY · PLAYBOOK · CODEMAP） | 见 §7 |
