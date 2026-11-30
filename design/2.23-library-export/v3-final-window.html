@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>函数总库 · V3 Final Window</title>
+<style>
+  :root{
+    --bg:#f5f5f1;--paper:#fdfdf9;--ink:#18202d;--sub:#697281;--line:#e1e3e6;
+    --cobalt:#2856d8;--cobalt-2:#3d6ce7;--cobalt-soft:#edf2ff;--mint:#dcefe7;
+    --amber:#a9752c;--danger:#a5453d;--shadow:0 30px 90px rgba(24,38,64,.22);
+  }
+  *{box-sizing:border-box}html,body{height:100%}
+  body{margin:0;background:radial-gradient(1000px 500px at 90% 0,#e8ecf5 0,transparent 52%),var(--bg);color:var(--ink);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  button,input{font:inherit}button{cursor:pointer}
+  .app{display:grid;grid-template-columns:228px 1fr;min-height:100vh}
+  .rail{border-right:1px solid var(--line);padding:26px 15px;display:flex;flex-direction:column;gap:28px;background:rgba(253,253,249,.58)}
+  .brand{display:flex;align-items:center;gap:11px;padding:0 9px}.mark{width:33px;height:33px;border-radius:10px;background:var(--cobalt);color:#fff;display:grid;place-items:center;font-family:Georgia,serif;font-size:18px;box-shadow:0 7px 16px rgba(40,86,216,.22)}.brand b{display:block;font-size:13px;letter-spacing:.12em}.brand small{display:block;font-size:9px;color:#929ba8;letter-spacing:.17em;margin-top:2px}
+  .nav-label{font-size:9px;letter-spacing:.18em;color:#9da5b0;padding:0 10px;margin-bottom:8px}.nav{display:flex;flex-direction:column;gap:4px}.nav a{display:flex;align-items:center;gap:9px;text-decoration:none;color:#616c7b;font-size:12px;padding:10px;border-radius:8px}.nav a.active{background:var(--cobalt-soft);color:var(--cobalt);font-weight:600}.nav svg{width:14px;height:14px;opacity:.75}.nav .dot{width:4px;height:4px;border-radius:50%;background:var(--cobalt);margin-left:auto}
+  .rail-foot{margin-top:auto;border-top:1px solid var(--line);padding:14px 9px;color:#929ba7;font-size:10px;line-height:1.7}.rail-foot b{display:block;color:#394657;font-weight:600;margin-bottom:3px}
+  .main{padding:26px 38px 40px;min-width:0}.top{display:flex;justify-content:space-between;align-items:center;gap:20px}.crumb{font-size:10px;letter-spacing:.18em;color:#929ba6}.top-actions{display:flex;gap:7px}
+  .btn{border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:9px 13px;color:#334052;font-size:11px;transition:.16s}.btn:hover{border-color:#b8c3d4;transform:translateY(-1px)}.btn.primary{background:var(--cobalt);color:#fff;border-color:var(--cobalt);box-shadow:0 7px 18px rgba(40,86,216,.17)}.btn.primary:hover{background:var(--cobalt-2)}.btn.ghost{border-color:transparent;background:transparent;color:#7d8795}.btn:disabled{opacity:.38;cursor:not-allowed;transform:none}
+  .hero{display:flex;justify-content:space-between;align-items:end;gap:24px;margin:38px 0 22px}.eyebrow{font-size:9px;letter-spacing:.2em;color:var(--cobalt);font-weight:700;margin-bottom:10px}h1{font-size:34px;letter-spacing:-.045em;font-weight:650;margin:0}.hero p{color:var(--sub);font-size:12px;line-height:1.8;max-width:610px;margin:9px 0 0}.hero .num{font-family:Georgia,serif;font-size:70px;color:#d7dde7;line-height:.8;letter-spacing:-.08em}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:16px}.kpi{background:var(--paper);border:1px solid var(--line);border-radius:11px;padding:13px 14px;position:relative;overflow:hidden}.kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#dbe4f8}.kpi:nth-child(2):before{background:#cfe7dc}.kpi span{font-size:10px;color:#939ca8}.kpi b{display:block;font-size:22px;font-weight:620;margin-top:6px;letter-spacing:-.03em}.kpi small{color:#9ca5b0;font-size:9px;display:block;margin-top:2px}
+  .workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}.panel{background:var(--paper);border:1px solid var(--line);border-radius:13px;box-shadow:0 8px 30px rgba(34,48,72,.035)}.library{padding:16px}
+  .lib-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.segment{display:inline-flex;gap:2px;background:#f0f1f0;border-radius:8px;padding:3px}.segment button{background:transparent;border:0;color:#7a8491;border-radius:6px;padding:7px 12px;font-size:11px}.segment button.on{background:#fff;color:#1d2a3d;font-weight:600;box-shadow:0 2px 6px rgba(30,50,80,.07)}.segment em{font-style:normal;color:#9aa4b0;font-size:9px;margin-left:3px}
+  .search{border:1px solid var(--line);background:#fff;border-radius:7px;padding:8px 10px;width:188px;font-size:11px;outline:none}.search:focus{border-color:#8da8e8;box-shadow:0 0 0 3px rgba(40,86,216,.08)}
+  .filters{display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap}.chip{border:1px solid var(--line);background:transparent;border-radius:999px;padding:5px 9px;font-size:10px;color:#7e8896}.chip.on{border-color:#b9c9ee;background:var(--cobalt-soft);color:var(--cobalt);font-weight:600}.count-note{margin-left:auto;font-size:10px;color:#9aa4b0}
+  .rows{display:flex;flex-direction:column;gap:5px}.row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px;border-radius:8px;border:1px solid transparent;background:#fafaf7;cursor:pointer;transition:.14s}.row:hover{background:#f5f7fb;border-color:#dfe6f4}.row.selected{background:var(--cobalt-soft);border-color:#bfd0f4;box-shadow:inset 3px 0 0 var(--cobalt)}.row.hidden{display:none}.glyph{width:25px;height:25px;border-radius:7px;background:#eef0f2;color:#7d8a9b;display:grid;place-items:center;font-family:Georgia,serif;font-size:11px}.row[data-kind="plan"] .glyph{background:#f7eee0;color:var(--amber)}.row b{display:block;font-size:11.5px;font-weight:600;margin-bottom:2px}.row small{display:block;font-size:9.5px;color:#8d97a4}.row-right{font-size:9.5px;color:#9aa4b0;display:flex;gap:7px;align-items:center}.check{width:14px;height:14px;accent-color:var(--cobalt)}.tag{font-size:8.5px;border:1px solid #eadcc5;background:#fbf5e8;color:#9f763b;border-radius:999px;padding:2px 6px;margin-left:4px;white-space:nowrap}
+  .lib-foot{border-top:1px solid #eceeed;margin-top:10px;padding-top:10px;display:flex;justify-content:space-between;font-size:9.5px;color:#9aa4b0}
+  .detail{padding:19px;min-height:444px;display:flex;flex-direction:column}.detail .eyebrow{font-size:8.5px;margin-bottom:11px}.detail h3{font-size:21px;font-weight:620;letter-spacing:-.03em;line-height:1.35;margin:0 0 9px}.detail p{font-size:10.5px;line-height:1.8;color:var(--sub);margin:0 0 16px}.meta{border-top:1px solid #eceeed;padding:10px 0;display:flex;justify-content:space-between;font-size:10px}.meta span{color:#95a0ad}.meta b{font-weight:600;color:#394758}.note{margin-top:auto;background:#f2f5fb;border:1px solid #e1e8f7;border-radius:8px;padding:10px;color:#627696;font-size:9.5px;line-height:1.7}
+
+  /* ---- Final: V3 language, V2 centered window (no drawer) ---- */
+  .overlay{position:fixed;inset:0;background:rgba(24,34,52,.42);display:grid;place-items:center;padding:22px;opacity:0;pointer-events:none;transition:.22s;z-index:10}
+  .overlay.open{opacity:1;pointer-events:auto}
+  .window{
+    width:min(980px,96vw);height:min(740px,93vh);background:var(--paper);border:1px solid rgba(255,255,255,.65);
+    border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;
+    transform:translateY(12px) scale(.992);transition:.24s;position:relative;
+  }
+  .overlay.open .window{transform:none}
+  .win-head{padding:24px 28px 17px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:18px;flex:none;background:linear-gradient(180deg,#fff 0%,#fdfdf9 100%)}
+  .win-head .eyebrow{margin-bottom:7px}.win-head h2{font-size:26px;letter-spacing:-.04em;font-weight:650;margin:0}.win-head p{font-size:10.5px;line-height:1.65;color:var(--sub);margin:6px 0 0;max-width:620px}.x{border:0;background:transparent;color:#8c96a2;font-size:21px;width:29px;height:29px;border-radius:7px}.x:hover{background:#f0f2f4;color:#263547}
+  .win-progress{display:flex;gap:0;padding:14px 28px 0;border-bottom:1px solid var(--line);flex:none}.pstep{border:0;background:transparent;padding:0 17px 12px 0;color:#9aa3ae;font-size:10px;display:flex;gap:6px;align-items:center;position:relative}.pstep i{font-style:normal;width:19px;height:19px;border:1px solid #d7dce4;border-radius:50%;display:grid;place-items:center;font-size:8px}.pstep.on{color:var(--cobalt);font-weight:600}.pstep.on i{background:var(--cobalt);border-color:var(--cobalt);color:#fff}.pstep.done i{border-color:#b8c9ed;color:var(--cobalt);background:#edf2ff}
+  .win-body{display:grid;grid-template-columns:minmax(0,1fr) 246px;min-height:0;flex:1}
+  .win-main{overflow:auto;padding:18px 28px 18px}.win-aside{background:#f7f8fa;border-left:1px solid var(--line);padding:18px 17px;display:flex;flex-direction:column;min-height:0;overflow:auto}
+  .screen{display:none}.screen.on{display:block;animation:fade .18s ease}@keyframes fade{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
+  .label{font-size:9px;letter-spacing:.16em;color:#8f99a6;font-weight:700;margin:16px 0 8px}.scope-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.scope{background:#fff;border:1px solid var(--line);border-radius:9px;padding:11px;text-align:left;min-height:96px;transition:.15s}.scope:hover{border-color:#b8c9ed;transform:translateY(-1px)}.scope.on{border-color:var(--cobalt);background:var(--cobalt-soft);box-shadow:0 0 0 1px var(--cobalt) inset}.scope .s{display:block;font-family:Georgia,serif;font-size:17px;color:#8b96a4;margin-bottom:8px}.scope.on .s{color:var(--cobalt)}.scope b{display:block;font-size:11px;font-weight:600;margin-bottom:3px}.scope small{display:block;color:#8c97a4;font-size:9px;line-height:1.5}.scope em{display:block;font-style:normal;font-size:9px;color:#8c97a4;margin-top:7px}.scope.on em{color:var(--cobalt)}
+  .content-line{display:flex;align-items:center;gap:9px;padding:10px 0;border-top:1px solid #eceeed}.content-line:last-of-type{border-bottom:1px solid #eceeed}.content-line .check{accent-color:var(--cobalt)}.content-line b{display:block;font-size:11px;font-weight:600}.content-line small{display:block;color:#909ba8;font-size:9px;margin-top:2px}.content-line .n{margin-left:auto;font-size:9.5px;color:#8793a1}
+  .plans{border:1px solid var(--line);border-radius:8px;margin-top:8px;overflow:hidden}.plan{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid #eceeed;background:#fff}.plan:last-child{border-bottom:0}.plan b{display:block;font-size:10.5px;font-weight:600}.plan small{display:block;font-size:8.8px;color:#919ca9;margin-top:2px}.plan .check{accent-color:var(--cobalt)}.plan .kind{font-size:8px;border:1px solid #eadcc5;background:#fbf5e8;color:#9f763b;border-radius:999px;padding:2px 6px;white-space:nowrap}
+  .hint{font-size:9px;color:#8e99a5;line-height:1.7;margin:8px 0 0}.security{border:1px solid var(--line);border-radius:9px;padding:12px;background:#fff;margin-top:8px}.security-top{display:flex;justify-content:space-between;gap:11px;align-items:center}.security b{display:block;font-size:11px;font-weight:600}.security small{display:block;font-size:9px;color:#919ca9;line-height:1.55;margin-top:3px}.switch{width:35px;height:20px;border:0;border-radius:999px;background:#dce1e7;position:relative;flex:none}.switch:after{content:"";width:14px;height:14px;border-radius:50%;background:#fff;position:absolute;left:3px;top:3px;transition:.18s;box-shadow:0 1px 2px rgba(0,0,0,.15)}.switch.on{background:var(--cobalt)}.switch.on:after{left:18px}.pass{display:none;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}.pass.on{display:grid}.field label{display:block;font-size:8.5px;color:#8e99a6;margin-bottom:4px}.field input{width:100%;border:1px solid var(--line);border-radius:6px;padding:7px 8px;font-size:10px;outline:none;background:#fafbfd}.field input:focus{border-color:#9eb5ea;box-shadow:0 0 0 3px rgba(40,86,216,.08)}.warn{font-size:9px;color:#9a6b32;background:#fbf6ec;border:1px solid #eadcc6;border-radius:6px;padding:8px;line-height:1.65;margin-top:9px}
+  .review{border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:8px}.rline{display:flex;justify-content:space-between;padding:10px 11px;border-bottom:1px solid #eceeed;font-size:10px}.rline:last-child{border-bottom:0}.rline span{color:#909ba8}.rline b{font-weight:600}.rline .yes{color:var(--cobalt)}.filename{border:1px dashed #c7d3e6;background:#fafbfd;border-radius:7px;padding:9px;margin-top:9px;display:flex;justify-content:space-between;gap:8px;font-size:9px;color:#8d99a6}.filename b{color:#3d4e63;font-weight:600}
+  .aside-title{font-size:9px;letter-spacing:.16em;color:#8f99a6;font-weight:700;margin-bottom:10px}.summary-card{border:1px solid #dfe5ef;background:#fff;border-radius:10px;padding:13px}.summary-kicker{font-size:9px;color:#8e99a6;margin-bottom:8px}.summary-big{display:flex;align-items:baseline;gap:5px;margin-bottom:2px}.summary-big b{font-size:24px;letter-spacing:-.04em;font-weight:650}.summary-big span{font-size:10px;color:#8e99a6}.summary-sub{font-size:9.5px;color:#8e99a6;line-height:1.6}.summary-row{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #eceeed;padding:9px 0;font-size:9.5px}.summary-row span{color:#8f99a6}.summary-row b{font-weight:600;text-align:right}.summary-row .secure{color:var(--cobalt)}.aside-note{margin-top:12px;border:1px solid #e1e8f7;background:#f2f5fb;border-radius:8px;padding:10px;color:#627696;font-size:9px;line-height:1.7}.aside-context{margin-top:12px;border-top:1px solid #e1e5eb;padding-top:11px;font-size:9px;color:#8f99a6;line-height:1.65}
+  .win-foot{padding:13px 28px 16px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;background:rgba(253,253,249,.96);flex:none}.footnote{font-size:9px;color:#939dab}.foot-actions{display:flex;gap:7px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,8px);background:#26364b;color:#fff;border-radius:7px;padding:9px 13px;font-size:10.5px;opacity:0;transition:.2s;z-index:20;pointer-events:none}.toast.on{opacity:1;transform:translate(-50%,0)}
+  @media(max-width:1040px){.app{grid-template-columns:72px 1fr}.rail{padding:20px 11px}.brand b,.brand small,.nav-label,.nav a span,.rail-foot{display:none}.nav a{justify-content:center}.main{padding:21px 23px}.workspace{grid-template-columns:1fr}.detail{min-height:0}.hero .num{display:none}}
+  @media(max-width:820px){.kpis{grid-template-columns:repeat(2,1fr)}.hero{flex-direction:column;align-items:flex-start}.lib-head{flex-direction:column;align-items:stretch}.search{width:100%}.win-body{grid-template-columns:1fr;overflow:auto}.win-aside{border-left:0;border-top:1px solid var(--line);padding:14px 20px}.win-main{overflow:visible}.win-head,.win-progress,.win-foot{padding-left:20px;padding-right:20px}.scope-grid{grid-template-columns:1fr}.window{height:94vh}.top-actions .btn.ghost{display:none}.row-right{display:none}}
+  @media(max-width:520px){.window{border-radius:12px}.win-progress{padding-top:12px}.pstep{font-size:9px;padding-right:10px}.win-head h2{font-size:23px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand"><div class="mark">J</div><div><b>JIAN</b><small>RESEARCH SYSTEM</small></div></div>
+    <div><div class="nav-label">WORKSPACE</div><nav class="nav">
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 19V5m0 14h16M8 16V9m4 7V6m4 10v-4"/></svg><span>行情</span></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4v16h16M8 14l3-4 3 2 4-6"/></svg><span>市场回测</span></a>
+      <a class="active" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h7"/></svg><span>函数总库</span><i class="dot"></i></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span>数据管理</span></a>
+    </nav></div>
+    <div><div class="nav-label">PERSONAL</div><nav class="nav"><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="3"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"/></svg><span>组合</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/></svg><span>设置</span></a></nav></div>
+    <div class="rail-foot"><b>本地资料库</b>函数与方案仅存本机<br>不自动运行导入内容</div>
+  </aside>
+  <main class="main">
+    <div class="top"><div class="crumb">RESEARCH SYSTEM&nbsp;&nbsp;/&nbsp;&nbsp;LIBRARY</div><div class="top-actions"><button class="btn ghost" type="button">导入</button><button class="btn primary" type="button" data-open>导出 ↗</button></div></div>
+    <section class="hero"><div><div class="eyebrow">LIBRARY / PORTABILITY</div><h1>函数总库</h1><p>函数和方案，一处管理、两种上下文。当前筛选和当前选中都可以直接成为导出范围。</p></div><div class="num">ƒ</div></section>
+    <section class="kpis"><div class="kpi"><span>函数资产</span><b>5</b><small>可迁移</small></div><div class="kpi"><span>方案</span><b>3</b><small>单股回测 2 / 筛选 1</small></div><div class="kpi"><span>当前视图</span><b>8</b><small>全部来源</small></div><div class="kpi"><span>导出保护</span><b style="font-size:16px;margin-top:9px">可选密码</b><small>AES-256-GCM</small></div></section>
+    <section class="workspace">
+      <div class="panel library">
+        <div class="lib-head"><div class="segment"><button class="on" data-tab="all" type="button">全部 <em>8</em></button><button data-tab="function" type="button">函数 <em>5</em></button><button data-tab="plan" type="button">方案 <em>3</em></button></div><input class="search" id="search" placeholder="搜索名称 / 来源 / 参数"></div>
+        <div class="filters"><button class="chip on" type="button">全部来源</button><button class="chip" type="button">总库</button><button class="chip" type="button">单股回测</button><button class="chip" type="button">筛选方案</button><span class="count-note" id="visible-note">当前视图 8 项</span></div>
+        <div class="rows" id="rows">
+          <article class="row selected" data-kind="function" data-name="趋势跟随 均线多头组合"><div class="glyph">ƒ</div><div><b>趋势跟随 · 均线多头组合</b><small>3 段 · N=5 / N=20 · 2 个方案引用</small></div><div class="row-right">总库 ›</div></article>
+          <article class="row" data-kind="function" data-name="回撤防守 波动过滤"><div class="glyph">ƒ</div><div><b>回撤防守 · 波动过滤</b><small>2 段 · K=1.5 · 未被引用</small></div><div class="row-right">总库 ›</div></article>
+          <article class="row" data-kind="function" data-name="量价确认 成交量阈值"><div class="glyph">ƒ</div><div><b>量价确认 · 成交量阈值</b><small>1 段 · V=2.0 · 1 个方案引用</small></div><div class="row-right">总库 ›</div></article>
+          <article class="row" data-kind="function" data-name="低估值轮动"><div class="glyph">ƒ</div><div><b>低估值 · 轮动条件</b><small>2 段 · PE=15 · 未被引用</small></div><div class="row-right">行情页 ›</div></article>
+          <article class="row" data-kind="function" data-name="趋势过滤"><div class="glyph">ƒ</div><div><b>趋势过滤 · 周线确认</b><small>1 段 · N=30 · 未被引用</small></div><div class="row-right">回测页 ›</div></article>
+          <article class="row" data-kind="plan" data-name="单股回测 绿蓝红策略"><div class="glyph">◫</div><div><b>绿蓝红策略 <span class="tag">单股回测</span></b><small>引用「趋势跟随」· 4 个条件 · 日线</small></div><div class="row-right"><input class="check row-check" type="checkbox" checked></div></article>
+          <article class="row" data-kind="plan" data-name="单股回测 超跌捡钱策略"><div class="glyph">◫</div><div><b>超跌捡钱策略 <span class="tag">单股回测</span></b><small>引用「回撤防守」· 2 个条件 · 日线</small></div><div class="row-right"><input class="check row-check" type="checkbox" checked></div></article>
+          <article class="row" data-kind="plan" data-name="筛选方案 绿蓝红优选"><div class="glyph">◫</div><div><b>绿蓝红优选 <span class="tag">筛选方案</span></b><small>引用「量价确认」· 3 个阈值 · 全市场</small></div><div class="row-right"><input class="check row-check" type="checkbox" checked></div></article>
+        </div>
+        <div class="lib-foot"><span>共 8 项 · 已选 3 个方案</span><span>列表可直接作为导出上下文</span></div>
+      </div>
+      <aside class="panel detail"><div class="eyebrow">CURRENT SELECTION</div><h3 id="d-name">趋势跟随 · 均线多头组合</h3><p id="d-desc">用两条均线确认趋势方向；作为多个方案的内联快照被引用。这里只管理资产，不在这里运行。</p><div class="meta"><span>来源</span><b id="d-source">总库</b></div><div class="meta"><span>最近使用</span><b>今天 09:41</b></div><div class="meta"><span>引用</span><b>2 个方案</b></div><div class="note">导出只带函数定义与方案定义，不带 results、行情、偏好与本机路径。</div></aside>
+    </section>
+  </main>
+</div>
+
+<div class="overlay" id="overlay" aria-hidden="true">
+  <section class="window" role="dialog" aria-modal="true" aria-labelledby="win-title">
+    <header class="win-head"><div><div class="eyebrow">EXPORT / LIBRARY</div><h2 id="win-title">导出函数库</h2><p>从当前上下文开始。先确认带走什么，再决定文件怎么保护；函数与方案分别校验。</p></div><button class="x" type="button" data-close aria-label="关闭">×</button></header>
+    <nav class="win-progress"><button class="pstep on" data-step-btn="1" type="button"><i>01</i>内容</button><button class="pstep" data-step-btn="2" type="button"><i>02</i>保护</button><button class="pstep" data-step-btn="3" type="button"><i>03</i>确认</button></nav>
+    <div class="win-body">
+      <div class="win-main">
+        <section class="screen on" data-screen="1">
+          <div class="label">SCOPE / 从哪里开始</div>
+          <div class="scope-grid">
+            <button class="scope on" data-scope="all" type="button"><span class="s">○</span><b>全部</b><small>函数和方案全部带走</small><em>8 项</em></button>
+            <button class="scope" data-scope="filtered" type="button"><span class="s">▤</span><b>当前筛选</b><small>只带走当前列表结果</small><em id="scope-filtered">8 项</em></button>
+            <button class="scope" data-scope="selected" type="button"><span class="s">◎</span><b>当前选中</b><small>只带走高亮一条</small><em id="scope-selected">趋势跟随</em></button>
+          </div>
+          <div class="label">SECTIONS / 内容</div>
+          <div class="content-line"><input class="check" id="include-f" type="checkbox" checked><div><b>函数资产</b><small>函数段、参数、目标窗格、来源</small></div><span class="n" id="n-f">5 条</span></div>
+          <div class="content-line"><input class="check" id="include-p" type="checkbox" checked><div><b>方案</b><small>只带定义与内联快照，不带 results</small></div><span class="n" id="n-p">3 条</span></div>
+          <div class="plans" id="plans">
+            <label class="plan"><input class="check plan-check" type="checkbox" checked data-plan="backtest:p1"><span><b>绿蓝红策略</b><small>单股回测 · 4 个条件 · 日线</small></span><span class="kind">单股回测</span></label>
+            <label class="plan"><input class="check plan-check" type="checkbox" checked data-plan="backtest:p2"><span><b>超跌捡钱策略</b><small>单股回测 · 2 个条件 · 日线</small></span><span class="kind">单股回测</span></label>
+            <label class="plan"><input class="check plan-check" type="checkbox" checked data-plan="scan:p3"><span><b>绿蓝红优选</b><small>筛选方案 · 3 个阈值 · 全市场</small></span><span class="kind">筛选方案</span></label>
+          </div>
+          <p class="hint">函数范围与方案勾选互不影响；方案可以逐条取消。导入时即使方案不可用，函数仍可单独导入。</p>
+        </section>
+
+        <section class="screen" data-screen="2">
+          <div class="label">PROTECT / 文件保护</div>
+          <div class="security"><div class="security-top"><div><b>密码保护</b><small>没有密码无法读取内容；密码不落在文件与日志里。</small></div><button class="switch" id="encrypt" type="button" aria-label="开启密码保护"></button></div><div class="pass" id="pass"><div class="field"><label for="pw">设置密码</label><input id="pw" type="password" placeholder="至少 8 位"></div><div class="field"><label for="pw2">再次输入</label><input id="pw2" type="password" placeholder="确认密码"></div></div><div class="warn">忘记密码无法恢复。加密不是 DRM：买家解密后仍可转卖。</div></div>
+          <div class="label">NOT INCLUDED / 不会带走</div>
+          <div class="review"><div class="rline"><span>回测 results 档案</span><b>不导出</b></div><div class="rline"><span>行情、偏好、本机路径</span><b>不导出</b></div><div class="rline"><span>方案内联函数快照</span><b>随方案保留</b></div></div>
+        </section>
+
+        <section class="screen" data-screen="3">
+          <div class="label">REVIEW / 确认</div>
+          <div class="review"><div class="rline"><span>函数</span><b id="r-f">5 条</b></div><div class="rline"><span>方案</span><b id="r-p">3 条</b></div><div class="rline"><span>范围</span><b id="r-scope">全部</b></div><div class="rline"><span>保护</span><b class="yes" id="r-sec">未加密</b></div></div>
+          <div class="filename"><b>jian_library_20261130.jianlib.json</b><span>JSON · UTF-8</span></div>
+          <p class="hint">导入时会先显示两个 section 的校验状态；方案不可用不会阻止函数导入。</p>
+        </section>
+      </div>
+
+      <aside class="win-aside">
+        <div class="aside-title">EXPORT SUMMARY</div>
+        <div class="summary-card">
+          <div class="summary-kicker">本次会带走</div>
+          <div class="summary-big"><b id="sum-f">5</b><span>函数</span></div>
+          <div class="summary-sub">函数段与参数；不含运行结果</div>
+          <div class="summary-big" style="margin-top:10px"><b id="sum-p">3</b><span>方案</span></div>
+          <div class="summary-sub">单股回测 / 筛选方案定义</div>
+          <div class="summary-row"><span>范围</span><b id="sum-scope">全部</b></div>
+          <div class="summary-row"><span>保护</span><b class="secure" id="sum-sec">未加密</b></div>
+          <div class="summary-row"><span>文件</span><b>1 个 JSON</b></div>
+        </div>
+        <div class="aside-note">函数与方案会在文件里保留两个独立 section。方案版本过高时，只跳过方案，不连累函数。</div>
+        <div class="aside-context" id="aside-context">当前上下文：全部视图 · 8 项</div>
+      </aside>
+    </div>
+    <footer class="win-foot"><span class="footnote" id="footnote">函数与方案分别校验</span><div class="foot-actions"><button class="btn" id="back" type="button">上一步</button><button class="btn primary" id="next" type="button">下一步</button></div></footer>
+  </section>
+</div>
+<div class="toast" id="toast">已准备导出（样板演示，不写文件）</div>
+
+<script>
+(() => {
+  const state={tab:'all',scope:'all',step:1,encrypt:false,includeF:true,includeP:true};
+  const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+  const overlay=$('#overlay');
+  const open=()=>{overlay.classList.add('open');overlay.setAttribute('aria-hidden','false');state.step=1;render()};
+  const close=()=>{overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true')};
+  $$('[data-open]').forEach(b=>b.addEventListener('click',open));$('[data-close]').addEventListener('click',close);overlay.addEventListener('click',e=>{if(e.target===overlay)close()});document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+  const selected=()=>$('#rows .row.selected');const selectedName=()=>selected()?.querySelector('b')?.textContent.replace(/\s+(单股回测|筛选方案)$/,'').trim()||'未选中';
+  const visible=()=>$$('#rows .row').filter(x=>state.tab==='all'||x.dataset.kind===state.tab);const plans=()=>$$('.plan-check').filter(x=>x.checked).length;
+  function render(){
+    $$('.screen').forEach(s=>s.classList.toggle('on',+s.dataset.screen===state.step));$$('.pstep').forEach(b=>{const n=+b.dataset.stepBtn;b.classList.toggle('on',n===state.step);b.classList.toggle('done',n<state.step)});
+    const nf=state.includeF?(state.tab==='plan'?0:state.tab==='function'?visible().length:5):0;
+    const np=state.includeP?plans():0;
+    $('#scope-filtered').textContent=visible().length+' 项';$('#scope-selected').textContent=selectedName();
+    $('#n-f').textContent=nf+' 条';$('#n-p').textContent=np+' 条';
+    $('#r-f').textContent=nf+' 条';$('#r-p').textContent=np+' 条';$('#r-scope').textContent=state.scope==='all'?'全部':state.scope==='filtered'?'当前筛选':'当前选中';$('#r-sec').textContent=state.encrypt?'密码保护':'未加密';$('#r-sec').style.color=state.encrypt?'var(--cobalt)':'#a9752c';
+    $('#sum-f').textContent=nf;$('#sum-p').textContent=np;$('#sum-scope').textContent=state.scope==='all'?'全部':state.scope==='filtered'?'当前筛选':'当前选中';$('#sum-sec').textContent=state.encrypt?'密码保护':'未加密';$('#sum-sec').style.color=state.encrypt?'var(--cobalt)':'#a9752c';
+    $('#aside-context').textContent='当前上下文：'+(state.tab==='all'?'全部视图':state.tab==='function'?'函数视图':'方案视图')+' · '+visible().length+' 项';
+    $('#next').textContent=state.step===3?'导出文件':'下一步';$('#back').style.visibility=state.step===1?'hidden':'visible';$('#plans').style.opacity=state.includeP?'1':'.5';$('#plans').style.pointerEvents=state.includeP?'auto':'none';$$('#plans .plan-check').forEach(c=>c.closest('.plan').style.opacity=state.includeP?'1':'.5');
+  }
+  $$('#rows .row').forEach(row=>row.addEventListener('click',e=>{if(e.target.matches('input'))return;$$('#rows .row').forEach(x=>x.classList.remove('selected'));row.classList.add('selected');const b=row.querySelector('b').textContent.replace(/\s+(单股回测|筛选方案)$/,'');$('#d-name').textContent=b;$('#d-desc').textContent=row.dataset.kind==='plan'?'方案是函数的用法。导出只带方案定义和内联快照，不回测、不运行。':'用函数段与参数描述计算逻辑。导出只带资产本身，不带运行结果。';$('#d-source').textContent=row.dataset.kind==='plan'?'方案库':'总库';render()}));
+  $$('.segment button').forEach(b=>b.addEventListener('click',()=>{state.tab=b.dataset.tab;$$('.segment button').forEach(x=>x.classList.toggle('on',x===b));$$('#rows .row').forEach(x=>x.classList.toggle('hidden',state.tab!=='all'&&x.dataset.kind!==state.tab));$('#visible-note').textContent='当前视图 '+visible().length+' 项';render()}));
+  $('#search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();$$('#rows .row').forEach(x=>x.classList.toggle('hidden',q&&!x.textContent.toLowerCase().includes(q)));$('#visible-note').textContent='当前视图 '+visible().length+' 项';render()});
+  $$('.scope').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.scope==='selected'&&!selected())return;state.scope=b.dataset.scope;$$('.scope').forEach(x=>x.classList.toggle('on',x===b));render()}));
+  $('#include-f').addEventListener('change',e=>{state.includeF=e.target.checked;render()});$('#include-p').addEventListener('change',e=>{state.includeP=e.target.checked;render()});$$('#plans .plan-check').forEach(c=>c.addEventListener('change',render));
+  $('#encrypt').addEventListener('click',()=>{state.encrypt=!state.encrypt;$('#encrypt').classList.toggle('on',state.encrypt);$('#pass').classList.toggle('on',state.encrypt);render()});
+  $('#next').addEventListener('click',()=>{if(state.step<3){state.step++;render();return}if(state.encrypt){const a=$('#pw'),b=$('#pw2');if(a.value.length<8){toast('密码至少 8 位');return}if(a.value!==b.value){toast('两次输入的密码不一致');return}}toast('已准备导出（样板演示，不写文件）')});
+  $('#back').addEventListener('click',()=>{if(state.step>1){state.step--;render()}});$$('.pstep').forEach(b=>b.addEventListener('click',()=>{const n=+b.dataset.stepBtn;if(n<=state.step){state.step=n;render()}}));
+  let t;function toast(x){const el=$('#toast');el.textContent=x;el.classList.add('on');clearTimeout(t);t=setTimeout(()=>el.classList.remove('on'),2200)}
+  render();setTimeout(open,250);
+})();
+</script>
+</body>
+</html>

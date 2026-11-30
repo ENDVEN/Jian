@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>函数总库 · Midnight Ledger</title>
+<style>
+  :root{
+    --bg:#f1efe9; --ink:#17201d; --sub:#67716b; --line:#dfdfd7;
+    --night:#101614; --night-2:#151e1a; --night-3:#1b2722; --cream:#f1ede3;
+    --gold:#d2ad70; --gold-soft:#2c271d; --mint:#8ebfae; --danger:#e19a87;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;min-height:100vh;color:var(--ink);background:
+      radial-gradient(900px 500px at 85% 0,#e6e9df 0,transparent 55%),var(--bg);
+    font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+  }
+  button,input{font:inherit}button{cursor:pointer}
+  .chrome{display:grid;grid-template-columns:214px 1fr;min-height:100vh;transition:.25s}
+  .rail{padding:28px 17px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:30px;background:rgba(255,255,255,.35)}
+  .brand{display:flex;gap:11px;align-items:center;padding:0 8px}
+  .brand-mark{width:34px;height:34px;border:1px solid #c8d0c8;border-radius:50%;display:grid;place-items:center;font-family:Georgia,serif;font-size:18px;color:#53655a;background:#fbfaf4}
+  .brand b{display:block;font-size:12px;letter-spacing:.14em}.brand small{display:block;font-size:9px;color:#8b958e;letter-spacing:.18em;margin-top:3px}
+  .nav-label{font-size:9px;letter-spacing:.2em;color:#98a29a;margin:0 10px 9px}
+  .nav{display:flex;flex-direction:column;gap:4px}
+  .nav a{display:flex;gap:9px;align-items:center;padding:10px;border-radius:9px;color:#5d6962;text-decoration:none;font-size:12px}
+  .nav a.active{background:#e8eee8;color:#1e302a;font-weight:600}
+  .nav svg{width:14px;height:14px;opacity:.7}
+  .rail-foot{margin-top:auto;border-top:1px solid var(--line);padding:14px 9px;color:#89938c;font-size:10.5px;line-height:1.7}
+  .rail-foot b{display:block;color:#34423b;font-weight:600;margin-bottom:3px}
+  .main{padding:28px 38px;min-width:0}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:20px}
+  .crumb{font-size:10px;letter-spacing:.18em;color:#8c978f}
+  .actions{display:flex;gap:8px}
+  .btn{border:1px solid var(--line);background:#fbfaf5;color:#28352f;border-radius:9px;padding:9px 14px;font-size:11.5px;transition:.18s}
+  .btn:hover{border-color:#b8c6bd;transform:translateY(-1px)}
+  .btn.dark{background:#1b2822;border-color:#1b2822;color:#f6f1e7;box-shadow:0 8px 20px rgba(20,32,27,.15)}
+  .btn.dark:hover{background:#26382f}
+  .hero{margin:44px 0 26px;display:flex;justify-content:space-between;align-items:flex-end;gap:20px}
+  .eyebrow{font-size:9px;letter-spacing:.22em;color:#9f7b41;font-weight:700;margin-bottom:10px}
+  h1{font-family:Georgia,"Songti SC",serif;font-size:38px;font-weight:400;margin:0;letter-spacing:-.02em}
+  .hero p{font-size:12.5px;color:var(--sub);line-height:1.8;max-width:590px;margin:9px 0 0}
+  .hero .figure{font-family:Georgia,serif;font-size:100px;line-height:.7;color:#d7d9cd;letter-spacing:-.1em}
+  .workspace{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:18px}
+  .card{background:#fbfaf5;border:1px solid var(--line);border-radius:15px}
+  .library{padding:18px}
+  .bar{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:15px}
+  .tabs{display:inline-flex;border:1px solid #dcded5;border-radius:9px;padding:3px;gap:2px;background:#f2f1ea}
+  .tabs button{border:0;background:transparent;color:#758078;border-radius:6px;padding:7px 12px;font-size:11px}
+  .tabs button.on{background:#fff;color:#1c2b25;box-shadow:0 2px 8px rgba(20,30,25,.06);font-weight:600}
+  .tabs em{font-style:normal;color:#9ba49d;font-size:9px;margin-left:3px}
+  .search{border:1px solid #dfe1d8;background:#fff;border-radius:8px;padding:8px 10px;width:190px;font-size:11px;outline:none}
+  .search:focus{border-color:#9eb9a8;box-shadow:0 0 0 3px rgba(120,160,140,.12)}
+  .filters{display:flex;gap:6px;align-items:center;margin-bottom:10px}
+  .chip{border:1px solid #e0e1d8;background:transparent;border-radius:999px;color:#77837b;padding:5px 10px;font-size:10px}
+  .chip.on{background:#eef2ec;border-color:#cbd9cf;color:#375448;font-weight:600}
+  .filter-count{margin-left:auto;color:#a1aaa3;font-size:10px}
+  .rows{display:flex;flex-direction:column;gap:6px}
+  .row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px;border:1px solid transparent;border-radius:10px;background:#f7f6ef;cursor:pointer;transition:.15s}
+  .row:hover{background:#f1f4ed;border-color:#dce4dc}
+  .row.selected{background:#eef3ec;border-color:#bfd2c3;box-shadow:inset 3px 0 0 #496d59}
+  .row.hidden{display:none}
+  .glyph{width:25px;height:25px;border-radius:50%;display:grid;place-items:center;background:#eaeae1;color:#75827a;font-family:Georgia,serif;font-size:11px}
+  .row[data-kind="plan"] .glyph{background:#f0e9da;color:#a17c40}
+  .row b{display:block;font-size:12px;font-weight:600;margin-bottom:3px}
+  .row small{display:block;font-size:10px;color:#8a958d}
+  .tag{display:inline-block;border:1px solid #e4d7c1;background:#fbf5e9;color:#9b743c;border-radius:999px;padding:2px 6px;font-size:9px;margin-left:5px}
+  .row-right{font-size:10px;color:#9aa39b;display:flex;gap:8px;align-items:center}
+  .check{width:15px;height:15px;accent-color:#5b7e68}
+  .foot{border-top:1px solid #e8e7de;margin-top:12px;padding-top:11px;display:flex;justify-content:space-between;font-size:10px;color:#9ba49d}
+  .detail{padding:20px;min-height:457px;display:flex;flex-direction:column}
+  .detail-label{font-size:9px;letter-spacing:.18em;color:#a18a61;font-weight:700;margin-bottom:12px}
+  .detail h3{font-family:Georgia,"Songti SC",serif;font-size:24px;font-weight:400;line-height:1.3;margin:0 0 9px}
+  .detail p{font-size:11.5px;color:var(--sub);line-height:1.8;margin:0 0 18px}
+  .meta{border-top:1px solid #e7e6dd;padding:10px 0;display:flex;justify-content:space-between;gap:10px;font-size:10.5px}
+  .meta span{color:#939d95}.meta b{font-weight:600}
+  .quote{margin-top:auto;padding:13px;background:#f2f1e8;border-radius:10px;color:#8d7852;font-size:10.5px;line-height:1.7}
+  .overlay{
+    position:fixed;inset:0;background:rgba(15,24,20,.45);display:grid;place-items:center;z-index:10;
+    opacity:0;pointer-events:none;transition:.24s ease;padding:20px;
+  }
+  .overlay.open{opacity:1;pointer-events:auto}
+  .ledger{
+    width:min(980px,96vw);height:min(720px,93vh);background:var(--night);color:var(--cream);
+    border:1px solid #2a3830;border-radius:20px;box-shadow:0 28px 90px rgba(8,15,12,.48);
+    display:grid;grid-template-columns:290px minmax(0,1fr);overflow:hidden;
+    transform:translateY(14px) scale(.99);transition:.24s ease;
+  }
+  .overlay.open .ledger{transform:none}
+  .ledger-left{
+    background:
+      radial-gradient(500px 300px at 0 0,#26382d 0,transparent 65%),
+      var(--night-2);
+    padding:28px 24px;display:flex;flex-direction:column;border-right:1px solid #2a3830;
+  }
+  .ledger-left .eyebrow{color:var(--gold);margin-bottom:12px}
+  .ledger-left h2{font-family:Georgia,"Songti SC",serif;font-weight:400;font-size:30px;line-height:1.15;margin:0 0 12px}
+  .ledger-left p{font-size:11px;line-height:1.8;color:#9caaa0;margin:0}
+  .manifest{margin-top:30px}
+  .manifest-label{font-size:9px;letter-spacing:.18em;color:#718177;margin-bottom:9px}
+  .manifest-item{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #29362f;font-size:11px}
+  .manifest-item span{color:#93a198}.manifest-item b{font-weight:500;color:#eee9de}
+  .manifest-note{margin-top:auto;padding-top:20px;font-size:10px;line-height:1.7;color:#7f8d84}
+  .manifest-note strong{display:block;color:var(--gold);font-weight:500;margin-bottom:5px}
+  .ledger-main{display:flex;flex-direction:column;min-width:0}
+  .ledger-head{padding:25px 30px 0;display:flex;justify-content:space-between;gap:20px;align-items:flex-start}
+  .ledger-kicker{font-size:9px;letter-spacing:.18em;color:#73847a;margin-bottom:7px}
+  .ledger-head h3{font-family:Georgia,"Songti SC",serif;font-weight:400;font-size:24px;margin:0}
+  .x{border:1px solid #34443b;background:transparent;color:#9baba0;border-radius:8px;width:29px;height:29px;font-size:18px}
+  .x:hover{background:#24332b;color:#fff}
+  .steps{display:flex;gap:0;padding:20px 30px 0;border-bottom:1px solid #28372f}
+  .step{background:transparent;border:0;color:#73837a;font-size:10px;padding:0 18px 13px 0;display:flex;align-items:center;gap:7px;position:relative}
+  .step:after{content:"";width:22px;height:1px;background:#33443a;margin-left:1px}
+  .step:last-child:after{display:none}
+  .step i{font-style:normal;width:20px;height:20px;border:1px solid #3d5045;border-radius:50%;display:grid;place-items:center;font-size:9px}
+  .step.on{color:var(--gold)}.step.on i{border-color:var(--gold);color:var(--gold)}
+  .step.done{color:#a7b8ad}.step.done i{border-color:#6e8878;color:#a7b8ad}
+  .ledger-body{padding:22px 30px;overflow:auto;flex:1}
+  .screen{display:none}.screen.on{display:block;animation:rise .2s ease}
+  @keyframes rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .label{font-size:9px;letter-spacing:.18em;color:#738279;margin:16px 0 9px;font-weight:600}
+  .scope-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .scope{background:#16221d;border:1px solid #2c3d33;border-radius:10px;padding:12px;text-align:left;color:#cdd8ce;min-height:94px;transition:.15s}
+  .scope:hover{border-color:#627d6b}.scope.on{border-color:var(--gold);background:#211f17;box-shadow:0 0 0 1px rgba(210,173,112,.25) inset}
+  .scope .s{font-family:Georgia,serif;color:#71887a;font-size:18px;display:block;margin-bottom:11px}.scope.on .s{color:var(--gold)}
+  .scope b{display:block;font-size:11.5px;font-weight:500;margin-bottom:4px}.scope small{display:block;color:#7e9084;font-size:9.5px;line-height:1.5}.scope em{font-style:normal;display:block;color:#879b8d;font-size:9px;margin-top:8px}
+  .scope.on em{color:var(--gold)}
+  .content-line{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #29382f}
+  .content-line:first-of-type{border-top:1px solid #29382f}
+  .content-line .check{accent-color:var(--gold)}
+  .content-line b{display:block;font-size:11.5px;font-weight:500}.content-line small{display:block;color:#7e9084;font-size:9.5px;margin-top:3px}
+  .content-line .n{margin-left:auto;color:#8ea095;font-size:10px}
+  .plan-list{border:1px solid #2d3e34;border-radius:9px;margin-top:8px;overflow:hidden}
+  .plan-line{display:grid;grid-template-columns:17px minmax(0,1fr) auto;gap:8px;align-items:center;padding:9px 10px;border-bottom:1px solid #29382f;background:#141f1a}
+  .plan-line:last-child{border-bottom:0}.plan-line b{display:block;font-size:10.5px;font-weight:500}.plan-line small{display:block;color:#788b7f;font-size:9px;margin-top:2px}
+  .plan-line .check{accent-color:var(--gold)}.plan-line .kind{font-size:8.5px;color:#b4935e;border:1px solid #4b402d;background:#211f18;border-radius:999px;padding:2px 6px}
+  .hint{font-size:9.5px;color:#7f9186;line-height:1.7;margin:9px 0 0}
+  .secure{border:1px solid #33453a;border-radius:10px;padding:14px;background:#16221d;margin-top:9px}
+  .secure-top{display:flex;justify-content:space-between;gap:12px;align-items:center}
+  .secure b{display:block;font-size:11.5px;font-weight:500}.secure small{display:block;font-size:9.5px;color:#7d9083;line-height:1.6;margin-top:4px}
+  .switch{width:36px;height:20px;border:0;border-radius:999px;background:#3b4d42;position:relative;transition:.2s;flex:none}
+  .switch:after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:#cbd6cd;left:3px;top:3px;transition:.2s}
+  .switch.on{background:#9c7d46}.switch.on:after{left:19px;background:#fff8eb}
+  .pass{display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.pass.on{display:grid}
+  .field label{display:block;color:#7f9084;font-size:9px;margin-bottom:5px}.field input{width:100%;background:#101915;border:1px solid #35473c;color:#e9e5db;border-radius:7px;padding:8px 9px;font-size:10.5px;outline:none}.field input:focus{border-color:var(--gold)}
+  .warn{border:1px solid #453d2d;background:#211e16;color:#c6aa76;border-radius:8px;padding:9px 10px;font-size:9.5px;line-height:1.7;margin-top:11px}
+  .review{border:1px solid #2d3e34;border-radius:9px;overflow:hidden;margin-top:8px}
+  .review-line{display:flex;justify-content:space-between;padding:11px 12px;border-bottom:1px solid #29382f;font-size:10.5px}.review-line:last-child{border-bottom:0}.review-line span{color:#7e9185}.review-line b{font-weight:500;color:#e7e0d2}
+  .review-line .yes{color:#9ac2a9}
+  .filename{border:1px dashed #415344;border-radius:8px;padding:10px;margin-top:10px;color:#84978a;font-size:9.5px;display:flex;justify-content:space-between;gap:10px}.filename b{color:#d9d3c6;font-weight:500}
+  .ledger-foot{padding:15px 30px 19px;border-top:1px solid #2b3b31;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .ledger-foot span{font-size:9.5px;color:#74877b}.ledger-actions{display:flex;gap:8px}
+  .btn.night{background:transparent;border-color:#3a4c40;color:#b3c1b6}.btn.night:hover{border-color:#708a78}
+  .btn.gold{background:var(--gold);border-color:var(--gold);color:#1b211b;box-shadow:0 6px 18px rgba(210,173,112,.15)}.btn.gold:hover{background:#e0bf86}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,8px);background:#d2ad70;color:#1b211b;border-radius:8px;padding:10px 14px;font-size:11px;opacity:0;transition:.2s;z-index:20;pointer-events:none;font-weight:600}.toast.on{opacity:1;transform:translate(-50%,0)}
+  @media(max-width:1040px){.chrome{grid-template-columns:74px 1fr}.rail{padding:20px 12px}.brand b,.brand small,.nav-label,.nav a span,.rail-foot{display:none}.nav a{justify-content:center}.main{padding:22px}.workspace{grid-template-columns:1fr}.detail{min-height:0}.hero .figure{display:none}}
+  @media(max-width:860px){.ledger{grid-template-columns:1fr;height:93vh;overflow:auto}.ledger-left{padding:20px 22px}.manifest{margin-top:16px;display:grid;grid-template-columns:1fr 1fr}.manifest-label,.manifest-note{grid-column:1/-1}.manifest-item{border:0;padding:5px 0}.ledger-head,.steps,.ledger-body,.ledger-foot{padding-left:20px;padding-right:20px}.scope-row{grid-template-columns:1fr}.hero{flex-direction:column;align-items:flex-start}.search{width:100%}.bar{flex-direction:column;align-items:stretch}}
+</style>
+</head>
+<body>
+<div class="chrome">
+  <aside class="rail">
+    <div class="brand"><div class="brand-mark">J</div><div><b>JIAN</b><small>PRIVATE DESK</small></div></div>
+    <div><div class="nav-label">WORKSPACE</div><nav class="nav">
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 19V5m0 14h16M8 16V9m4 7V6m4 10v-4"/></svg><span>行情</span></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4v16h16M8 14l3-4 3 2 4-6"/></svg><span>市场回测</span></a>
+      <a class="active" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h7"/></svg><span>函数总库</span></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span>数据管理</span></a>
+    </nav></div>
+    <div><div class="nav-label">PERSONAL</div><nav class="nav"><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="3"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"/></svg><span>组合</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4m0-12.8-1.4 1.4m-10 10L5.6 18.4"/></svg><span>设置</span></a></nav></div>
+    <div class="rail-foot"><b>本地资料库</b>函数只在本机<br>不上传，不自动运行</div>
+  </aside>
+
+  <main class="main">
+    <div class="top"><div class="crumb">PRIVATE DESK&nbsp;&nbsp;/&nbsp;&nbsp;LIBRARY</div><div class="actions"><button class="btn" type="button">导入</button><button class="btn dark" type="button" data-open>导出 ↗</button></div></div>
+    <section class="hero"><div><div class="eyebrow">LIBRARY / MIGRATION</div><h1>函数总库</h1><p>函数是资产，方案是它的用法。把它们放进同一个文件，但让两者各自独立地校验、迁移和恢复。</p></div><div class="figure">ƒ</div></section>
+    <section class="workspace">
+      <div class="card library">
+        <div class="bar"><div class="tabs"><button class="on" data-tab="all" type="button">全部 <em>8</em></button><button data-tab="function" type="button">函数 <em>5</em></button><button data-tab="plan" type="button">方案 <em>3</em></button></div><input class="search" id="search" placeholder="搜索名称、来源或参数…"></div>
+        <div class="filters"><button class="chip on" type="button">全部来源</button><button class="chip" type="button">总库</button><button class="chip" type="button">单股回测</button><button class="chip" type="button">筛选方案</button><span class="filter-count">当前视图 8 项</span></div>
+        <div class="rows" id="rows">
+          <article class="row selected" data-kind="function" data-id="f1" data-name="趋势跟随 均线多头组合"><div class="glyph">ƒ</div><div><b>趋势跟随 · 均线多头组合</b><small>3 段 · 参数 N=5 / N=20 · 2 个方案引用</small></div><div class="row-right">总库 ›</div></article>
+          <article class="row" data-kind="function" data-id="f2" data-name="回撤防守 波动过滤"><div class="glyph">ƒ</div><div><b>回撤防守 · 波动过滤</b><small>2 段 · 参数 K=1.5 · 未被引用</small></div><div class="row-right">总库 ›</div></article>
+          <article class="row" data-kind="function" data-id="f3" data-name="量价确认 成交量阈值"><div class="glyph">ƒ</div><div><b>量价确认 · 成交量阈值</b><small>1 段 · 参数 V=2.0 · 1 个方案引用</small></div><div class="row-right">总库 ›</div></article>
+          <article class="row" data-kind="function" data-id="f4" data-name="低估值轮动"><div class="glyph">ƒ</div><div><b>低估值 · 轮动条件</b><small>2 段 · 参数 PE=15 · 未被引用</small></div><div class="row-right">行情页 ›</div></article>
+          <article class="row" data-kind="function" data-id="f5" data-name="趋势过滤"><div class="glyph">ƒ</div><div><b>趋势过滤 · 周线确认</b><small>1 段 · 参数 N=30 · 未被引用</small></div><div class="row-right">回测页 ›</div></article>
+          <article class="row" data-kind="plan" data-id="p1" data-name="单股回测 绿蓝红策略"><div class="glyph">◫</div><div><b>绿蓝红策略 <span class="tag">单股回测</span></b><small>引用「趋势跟随」· 4 个条件 · 日线</small></div><div class="row-right"><input class="check row-check" type="checkbox" checked></div></article>
+          <article class="row" data-kind="plan" data-id="p2" data-name="单股回测 超跌捡钱策略"><div class="glyph">◫</div><div><b>超跌捡钱策略 <span class="tag">单股回测</span></b><small>引用「回撤防守」· 2 个条件 · 日线</small></div><div class="row-right"><input class="check row-check" type="checkbox" checked></div></article>
+          <article class="row" data-kind="plan" data-id="p3" data-name="筛选方案 绿蓝红优选"><div class="glyph">◫</div><div><b>绿蓝红优选 <span class="tag">筛选方案</span></b><small>引用「量价确认」· 3 个阈值 · 全市场</small></div><div class="row-right"><input class="check row-check" type="checkbox" checked></div></article>
+        </div>
+        <div class="foot"><span>共 8 项 · 已选 3 个方案</span><span>双击查看详情</span></div>
+      </div>
+      <aside class="card detail"><div class="detail-label">CURRENT SELECTION</div><h3 id="d-name">趋势跟随 · 均线多头组合</h3><p id="d-desc">用两条均线确认趋势方向；作为多个方案的内联快照被引用。这里只管理资产，不在这里运行。</p><div class="meta"><span>来源</span><b id="d-source">总库</b></div><div class="meta"><span>最近使用</span><b>今天 09:41</b></div><div class="meta"><span>引用</span><b>2 个方案 · 可安全导出</b></div><div class="quote">导出只带函数与方案定义，不带回测结果、行情数据和本机路径。</div></aside>
+    </section>
+  </main>
+</div>
+
+<div class="overlay" id="overlay" aria-hidden="true">
+  <section class="ledger" role="dialog" aria-modal="true" aria-labelledby="ledger-title">
+    <aside class="ledger-left">
+      <div class="eyebrow">MOVE / 2026</div>
+      <h2 id="ledger-title">Export<br>manifest.</h2>
+      <p>一个文件，两个独立 section。函数可单独迁移，方案不兼容时也不会拖累函数。</p>
+      <div class="manifest">
+        <div class="manifest-label">WHAT LEAVES</div>
+        <div class="manifest-item"><span>函数资产</span><b id="m-func">5</b></div>
+        <div class="manifest-item"><span>方案</span><b id="m-plans">3</b></div>
+        <div class="manifest-item"><span>回测 results</span><b>不带走</b></div>
+      </div>
+      <div class="manifest-note"><strong>PROTECTED BY DEFAULT</strong>严格字段校验；密码保护可选；导入只解析，不执行。</div>
+    </aside>
+
+    <div class="ledger-main">
+      <header class="ledger-head"><div><div class="ledger-kicker">LIBRARY / EXPORT</div><h3>把资产带去哪里</h3></div><button class="x" type="button" data-close aria-label="关闭">×</button></header>
+      <nav class="steps"><button class="step on" data-step-btn="1" type="button"><i>01</i>Select</button><button class="step" data-step-btn="2" type="button"><i>02</i>Protect</button><button class="step" data-step-btn="3" type="button"><i>03</i>Review</button></nav>
+      <div class="ledger-body">
+        <section class="screen on" data-screen="1">
+          <div class="label">SCOPE</div>
+          <div class="scope-row">
+            <button class="scope on" data-scope="all" type="button"><span class="s">○</span><b>全部资产</b><small>完整带走函数与方案</small><em>8 items</em></button>
+            <button class="scope" data-scope="filtered" type="button"><span class="s">▤</span><b>当前筛选</b><small>只带走当前列表结果</small><em id="scope-filtered">8 items</em></button>
+            <button class="scope" data-scope="selected" type="button"><span class="s">◎</span><b>当前选中</b><small>只带走高亮的一条</small><em id="scope-selected">趋势跟随</em></button>
+          </div>
+          <div class="label">CONTENTS</div>
+          <div class="content-line"><input class="check" id="include-f" type="checkbox" checked><div><b>函数资产</b><small>函数段、参数、目标窗格与来源</small></div><span class="n" id="n-f">5 条</span></div>
+          <div class="content-line"><input class="check" id="include-p" type="checkbox" checked><div><b>方案</b><small>只带定义与内联函数快照，不带 results</small></div><span class="n" id="n-p">3 条</span></div>
+          <div class="plan-list" id="plan-list">
+            <label class="plan-line"><input class="check plan-check" type="checkbox" checked data-plan="backtest:p1"><span><b>绿蓝红策略</b><small>单股回测 · 4 个条件 · 日线</small></span><span class="kind">单股回测</span></label>
+            <label class="plan-line"><input class="check plan-check" type="checkbox" checked data-plan="backtest:p2"><span><b>超跌捡钱策略</b><small>单股回测 · 2 个条件 · 日线</small></span><span class="kind">单股回测</span></label>
+            <label class="plan-line"><input class="check plan-check" type="checkbox" checked data-plan="scan:p3"><span><b>绿蓝红优选</b><small>筛选方案 · 3 个阈值 · 全市场</small></span><span class="kind">筛选方案</span></label>
+          </div>
+          <p class="hint">方案逐条勾选；函数范围与方案选择互不影响。导入时两个 section 分开校验。</p>
+        </section>
+
+        <section class="screen" data-screen="2">
+          <div class="label">PROTECTION</div>
+          <div class="secure"><div class="secure-top"><div><b>密码保护</b><small>没有密码无法读取内容；密码不写入文件、不写日志。</small></div><button class="switch" id="encrypt" type="button" aria-label="开启密码保护"></button></div><div class="pass" id="pass"><div class="field"><label for="pw">设置密码</label><input id="pw" type="password" placeholder="至少 8 位"></div><div class="field"><label for="pw2">再次输入</label><input id="pw2" type="password" placeholder="确认密码"></div></div><div class="warn">忘记密码无法恢复。加密只防文件被直接读取，不能阻止买家解密后转卖；它不是 DRM。</div></div>
+          <div class="label">NOT INCLUDED</div>
+          <div class="review"><div class="review-line"><span>回测 results 档案</span><b>不导出</b></div><div class="review-line"><span>行情、偏好、本机路径</span><b>不导出</b></div><div class="review-line"><span>方案内联函数快照</span><b>随方案保留</b></div></div>
+        </section>
+
+        <section class="screen" data-screen="3">
+          <div class="label">REVIEW</div>
+          <div class="review"><div class="review-line"><span>函数</span><b id="r-f">5 条</b></div><div class="review-line"><span>方案</span><b id="r-p">3 条</b></div><div class="review-line"><span>范围</span><b id="r-scope">全部资产</b></div><div class="review-line"><span>保护</span><b class="yes" id="r-sec">未加密</b></div></div>
+          <div class="filename"><b>jian_library_20261130.jianlib.json</b><span>JSON · UTF-8</span></div>
+          <p class="hint">函数与方案在同一文件的两个 section 中；导入预览会分别显示是否可用。</p>
+        </section>
+      </div>
+      <footer class="ledger-foot"><span id="foot-note">函数与方案分别校验</span><div class="ledger-actions"><button class="btn night" id="back" type="button">上一步</button><button class="btn gold" id="next" type="button">下一步</button></div></footer>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast">已准备导出（样板演示，不写文件）</div>
+
+<script>
+(() => {
+  const state={tab:'all',scope:'all',step:1,encrypt:false,includeF:true,includeP:true};
+  const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+  const overlay=$('#overlay');
+  const open=()=>{overlay.classList.add('open');overlay.setAttribute('aria-hidden','false');state.step=1;render()};
+  const close=()=>{overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true')};
+  $$('[data-open]').forEach(b=>b.addEventListener('click',open)); $('[data-close]').addEventListener('click',close);
+  overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+  const selected=()=>$('#rows .row.selected');
+  const selectedName=()=>selected()?.querySelector('b')?.textContent.replace(/\s+(单股回测|筛选方案)$/,'').trim()||'未选中';
+  function visible(){return $$('#rows .row').filter(x=>state.tab==='all'||x.dataset.kind===state.tab)}
+  function plans(){return $$('.plan-check').filter(x=>x.checked).length}
+  function render(){
+    $$('.screen').forEach(s=>s.classList.toggle('on',+s.dataset.screen===state.step));
+    $$('.step').forEach(b=>{const n=+b.dataset.stepBtn;b.classList.toggle('on',n===state.step);b.classList.toggle('done',n<state.step)});
+    $('#scope-filtered').textContent=visible().length+' items'; $('#scope-selected').textContent=selectedName();
+    $('#n-f').textContent=state.includeF?(state.tab==='plan'?0:state.tab==='function'?visible().length:5)+' 条':'0 条';
+    $('#n-p').textContent=plans()+' 条'; $('#m-func').textContent=state.includeF?(state.tab==='plan'?0:5):0; $('#m-plans').textContent=state.includeP?plans():0;
+    $('#r-f').textContent=state.includeF?$('#n-f').textContent:'0 条'; $('#r-p').textContent=state.includeP?plans()+' 条':'0 条';
+    $('#r-scope').textContent=state.scope==='all'?'全部资产':state.scope==='filtered'?'当前筛选':'当前选中';
+    $('#r-sec').textContent=state.encrypt?'密码保护':'未加密'; $('#r-sec').style.color=state.encrypt?'#9ac2a9':'#c6aa76';
+    $('#next').textContent=state.step===3?'导出文件':'下一步'; $('#back').style.visibility=state.step===1?'hidden':'visible';
+    $('#foot-note').textContent=state.step===3?'函数与方案分别校验':'函数与方案分别校验';
+    $('#plan-list').style.opacity=state.includeP?'1':'.5'; $('#plan-list').style.pointerEvents=state.includeP?'auto':'none';
+    $$('#plan-list .plan-check').forEach(c=>c.closest('.plan-line').style.opacity=state.includeP?'1':'.5');
+  }
+  $$('#rows .row').forEach(row=>row.addEventListener('click',e=>{if(e.target.matches('input'))return;$$('#rows .row').forEach(x=>x.classList.remove('selected'));row.classList.add('selected');const b=row.querySelector('b').textContent.replace(/\s+(单股回测|筛选方案)$/,'');$('#d-name').textContent=b;$('#d-desc').textContent=row.dataset.kind==='plan'?'方案是函数的用法。导出只带方案定义和内联快照，不回测、不运行。':'用函数段与参数描述计算逻辑。导出只带资产本身，不带运行结果。';$('#d-source').textContent=row.dataset.kind==='plan'?'方案库':'总库';render()}));
+  $$('.tabs button').forEach(b=>b.addEventListener('click',()=>{state.tab=b.dataset.tab;$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$$('#rows .row').forEach(x=>x.classList.toggle('hidden',state.tab!=='all'&&x.dataset.kind!==state.tab));render()}));
+  $('#search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();$$('#rows .row').forEach(x=>x.classList.toggle('hidden',q&&!x.textContent.toLowerCase().includes(q)));render()});
+  $$('.scope').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.scope==='selected'&&!selected())return;state.scope=b.dataset.scope;$$('.scope').forEach(x=>x.classList.toggle('on',x===b));render()}));
+  $('#include-f').addEventListener('change',e=>{state.includeF=e.target.checked;render()}); $('#include-p').addEventListener('change',e=>{state.includeP=e.target.checked;render()});
+  $$('.plan-check').forEach(c=>c.addEventListener('change',render));
+  $('#encrypt').addEventListener('click',()=>{state.encrypt=!state.encrypt;$('#encrypt').classList.toggle('on',state.encrypt);$('#pass').classList.toggle('on',state.encrypt);render()});
+  $('#next').addEventListener('click',()=>{if(state.step<3){state.step++;render();return}if(state.encrypt){const a=$('#pw'),b=$('#pw2');if(a.value.length<8){toast('密码至少 8 位');return}if(a.value!==b.value){toast('两次输入的密码不一致');return}}toast('已准备导出（样板演示，不写文件）')});
+  $('#back').addEventListener('click',()=>{if(state.step>1){state.step--;render()}});
+  $$('.step').forEach(b=>b.addEventListener('click',()=>{const n=+b.dataset.stepBtn;if(n<=state.step){state.step=n;render()}}));
+  let timer; function toast(t){const x=$('#toast');x.textContent=t;x.classList.add('on');clearTimeout(timer);timer=setTimeout(()=>x.classList.remove('on'),2200)}
+  render(); setTimeout(open,250);
+})();
+</script>
+</body>
+</html>

@@ -107,6 +107,22 @@ class TestLibraryIO(unittest.TestCase):
         self.assertEqual(self.formula.count(), 1)
         self.assertEqual(len(self.scan.data["strategies"]), 0)
 
+    def test_collect_library_plan_subset(self):
+        self.m1.data["strategies"].append({
+            "id": "b1", "name": "B", "payload": _bt()["payload"],
+            "created_at": "", "updated_at": "",
+        })
+        self.m1.data["strategies"][0].update(_bt()["payload"])
+        self.scan.data["strategies"].append({
+            "id": "s1", "name": "S", "config": _scan()["payload"]["config"],
+            "created_at": "", "updated_at": "",
+        })
+        self.m1.save()
+        self.scan.save()
+        _functions, plans = collect_library(
+            self.formula, self.m1, self.scan, plan_ids=[("scan", "s1")])
+        self.assertEqual([(p["kind"], p["id"]) for p in plans], [("scan", "s1")])
+
     def test_backup_can_be_created_without_existing_files(self):
         session = backup_library(self.backup, self.formula, self.m1, self.scan)
         self.assertTrue((session / "manifest.json").exists())

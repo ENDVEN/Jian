@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>函数总库导出 · 三版设计</title>
+<style>
+  :root{--ink:#18202d;--sub:#687383;--line:#e1e3e5;--paper:#fdfdf9;--cobalt:#2856d8;--jade:#1f6b5c;--gold:#d2ad70}
+  *{box-sizing:border-box}body{margin:0;background:#f3f2ed;color:var(--ink);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:1120px;margin:0 auto;padding:58px 28px 80px}
+  .eyebrow{font-size:10px;letter-spacing:.2em;color:#927b50;font-weight:700}.hero{display:flex;justify-content:space-between;align-items:end;gap:20px;border-bottom:1px solid #deded5;padding-bottom:25px}
+  h1{font-family:Georgia,"Songti SC",serif;font-size:40px;font-weight:400;letter-spacing:-.03em;margin:8px 0 9px}.hero p{color:var(--sub);font-size:13px;line-height:1.8;margin:0;max-width:690px}.hero .mark{font-family:Georgia,serif;font-size:74px;line-height:.8;color:#d5d7ce;letter-spacing:-.1em}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:30px}.card{background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-height:430px;box-shadow:0 10px 28px rgba(30,40,35,.04)}
+  .preview{height:205px;position:relative;overflow:hidden;padding:18px}.preview:after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,transparent 55%,rgba(255,255,255,.18))}
+  .p1{background:#f4f2ec}.p2{background:#101614}.p3{background:#f5f5f1}
+  .fake-modal{position:absolute;right:18px;bottom:-30px;width:76%;height:180px;border-radius:12px 12px 0 0;padding:13px}
+  .p1 .fake-modal{background:#fffefa;border:1px solid #e2e0d7;box-shadow:-14px 10px 30px rgba(30,40,35,.1)}
+  .p2 .fake-modal{background:#17231d;border:1px solid #34493b;box-shadow:-14px 10px 30px rgba(0,0,0,.25)}
+  .p3 .fake-modal{background:#fdfdf9;border:1px solid #e1e3e5;box-shadow:-14px 10px 30px rgba(30,45,70,.1)}
+  .fake-line{height:7px;border-radius:6px;background:#e9e9e1;margin:8px 0}.p2 .fake-line{background:#304137}.p3 .fake-line{background:#e8ebf0}
+  .fake-line.short{width:44%}.fake-line.mid{width:68%}.fake-chip{display:inline-block;width:29%;height:32px;border-radius:6px;background:#e8f1ec;margin:9px 3px 0 0}.p2 .fake-chip{background:#28271e;border:1px solid #4d422e}.p3 .fake-chip{background:#edf2ff}
+  .card-body{padding:18px 19px 19px;display:flex;flex-direction:column;flex:1}.num{font-family:Georgia,serif;color:#a0a79f;font-size:11px;letter-spacing:.12em}.card-body h2{font-family:Georgia,"Songti SC",serif;font-weight:400;font-size:24px;margin:8px 0 7px}.card-body p{color:var(--sub);font-size:11.5px;line-height:1.7;margin:0 0 15px}.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}.tag{font-size:9.5px;color:#6e776f;border:1px solid #e0e1d8;border-radius:999px;padding:4px 8px}.card a{margin-top:16px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid #ecebe3;padding-top:12px;color:#354238;text-decoration:none;font-size:11px;font-weight:600}.card a:hover{color:#1f6b5c}.p2 .card-body a:hover{color:#9d7b43}
+  .note{margin-top:24px;color:#8b948d;font-size:10.5px;line-height:1.8}.note b{color:#58655e}
+  .final{display:grid;grid-template-columns:1fr 1.1fr;gap:0;margin-top:28px;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 12px 34px rgba(30,45,70,.05)}
+  .final-copy{padding:28px 30px;display:flex;flex-direction:column;justify-content:center}.final-copy .eyebrow{color:#2856d8}.final-copy h2{font-size:28px;letter-spacing:-.04em;margin:8px 0 9px;font-weight:650}.final-copy p{color:var(--sub);font-size:12px;line-height:1.8;margin:0 0 18px;max-width:360px}.final-copy a{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;background:#2856d8;color:#fff;text-decoration:none;border-radius:8px;padding:10px 14px;font-size:11px;font-weight:600;box-shadow:0 7px 18px rgba(40,86,216,.16)}.final-copy small{display:block;color:#98a1ad;font-size:9.5px;margin-top:12px}.final-shot{position:relative;min-height:240px;background:#eef1f5;overflow:hidden}.final-shot img{position:absolute;left:24px;top:22px;width:860px;max-width:none;border-radius:10px;box-shadow:0 15px 45px rgba(20,35,60,.18)}.final-shot:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#fdfdf9 0,transparent 22%,transparent 80%,rgba(253,253,249,.25))}
+  @media(max-width:850px){.cards{grid-template-columns:1fr}.hero .mark{display:none}.wrap{padding:35px 18px}.card{min-height:380px}.final{grid-template-columns:1fr}.final-shot{min-height:190px}.final-shot img{width:760px}.final-shot:after{background:linear-gradient(180deg,transparent 70%,#fdfdf9)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero"><div><div class="eyebrow">DESIGN STUDY / 2.23</div><h1>函数总库导出</h1><p>同一份需求，三种气质。重点不是把弹窗变漂亮，而是让用户清楚：现在导出的是哪个上下文、包含什么、怎么保护。</p></div><div class="mark">ƒ</div></div>
+  <section class="final">
+    <div class="final-copy"><div class="eyebrow">FINAL / 2026-11-30</div><h2>V3 visual.<br>V2 window.</h2><p>拍板方向：保留 Porcelain & Cobalt 的视觉元素，把右侧抽屉改成居中的窗口。</p><a href="v3-final-window.html">打开最终窗口样板 <span>↗</span></a><small>原始 V3 抽屉版保留在下方，作为对照。</small></div>
+    <div class="final-shot"><img src="v3-final-window.png" alt="V3 Final Window preview"></div>
+  </section>
+  <div class="cards">
+    <article class="card">
+      <div class="preview p1"><div class="fake-modal"><div class="fake-line short"></div><div class="fake-line mid"></div><div class="fake-chip"></div><div class="fake-chip"></div><div class="fake-chip"></div><div class="fake-line"></div><div class="fake-line short"></div></div></div>
+      <div class="card-body"><div class="num">OPTION 01</div><h2>Ink & Jade</h2><p>浅色编辑台式。函数与方案同屏，导出像一张有节奏的迁移工作表。</p><div class="tags"><span class="tag">最稳妥</span><span class="tag">三段指引</span><span class="tag">最贴近现有 UI</span></div><a href="v1-ink-jade.html">打开样板 <span>↗</span></a></div>
+    </article>
+    <article class="card">
+      <div class="preview p2"><div class="fake-modal"><div class="fake-line short"></div><div class="fake-line mid"></div><div class="fake-chip"></div><div class="fake-chip"></div><div class="fake-chip"></div><div class="fake-line"></div><div class="fake-line short"></div></div></div>
+      <div class="card-body"><div class="num">OPTION 02</div><h2>Midnight Ledger</h2><p>深色签发式面板。把导出当成“交付一份资产”，适合售卖/正式迁移。</p><div class="tags"><span class="tag">最高级感</span><span class="tag">强秩序</span><span class="tag">深色弹窗</span></div><a href="v2-midnight-ledger.html">打开样板 <span>↗</span></a></div>
+    </article>
+    <article class="card">
+      <div class="preview p3"><div class="fake-modal"><div class="fake-line short"></div><div class="fake-line mid"></div><div class="fake-chip"></div><div class="fake-chip"></div><div class="fake-chip"></div><div class="fake-line"></div><div class="fake-line short"></div></div></div>
+      <div class="card-body"><div class="num">OPTION 03</div><h2>Porcelain & Cobalt</h2><p>数据控制台。列表上下文更明确，导出是右侧抽屉，适合高频管理。</p><div class="tags"><span class="tag">最数据化</span><span class="tag">上下文强</span><span class="tag">右抽屉</span></div><a href="v3-porcelain-cobalt.html">打开样板 <span>↗</span></a></div>
+    </article>
+  </div>
+  <div class="note"><b>看图重点：</b>三版都把「全部 / 当前筛选 / 当前选中」做成可理解的范围卡；方案是列表中的一等公民，可逐条勾选；加密只作为第二步的保护选项，不抢主流程。</div>
+</div>
+</body>
+</html>

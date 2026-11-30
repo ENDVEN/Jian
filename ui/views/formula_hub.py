@@ -34,6 +34,7 @@ class FormulaHubView(QWidget):
         self.filter_text = ''                        # 搜索框内容
         self.filter_src = 'all'                      # 来源筛选（all/market/backtest/scan/hub）
         self.sort_key = 'used'                       # used / name / refs
+        self.hub_tab = 'all'                         # all / function / plan
 
         # ---------------- 装配 ----------------
         root = QVBoxLayout(self)
@@ -53,6 +54,9 @@ class FormulaHubView(QWidget):
         self.search.textChanged.connect(self._on_search)
         self.cmb_src.currentIndexChanged.connect(self._on_src)
         self.cmb_sort.currentIndexChanged.connect(self._on_sort)
+        self.btn_tab_all.clicked.connect(lambda: self._on_tab('all'))
+        self.btn_tab_function.clicked.connect(lambda: self._on_tab('function'))
+        self.btn_tab_plan.clicked.connect(lambda: self._on_tab('plan'))
         self.btn_new.clicked.connect(self._flow.new_asset)
         self.btn_checkall.clicked.connect(self._flow.check_all)
         self.btn_export.clicked.connect(self._flow.export_library)
@@ -122,23 +126,34 @@ class FormulaHubView(QWidget):
     # ==========================================
     def _on_search(self, text: str) -> None:
         self.filter_text = str(text or '')
-        self._flow.refresh(keep=self._flow._selected_id)
+        self._flow.refresh(keep=self._flow.selected_key)
 
     def _on_src(self, _index: int) -> None:
         self.filter_src = str(self.cmb_src.currentData() or 'all')
-        self._flow.refresh(keep=self._flow._selected_id)
+        self._flow.refresh(keep=self._flow.selected_key)
 
     def _on_sort(self, _index: int) -> None:
         self.sort_key = str(self.cmb_sort.currentData() or 'used')
-        self._flow.refresh(keep=self._flow._selected_id)
+        self._flow.refresh(keep=self._flow.selected_key)
+
+    def _on_tab(self, tab: str) -> None:
+        self.hub_tab = str(tab or 'all')
+        self.btn_tab_all.setChecked(self.hub_tab == 'all')
+        self.btn_tab_function.setChecked(self.hub_tab == 'function')
+        self.btn_tab_plan.setChecked(self.hub_tab == 'plan')
+        self._flow.refresh(keep=self._flow.selected_key)
 
     # ==========================================
     # 对外入口（浮窗 / 主窗口用）
     # ==========================================
     def reveal_asset(self, asset_id: str) -> None:
-        """浮窗「✏ 去总库编辑」的落点：切到查看态并选中该函数。"""
+        """浮窗「✏ 去总库编辑」的落点：切到函数上下文并选中该函数。"""
+        self.hub_tab = 'function'
+        self.btn_tab_all.setChecked(False)
+        self.btn_tab_function.setChecked(True)
+        self.btn_tab_plan.setChecked(False)
         self.show_detail()
         self._flow.select(asset_id)
 
     def refresh_assets(self) -> None:
-        self._flow.refresh(keep=self._flow._selected_id)
+        self._flow.refresh(keep=self._flow.selected_key)

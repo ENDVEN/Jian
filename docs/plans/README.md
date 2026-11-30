@@ -25,7 +25,7 @@ verified: 2026-11-30
 | [`active/ETF-LOF.md`](active/ETF-LOF.md) | 场内 ETF/LOF 接入：`etf_daily` 独立分区 · 基金代码路由 · 名册分表 · **本地等比前复权补跳空** · 不进 A 股扫描/广度 | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） |
 | [`active/ARCH-PERF.md`](active/ARCH-PERF.md) | 架构与启动性能：4.05s → ≤2.2s 的 P0 四件 + 测试分层 + 文档分卷 | **P0 已完成**（2.03）；**P1 已完成（2.16：启动 1.53–1.75s）**；**P2 测试分层首段已完成（2.17）** |
 | [`active/TEST-HARNESS.md`](active/TEST-HARNESS.md) | 测试基建：overlay 偶发 fastfail（`0xC0000409`）与"跑完不退出"的根因排查 | **已收口（2.22）**：fastfail 修复；挂死改硬退出；2 个 `ScanWorker` 来源已定位并修复 |
-| [`active/FORMULA-EXPORT.md`](active/FORMULA-EXPORT.md) | 函数总库导出/导入：函数 + 方案双 section、跨机迁移 + 分 section schema/checksum + 预览/备份/回滚 + 可选密码加密 | **P0–P4 已落地（工作区）**：双 section、UI/备份、函数筛选/选中、AES-GCM 加密；方案子集 P3b 后续 |
+| [`active/FORMULA-EXPORT.md`](active/FORMULA-EXPORT.md) | 函数总库导出/导入：函数 + 方案双 section、跨机迁移 + 分 section schema/checksum + 预览/备份/回滚 + 可选密码加密 | **P0–P4 + P3b 已落地（工作区）**：双 section、函数/方案上下文、方案勾选、AES-GCM 加密；Qt UI 已按 V3 视觉 + 居中窗口重构 |
 
 ---
 

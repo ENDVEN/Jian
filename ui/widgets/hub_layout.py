@@ -156,9 +156,10 @@ class HubLayout:
         # 控件全部**转挂到页面**（约定：widgets 模块只读写 `p.X`，本模块不留私有副本；
         # hub_flow 一律 `self.p.d_name` 这样访问 —— 挂错地方就是全段 AttributeError）
         for _name in ('search', 'cmb_src', 'cmb_sort', 'list_lay', 'btn_new', 'btn_checkall',
+                      'btn_tab_all', 'btn_tab_function', 'btn_tab_plan',
                       'btn_export', 'btn_import',
                       'lbl_stat', 'stack', 'd_name', 'd_src', 'd_state', 'd_meta',
-                      'd_segs_lay', 'd_refs', 'btn_edit', 'btn_send_market',
+                      'd_segs_title', 'd_segs_lay', 'd_refs', 'btn_edit', 'btn_send_market',
                       'btn_send_backtest', 'btn_send_scan', 'btn_copy', 'btn_delete',
                       'btn_cancel', 'btn_save', 'editor'):
             setattr(self.p, _name, getattr(self, _name))
@@ -173,6 +174,25 @@ class HubLayout:
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(8)
+
+        tabs = QHBoxLayout()
+        tabs.setSpacing(3)
+        self.btn_tab_all = QPushButton('全部')
+        self.btn_tab_function = QPushButton('函数')
+        self.btn_tab_plan = QPushButton('方案')
+        for button in (self.btn_tab_all, self.btn_tab_function, self.btn_tab_plan):
+            button.setCheckable(True)
+            button.setStyleSheet(
+                "QPushButton { border:0; background:transparent; color:#7A8491;"
+                " padding:7px 10px; border-radius:7px; font-size:11px; }"
+                "QPushButton:hover { background:#F2F5FA; }"
+                "QPushButton:checked { background:#EDF2FF; color:#2856D8; font-weight:600; }")
+        self.btn_tab_all.setChecked(True)
+        tabs.addWidget(self.btn_tab_all)
+        tabs.addWidget(self.btn_tab_function)
+        tabs.addWidget(self.btn_tab_plan)
+        tabs.addStretch(1)
+        lay.addLayout(tabs)
 
         self.search = QLineEdit()
         self.search.setPlaceholderText('搜索名称 / 参数 / 函数文本…')

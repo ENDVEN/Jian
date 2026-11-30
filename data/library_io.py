@@ -51,8 +51,8 @@ def _paths(formula_store=None, strategy_store=None, scan_store=None) -> LibraryP
 
 
 def collect_library(formula_store=None, strategy_store=None, scan_store=None,
-                    function_ids=None):
-    """收集当前三库的函数/方案；不写盘；可按函数 id 子集导出。"""
+                    function_ids=None, plan_ids=None):
+    """收集当前三库的函数/方案；不写盘；可按函数/方案 id 子集导出。"""
     formula_store = formula_store or get_formula_store()
     strategy_store = strategy_store or StrategyStore()
     scan_store = scan_store or get_scan_strategy_store()
@@ -63,6 +63,10 @@ def collect_library(formula_store=None, strategy_store=None, scan_store=None,
              for item in strategy_store.data.get("strategies", [])]
     plans += [plan_item_from_record("scan", item)
               for item in scan_store.data.get("strategies", [])]
+    if plan_ids is not None:
+        allowed_plans = {(str(kind), str(pid)) for kind, pid in plan_ids}
+        plans = [p for p in plans
+                 if (str(p.get("kind")), str(p.get("id"))) in allowed_plans]
     return functions, plans
 
 
@@ -71,9 +75,11 @@ def build_current_bundle(*, include_functions: bool = True,
                          app_version: str = "",
                          exported_at: str = "",
                          formula_store=None, strategy_store=None,
-                         scan_store=None, function_ids=None) -> dict:
+                         scan_store=None, function_ids=None,
+                         plan_ids=None) -> dict:
     functions, plans = collect_library(formula_store, strategy_store, scan_store,
-                                       function_ids=function_ids)
+                                       function_ids=function_ids,
+                                       plan_ids=plan_ids)
     return build_bundle(functions, plans, app_version=app_version or settings.APP_VERSION,
                         include_functions=include_functions,
                         include_plans=include_plans,

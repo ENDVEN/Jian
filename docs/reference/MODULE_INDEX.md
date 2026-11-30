@@ -72,7 +72,7 @@ verified: auto
 | `data/industry_store.py` | M2 结果表「细分行业」本地缓存 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 79 |
 | `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 84 |
 | `data/library_crypto.py` | 函数库迁移包的可选密码加密（AES-256-GCM + PBKDF2-HMAC-SHA256）。 | 7 | 120 |
-| `data/library_io.py` | 函数总库迁移包的 IO/落盘层（P2）：读取、备份、批量写入。 | 10 | 151 |
+| `data/library_io.py` | 函数总库迁移包的 IO/落盘层（P2）：读取、备份、批量写入。 | 10 | 157 |
 | `data/library_transfer.py` | 函数总库迁移包的**纯逻辑层**（P1 · 零 Qt / 零 IO）。 | 32 | 568 |
 | `data/market_db.py` | — | 3 | 296 |
 | `data/market_store.py` | 统一读门面（★2.05 / DATA-PLATFORM P1）。 | 1 | 50 |
@@ -126,8 +126,9 @@ verified: auto
 | `tests/ui_smoke/smoke_boot.py` | UI smoke 子集：离屏启动主窗口 + 惰性建页 + 组合页首次可见。 | 1 | 143 |
 | `tests/ui_smoke/test_desk_routes.py` | — | 1 | 14 |
 | `tests/ui_smoke/test_enrich_scheduler.py` | — | 1 | 21 |
+| `tests/ui_smoke/test_hub_context.py` | — | 3 | 51 |
 | `tests/ui_smoke/test_industry_pool_worker.py` | — | 1 | 20 |
-| `tests/ui_smoke/test_library_transfer_ui.py` | — | 3 | 56 |
+| `tests/ui_smoke/test_library_transfer_ui.py` | — | 4 | 102 |
 | `tests/ui_smoke/test_portfolio_etf.py` | — | 2 | 68 |
 | `tests/ui_smoke/test_scan_queue.py` | — | 2 | 49 |
 | `tests/unit/test_arch_perf.py` | — | 2 | 39 |
@@ -151,7 +152,7 @@ verified: auto
 | `tests/unit/test_fundamentals.py` | — | 2 | 77 |
 | `tests/unit/test_futures.py` | — | 7 | 182 |
 | `tests/unit/test_library_crypto.py` | — | 2 | 38 |
-| `tests/unit/test_library_io.py` | — | 5 | 104 |
+| `tests/unit/test_library_io.py` | — | 5 | 119 |
 | `tests/unit/test_library_transfer.py` | — | 5 | 148 |
 | `tests/unit/test_market_store.py` | — | 1 | 75 |
 | `tests/unit/test_planner.py` | — | 2 | 46 |
@@ -174,7 +175,7 @@ verified: auto
 | `ui/dialogs/formula_overlay.py` | 行情页「公式叠加」编辑器（§7-B3 P4/P5 · v6.8 支持多副图）。 | 2 | 259 |
 | `ui/dialogs/import_futures.py` | — | 1 | 171 |
 | `ui/dialogs/indicator_params.py` | `⚙` 指标参数窗口（v6.24 · §7-B8 R16）—— **内置项与用户配方共用同一个组件**。 | 2 | 240 |
-| `ui/dialogs/library_transfer.py` | 函数总库导出/导入的用户确认对话框（P2/P3）。 | 2 | 162 |
+| `ui/dialogs/library_transfer.py` | 函数总库导出/导入窗口（V3 Porcelain & Cobalt + V2 居中窗口）。 | 4 | 700 |
 | `ui/dialogs/list_manager.py` | — | 1 | 43 |
 | `ui/dialogs/manual_entry.py` | — | 1 | 181 |
 | `ui/dialogs/portfolio_edit.py` | 🧺 组合「编辑成分」对话框（★1.87 补漏：**手工增删改成分**）。 | 1 | 478 |
@@ -191,7 +192,7 @@ verified: auto
 | `ui/views/breadth_view.py` | 📊 M3「广度统计」—— 页面本体（§7-B1/B2 主案 STEP 5）。 | 1 | 330 |
 | `ui/views/dashboard.py` | — | 1 | 247 |
 | `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 973 |
-| `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 117 |
+| `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 131 |
 | `ui/views/param_sweep.py` | 🧪 参数研究 —— 页面装配（§7-B15 SW-5/6/7 · 薄壳 · ★v6.86 视觉返工版）。 | 1 | 397 |
 | `ui/views/portfolio_view.py` | 🧺 组合页（★1.85 / §7-B17 · **P0 已交付 + P1 净值/持仓**）。 | 2 | 1651 |
 | `ui/views/records.py` | — | 1 | 346 |
@@ -255,9 +256,9 @@ verified: auto
 | `ui/widgets/history_parts.py` | 运行历史页的**纯显示小件**（★2.04 / P2 拆件）。 | 3 | 169 |
 | `ui/widgets/hub_editor.py` | ƒ 函数总库的**编辑器**（★1.61 / §7-B16 · H2 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 165 |
 | `ui/widgets/hub_float_list.py` | 浮窗里的**统一列表**：本页方案 + 函数资产（★1.61 / §7-B16 · H7「用户实测后重做交互」）。 | 1 | 387 |
-| `ui/widgets/hub_flow.py` | ƒ 函数总库的**行为层**（★1.61 / §7-B16 · H2；约定同 scan_flow：状态在页面，行为在这）。 | 3 | 361 |
+| `ui/widgets/hub_flow.py` | ƒ 函数总库的**行为层**（★1.61 / §7-B16 · H2；约定同 scan_flow：状态在页面，行为在这）。 | 3 | 538 |
 | `ui/widgets/hub_latest.py` | 「总库有更新版」的**提示 + 显式更新**（★1.61 / §7-B16 H4 · 两处桥接共用一份口径）。 | 1 | 81 |
-| `ui/widgets/hub_layout.py` | ƒ 函数总库的**版式装配**（★1.61 / §7-B16 · H2 · 设计稿 = `design/1.60-formula-hub/a-双栏管理台`）。 | 7 | 328 |
+| `ui/widgets/hub_layout.py` | ƒ 函数总库的**版式装配**（★1.61 / §7-B16 · H2 · 设计稿 = `design/1.60-formula-hub/a-双栏管理台`）。 | 7 | 347 |
 | `ui/widgets/indicator_panes.py` | 行情页「内置副图」的内容构建（v6.8 从当时的 `ui/views/market.py` 搬出，SRP）。 | 2 | 36 |
 | `ui/widgets/kpi_card.py` | 小号 KPI 卡的**唯一实现**（★R1：从 `scan_result` 抽出来，给参数研究页共用）。 | 3 | 49 |
 | `ui/widgets/layer_model.py` | 配方库 / 图层的**单一真源**（v6.24 · §7-B8 R13/R5）—— **零 Qt、纯数据 + 纯规则**。 | 4 | 337 |
@@ -306,4 +307,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 292 个 .py 文件。
+> 共 293 个 .py 文件。
