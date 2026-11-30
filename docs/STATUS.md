@@ -18,9 +18,9 @@ verified: 2026-11-27
 | 项 | 值 |
 |---|---|
 | 版本 | **2.20**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.20 文档：CI全绿` |
+| HEAD | 本版提交（`git log -1`）· `2.20 A股审计收口` |
 | 推送 | ✅ **已推送**（origin/main 已对齐） |
-| 工作区 | ✅ 干净（2.20 提交后） |
+| 工作区 | ✅ 干净（2.20 收口提交后） |
 | 最近三版 | `2.20` 全历史审计 / CI修正 · `2.19` 除权审计 / ETF试点 · `2.18` 数据修复 / 质量体检 / 快照压实 |
 
 ---
@@ -80,17 +80,18 @@ verified: 2026-11-27
 - **P5 corporate_action 设计与只读审计**（2.19）：实测 504 对 qfq/raw 中 raw 滞后、比率跳变 72–536 次，已拍板**不能用 qfq/raw 反推**；新增 `data/corporate_action.py` + `scripts/audit_corporate_actions.py`，输出覆盖/跳变/ETF meta，零写盘、零联网。
 - **东财 A 股分红送配试跑**（2.19 结论）：600000/601398 与巨潮逐日一致；300750 漏 2025-01-24 特别分红、2024-04-30 金额不一致；000001/000002 仅远古日期有差异。结论：**东财 A 股暂不作为事件真源，A 股待定；先只做 ETF**。
 - **ETF 事件审计试点**（2.19）：`data/etf_action_audit.py` + `scripts/audit_etf_actions.py`；510050 18 个事件 / 5288 个共同行、510300 14 个事件 / 3523 个共同行，重建 qfq 与本地 qfq **max_abs_diff=0**。证明 ETF 本地复权链路自洽。
-- **A 股巨潮只读审计**（工作区）：`data/stock_action_audit.py` + `scripts/audit_stock_actions.py`；20 只样本 20/20 成功，513 个事件；raw 仅覆盖 2016 年起，202/513 个事件可验证，5 个事件在 raw 之后。只读，不落事件表、不改 qfq。
-- **A 股单只全历史审计**（工作区）：`--full --symbols` 可按上市日拉取 raw/qfq + 巨潮分红 + 股本变动 + 配股方案；600000（1999 起，26 分红事件 / 76 公司行为）状态为 `attributed_only`，000001（1991 起，29 分红事件 / 67 公司行为）状态为 `data_quality_warning`；**没有 A 股样本达到 `verified`**。
+- **A 股巨潮只读审计**（2.20 收口）：`data/stock_action_audit.py` + `scripts/audit_stock_actions.py`；20 只样本 20/20 成功，513 个事件；raw 仅覆盖 2016 年起，202/513 个事件可验证，5 个事件在 raw 之后。只读，不落事件表、不改 qfq。
+- **A 股单只全历史审计**（2.20 收口）：`--full --symbols` 可按上市日拉取 raw/qfq + 巨潮分红 + 股本变动 + 配股方案；600000（1999 起，26 分红事件 / 76 公司行为）状态为 `attributed_only`，000001（1991 起，29 分红事件 / 67 公司行为）状态为 `data_quality_warning`；**没有 A 股样本达到 `verified`**。
 - **非分红公司行为源已接入**：`stock_share_change_cninfo` 解释股权分置/送转/增发，`stock_allotment_cninfo` 解释配股；早期低价 qfq 舍入与单日反转坏价分别单独归类。只做审计，不生成/改写 qfq。
 - **状态语义已拆分**：`coverage_ok`（只覆盖统计）/ `attributed_only`（归因但因子未全验证）/ `data_quality_warning`（精度或坏价）/ `factor_mismatch` / `unresolved` / `verified`（仅完全对齐且无告警）。
 - **CI 修正**（2.20）：unit job 不装 PyQt，`test_etf_feed` 只跳过 DeskData 路由一条，`test_portfolio_etf` 整组跳过；GitHub 2.20 四 job 全绿，unit 3.12 **198 通过 + 2 skip**。
+- **A 股审计最终边界**：只读审计，不落 `corporate_action`、不建 factor 表、不生成/改写 qfq；A 股没有 `verified` 样本。
 
 ### 当前下一步
-1. **A 股全历史审计收口**：保持 `attributed_only` / `data_quality_warning` 的真实语义，不把“能解释”说成“已验证”；不落事件表、不改 qfq；
-2. **测试分层后续**：把旧 `smoke_*.py` 的可稳定片段继续搬进 `ui_smoke/`；
-3. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源；
-4. 等出现真实自动候选后，再做一次受控单文件实机演练。
+1. **测试分层后续**：把旧 `smoke_*.py` 的可稳定片段继续搬进 `ui_smoke/`；
+2. **TEST-HARNESS 剩余**：2 个 `ScanWorker` 来源；
+3. **P5 收尾**：冷热分层暂不做（数据量仅 228MB）；等真实自动候选后做一次受控修复演练；
+4. **分钟线/港股**按之前口径暂缓。
 
 ### 分钟线（P4-5）口径已澄清，暂缓实现
 - 只做 **5 / 15 / 30 / 60 分钟**，**不做 1 分钟**（数据量过大）；

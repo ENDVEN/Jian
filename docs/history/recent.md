@@ -576,4 +576,5 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - 状态语义拆分：`coverage_ok` / `attributed_only` / `data_quality_warning` / `factor_mismatch` / `unresolved` / `verified`；
 - 600000=`attributed_only`（股改只归因、因子未全验证），000001=`data_quality_warning`；没有 A 股 `verified`。仍不落事件表、不生成 qfq。
 - CI 修正：GitHub unit job 不装 PyQt，`test_etf_feed` 的 DeskData 路由测试与 `test_portfolio_etf` 整组在无 PyQt 时明确 skip；CI 3.12 实测 198 通过 + 2 skip，不再 ImportError；
-- GitHub 2.20 四 job 全绿（static / unit / integration / ui_smoke）。
+- GitHub 2.20 四 job 全绿（static / unit / integration / ui_smoke）；
+- A 股审计收口（2026-11-30 用户拍板）：保持只读，不建事件表/factor 表、不改 qfq；600000=`attributed_only`、000001=`data_quality_warning`，无 `verified` 样本。

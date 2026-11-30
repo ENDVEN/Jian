@@ -726,22 +726,21 @@ adjust_factor/               # 可选：事件级因子，不存全量日频因�
 3. [x] **ETF 先行**：用 `fund_etf_dividend_sina` + 原始日线，做只读事件构建器/审计；
    - 510050：18 事件 / 5288 共同行；510300：14 事件 / 3523 共同行；
    - 重建 qfq 与本地 qfq **max_abs_diff=0**，证明现有 ETF 复权链路自洽；
-4. [ ] ETF 通过后再建 `corporate_action/<symbol>.parquet`，先只读消费；
+4. [x] ETF 通过后**决定只读，不建** `corporate_action/<symbol>.parquet`；
 5. [x] A 股只读样本：巨潮 20/20 成功、513 事件；raw 覆盖内 202、raw 之后 5；
-   - raw 仅 2016 起、qfq 从 2010 起 ⇒ 早期事件不可验证；**事件表仍不落盘**；
+   - raw 仅 2016 起、qfq 从 2010 起 ⇒ 早期事件不可验证；**事件表不落盘**；
    - 新增单只全历史模式：600000/000001 可从上市日取 raw/qfq，事件全定位；
    - 600000 在 2006-05-12 的 30% 跳变由巨潮股本变动“股权分置”解释；000001 配股/送转由配股方案与股本变动解释；
    - 接入 `stock_share_change_cninfo` / `stock_allotment_cninfo`；低价 qfq 舍入、单日反转坏价单独归类；
    - 状态拆分：`coverage_ok` / `attributed_only` / `data_quality_warning` / `factor_mismatch` / `unresolved` / `verified`；
    - 600000=`attributed_only`，000001=`data_quality_warning`，没有 A 股 `verified`；仍只审计，不落事件表、不生成/改写 qfq。
 
-**待拍板**
+**收口决定（2026-11-30 用户拍板）**
 
-1. 首选数据源：交易所官方 vs 东财分红送配；
-2. 范围：先 A 股 + ETF，还是只先 ETF；
-3. 配股/拆分是否纳入第一版；
-4. 因子计算口径：等比前复权（与现有新浪历史一致）还是其他；
-5. 是否接受 `corporate_action` 先作为“审计层”，暂不改 qfq 读路径。
+1. A 股保持只读审计；不建事件表、不建 factor 表、不改 qfq 读路径；
+2. ETF 也只读审计，不落事件表；
+3. 后续只有在出现明确需求且官方因子/公司行为源可验证时，才重新讨论落表；
+4. 下一步转测试分层后续 / TEST-HARNESS 剩余。
 
 ---
 
@@ -855,7 +854,8 @@ adjust_factor/               # 可选：事件级因子，不存全量日频因�
   - [x] 快照压实后端/CLI：默认 dry-run，旧快照只移到 `compaction_backups`，不直接删
   - [x] corporate_action 设计：事件表 + 事件级 factor；明确禁止用 qfq/raw 反推
   - [x] corporate_action 只读审计：`data/corporate_action.py` + CLI；覆盖/跳变/ETF meta，零写盘
-  - [ ] 选事件数据源并做 20–100 只样本核对 / 冷热分层（数据量仅 228MB，暂不做） / 受控实机演练（等真实自动候选）
+  - [x] 事件源核对与 A 股全历史只读审计收口（2.20；不落事件表、不改 qfq）
+  - [ ] 冷热分层（数据量仅 228MB，暂不做） / 受控实机演练（等真实自动候选）
 
 ---
 
