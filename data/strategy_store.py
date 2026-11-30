@@ -21,8 +21,8 @@ _STRATEGY_FILE = "backtest_strategies.json"
 
 
 class StrategyStore:
-    def __init__(self):
-        self.path = os.path.join(settings.USER_DATA_DIR, _STRATEGY_FILE)
+    def __init__(self, path: str = None):
+        self.path = path or os.path.join(settings.USER_DATA_DIR, _STRATEGY_FILE)
         self.data = {"strategies": [], "results": {}}
         self.load()
 
@@ -39,15 +39,17 @@ class StrategyStore:
         else:
             self.data = {"strategies": [], "results": {}}
 
-    def save(self):
+    def save(self) -> bool:
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         tmp = self.path + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(self.data, f, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
+            return True
         except OSError as e:
             print(f"策略库写入失败: {e}")
+            return False
 
     # ---------------- 策略 CRUD ----------------
     def list_strategies(self):
@@ -75,6 +77,20 @@ class StrategyStore:
         self.data["strategies"].append(strategy)
         self.save()
         return strategy["id"]
+
+    def import_items(self, items: list[dict]) -> bool:
+        """批量导入已校验的 M1 方案；保留已有 results，不在这里做安全校验。"""
+        for item in items or []:
+            payload = dict(item.get("payload") or {})
+            record = {
+                "id": item.get("id"),
+                "name": item.get("name"),
+                "created_at": item.get("created_at") or "",
+                "updated_at": item.get("updated_at") or "",
+            }
+            record.update(payload)
+            self.data["strategies"].append(record)
+        return self.save()
 
     def delete(self, strategy_id: str) -> bool:
         before = len(self.data["strategies"])

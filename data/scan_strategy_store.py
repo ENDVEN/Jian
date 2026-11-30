@@ -30,8 +30,8 @@ _CONFIG_KEYS = ("scope", "index_code", "formula", "params", "thresholds", "adjus
 class ScanStrategyStore:
     """筛选方案库（CRUD，按名字唯一）。"""
 
-    def __init__(self):
-        self.path = os.path.join(settings.USER_DATA_DIR, _STRATEGY_FILE)
+    def __init__(self, path: str = None):
+        self.path = path or os.path.join(settings.USER_DATA_DIR, _STRATEGY_FILE)
         self.data = {"strategies": []}
         self.load()
 
@@ -87,6 +87,21 @@ class ScanStrategyStore:
         self.data["strategies"].append(strategy)
         self.save()
         return strategy["id"]
+
+    def import_items(self, items: list[dict]) -> bool:
+        """批量导入已校验的 M2/M3 方案；不在这里做安全校验。"""
+        for item in items or []:
+            payload = dict(item.get("payload") or {})
+            config = dict(payload.get("config") or {})
+            record = {
+                "id": item.get("id"),
+                "name": item.get("name"),
+                "config": config,
+                "created_at": item.get("created_at") or "",
+                "updated_at": item.get("updated_at") or "",
+            }
+            self.data["strategies"].append(record)
+        return self.save()
 
     def delete(self, strategy_id: str) -> bool:
         before = len(self.data["strategies"])

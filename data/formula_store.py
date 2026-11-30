@@ -246,6 +246,24 @@ class FormulaStore:
         self.save()
         return clean
 
+    def import_items(self, items: list[dict]) -> bool:
+        """批量导入**已由 library_transfer 校验过**的资产；一次原子写。
+
+        只用于迁移包导入；不在这里重新做文件级安全校验。
+        同名/同 id 冲突已在导入计划阶段处理。
+        """
+        for payload in items or []:
+            formula = make_formula(
+                payload.get("name"), payload.get("segments"),
+                params_text=payload.get("params_text"),
+                source=payload.get("source"),
+                formula_id=payload.get("id"))
+            formula["created_at"] = str(payload.get("created_at") or formula["created_at"])
+            formula["updated_at"] = str(payload.get("updated_at") or formula["updated_at"])
+            formula["used_at"] = ""
+            self.formulas.append(formula)
+        return self.save()
+
     def touch(self, formula_id: str) -> bool:
         """记录"这次用过了"（载入即更新 `used_at`）——也是自动恢复的依据。"""
         formula = self.get(formula_id)

@@ -156,6 +156,7 @@ class HubLayout:
         # 控件全部**转挂到页面**（约定：widgets 模块只读写 `p.X`，本模块不留私有副本；
         # hub_flow 一律 `self.p.d_name` 这样访问 —— 挂错地方就是全段 AttributeError）
         for _name in ('search', 'cmb_src', 'cmb_sort', 'list_lay', 'btn_new', 'btn_checkall',
+                      'btn_export', 'btn_import',
                       'lbl_stat', 'stack', 'd_name', 'd_src', 'd_state', 'd_meta',
                       'd_segs_lay', 'd_refs', 'btn_edit', 'btn_send_market',
                       'btn_send_backtest', 'btn_send_scan', 'btn_copy', 'btn_delete',
@@ -212,9 +213,21 @@ class HubLayout:
         self.btn_checkall = QPushButton('🩺 全库体检')
         self.btn_checkall.setStyleSheet(OUTLINE_QSS)
         self.btn_checkall.setToolTip('对全部资产跑一遍真引擎语法体检（纯计算，毫秒级）')
+        self.btn_export = QPushButton('↗ 导出')
+        self.btn_export.setStyleSheet(OUTLINE_QSS)
+        self.btn_export.setToolTip('把函数和方案打包成一个 .jianlib.json')
+        self.btn_import = QPushButton('↘ 导入')
+        self.btn_import.setStyleSheet(OUTLINE_QSS)
+        self.btn_import.setToolTip('预览校验后再导入函数/方案')
         row.addWidget(self.btn_new)
         row.addWidget(self.btn_checkall)
         lay.addLayout(row)
+
+        transfer = QHBoxLayout()
+        transfer.addWidget(self.btn_export)
+        transfer.addWidget(self.btn_import)
+        transfer.addStretch(1)
+        lay.addLayout(transfer)
 
         self.lbl_stat = QLabel('')
         self.lbl_stat.setStyleSheet("font-size:11.5px; color:#8A94A6;")

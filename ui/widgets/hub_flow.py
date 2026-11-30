@@ -7,12 +7,23 @@
 """
 from __future__ import annotations
 
-from PyQt6.QtWidgets import QInputDialog, QLabel, QMessageBox
+import time
+from pathlib import Path
+
+from PyQt6.QtWidgets import (QFileDialog, QInputDialog, QLabel, QLineEdit,
+                             QMessageBox)
 
 from data import hub_assets
 from data.formula_store import SOURCE_LABELS, get_formula_store
 from data.hub_migration import ensure_hub_migration
+from data.library_crypto import CryptoError, decrypt_bundle, encrypt_bundle, is_encrypted
+from data.library_io import (apply_import, build_current_bundle, collect_library,
+                             write_bundle_file)
+from data.library_transfer import TransferError, parse_bundle, plan_import
+from data.scan_strategy_store import get_scan_strategy_store
+from data.strategy_store import StrategyStore
 from ui.dialogs.formula_overlay import TARGET_CHOICES
+from ui.dialogs.library_transfer import LibraryExportDialog, LibraryImportDialog
 from ui.widgets.hub_layout import HubItem, build_asset_row, build_segment_card
 
 _SRC_FILTER = {  # 来源筛选值 → (资产 source 值, 空态文案)
@@ -272,6 +283,108 @@ class HubFlow:
         self.p.say(f'🩺 全库体检完成：{len(store.all())} 个函数，'
                    f'{n_err} 个语法错误、{n_warn} 个非阻断提示'
                    + ('—— 列表已标 ✗/⚠' if (n_err or n_warn) else ''))
+
+    # ---------------- 导出 / 导入（P2）----------------
+    def export_library(self) -> None:
+        """选择 section/范围/密码 → 构建文件；**不直接 json.dump**（走 library_io）。"""
+        try:
+            functions, plans = collect_library()
+            filtered = self._assets()
+        except Exception as e:  # noqa: BLE001
+            self.p.say(f'⚠ 读取函数/方案失败：{type(e).__name__}: {e}')
+            return
+        selected = self.store().get(self._selected_id)
+        selected_label = str(selected.get('name') or '') if selected else ''
+        n_bt = sum(1 for x in plans if x.get('kind') == 'backtest')
+        n_scan = sum(1 for x in plans if x.get('kind') == 'scan')
+        dlg = LibraryExportDialog(
+            self.p, len(functions), len(filtered), selected_label, n_bt, n_scan)
+        if not dlg.exec():
+            return
+        include_functions, include_plans, scope, password = dlg.selection()
+        path, _ = QFileDialog.getSaveFileName(
+            self.p, '导出函数库',
+            f'jian_library_{time.strftime("%Y%m%d")}.jianlib.json',
+            'Jian 函数库 (*.jianlib.json);;JSON (*.json)')
+        if not path:
+            return
+        function_ids = None
+        if include_functions and scope == 'filtered':
+            function_ids = [str(a.get('id')) for a in filtered]
+        elif include_functions and scope == 'selected':
+            if not self._selected_id:
+                self.p.say('⚠ 当前没有选中函数')
+                return
+            function_ids = [self._selected_id]
+        try:
+            bundle = build_current_bundle(
+                include_functions=include_functions,
+                include_plans=include_plans,
+                app_version='', exported_at='', function_ids=function_ids)
+            if password:
+                bundle = encrypt_bundle(bundle, password)
+            write_bundle_file(path, bundle)
+        except (TransferError, CryptoError, OSError, ValueError) as e:
+            self.p.say(f'⚠ 导出失败：{e}')
+            return
+        n_f = (len(function_ids) if include_functions and function_ids is not None
+               else len(functions) if include_functions else 0)
+        n_p = len(plans) if include_plans else 0
+        extra = '（密码加密）' if password else ''
+        self.p.say(f'✅ 已导出函数 {n_f} 条、方案 {n_p} 条{extra} → {path}')
+
+    def import_library(self) -> None:
+        """选文件 → 必要时解密 → 预览 → 用户确认 → 备份后分区导入。"""
+        path, _ = QFileDialog.getOpenFileName(
+            self.p, '导入函数库', '', 'Jian 函数库 (*.jianlib.json);;JSON (*.json)')
+        if not path:
+            return
+        try:
+            raw = Path(path).read_bytes()
+        except OSError as e:
+            QMessageBox.warning(self.p, '无法导入', f'文件无法读取：{e}')
+            return
+        if is_encrypted(raw):
+            password, ok = QInputDialog.getText(
+                self.p, '加密函数库', '请输入导出时设置的密码：',
+                QLineEdit.EchoMode.Password)
+            if not ok:
+                return
+            try:
+                raw = decrypt_bundle(raw, password)
+            except CryptoError as e:
+                QMessageBox.warning(self.p, '无法解密', str(e))
+                return
+        report = parse_bundle(raw)
+        if not report.envelope_ok:
+            QMessageBox.warning(self.p, '无法导入', report.error or '文件不是有效的函数库包')
+            return
+        try:
+            existing_functions, existing_plans = collect_library()
+            plan = plan_import(report, existing_functions=existing_functions,
+                               existing_plans=existing_plans)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self.p, '无法导入', f'{type(e).__name__}: {e}')
+            return
+        dlg = LibraryImportDialog(self.p, report, plan)
+        if not dlg.exec():
+            return
+        include_functions, include_plans = dlg.selection()
+        if not include_functions and not include_plans:
+            return
+        applied = apply_import(
+            plan, include_functions=include_functions,
+            include_plans=include_plans,
+            formula_store=self.store(),
+            strategy_store=StrategyStore(),
+            scan_store=get_scan_strategy_store())
+        self.refresh()
+        if applied.errors:
+            self.p.say('⚠ 导入未完全成功：' + '；'.join(applied.errors)
+                       + (f'；备份：{applied.backup_dir}' if applied.backup_dir else ''))
+            return
+        self.p.say(f'✅ 导入完成：函数 {applied.functions_imported} 条、'
+                   f'方案 {applied.plans_imported} 条；备份：{applied.backup_dir}')
 
     # ---------------- 送 ↗（只切页+回填，绝不运行）----------------
     def send(self, target: str) -> None:

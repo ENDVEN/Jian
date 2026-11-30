@@ -3,7 +3,7 @@ status: active
 topic: 计划总表（哪份方案书是"在途"、哪份已经完成）
 read_when: 找"现在有哪几件事在办"或"某份方案书还算不算数"
 skip_if: 只想改一个具体文件（直接看 CODEMAP）
-verified: 2026-11-27
+verified: 2026-11-30
 ---
 
 # 计划总表（唯一清单）
@@ -17,14 +17,15 @@ verified: 2026-11-27
 
 ---
 
-## 一、在途（active · 四件）
+## 一、在途（active · 五件）
 
 | 计划 | 一句话 | 状态 |
 |---|---|---|
 | [`active/DATA-PLATFORM.md`](active/DATA-PLATFORM.md) | 数据底层平台与下载提速：provider 抽象 / 日更批量快照 / 目录与调度 / 存储 benchmark / 资产扩展 | **P1/P2 完成 + 2.09 日更覆盖**；P3 完成（2.11）；**P4-1 完成（2.13）**；**P4-2 完成**（数据层/入口/M2/组合）；**P4-4 完成（2.15）**（期货独立分区 + 动态主连/合约名册）· **P5 质量体检/修复/快照压实（2.18）** |
 | [`active/ETF-LOF.md`](active/ETF-LOF.md) | 场内 ETF/LOF 接入：`etf_daily` 独立分区 · 基金代码路由 · 名册分表 · **本地等比前复权补跳空** · 不进 A 股扫描/广度 | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） |
 | [`active/ARCH-PERF.md`](active/ARCH-PERF.md) | 架构与启动性能：4.05s → ≤2.2s 的 P0 四件 + 测试分层 + 文档分卷 | **P0 已完成**（2.03）；**P1 已完成（2.16：启动 1.53–1.75s）**；**P2 测试分层首段已完成（2.17）** |
-| [`active/TEST-HARNESS.md`](active/TEST-HARNESS.md) | 测试基建：overlay 偶发 fastfail（`0xC0000409`）与"跑完不退出"的根因排查 | **进行中**：fastfail 已修复（10/10 绿）；挂死已复现并收口（硬退出 + 通用线程收尾），2 个 `ScanWorker` 来源另立 |
+| [`active/TEST-HARNESS.md`](active/TEST-HARNESS.md) | 测试基建：overlay 偶发 fastfail（`0xC0000409`）与"跑完不退出"的根因排查 | **已收口（2.22）**：fastfail 修复；挂死改硬退出；2 个 `ScanWorker` 来源已定位并修复 |
+| [`active/FORMULA-EXPORT.md`](active/FORMULA-EXPORT.md) | 函数总库导出/导入：函数 + 方案双 section、跨机迁移 + 分 section schema/checksum + 预览/备份/回滚 + 可选密码加密 | **P0–P4 已落地（工作区）**：双 section、UI/备份、函数筛选/选中、AES-GCM 加密；方案子集 P3b 后续 |
 
 ---
 

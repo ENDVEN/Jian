@@ -570,6 +570,15 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - 旧 16.4k 行冒烟明确只做发布前全量回归，不再继续拆分搬迁；
 - 分层边界写入 `tests/README.md`：unit 不碰 Qt、integration 不碰 Qt/网络、ui_smoke 不读真实用户目录。
 
+## ★2.23 · 函数库导出/导入 + 加密（2026-11-30 提交，未推送）
+
+- 一个 `.jianlib.json` 带函数 + 方案两个独立 section；分 section schema/checksum/导入；
+- 方案只带定义，不带 `results`；引用 `asset_id` 自动重映射，找不到时清引用保留快照；
+- 导入前双 section 预览，三库自动备份，函数/方案失败分区恢复；
+- 导出支持全部 / 当前筛选 / 当前选中函数；方案仍全量（P3b 待做）；
+- 可选密码加密：PBKDF2-HMAC-SHA256 + AES-256-GCM，密码至少 8 位；忘记密码不可恢复，加密不是 DRM；
+- unit 223 / integration 3 / ui_smoke 13+8、overlay 1290/0。
+
 ## ★2.22 · 测试收口 / 回滚 / 行业覆盖（2026-11-30 提交）
 
 ### TEST-HARNESS ScanWorker

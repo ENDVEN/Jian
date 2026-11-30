@@ -55,6 +55,8 @@ class FormulaHubView(QWidget):
         self.cmb_sort.currentIndexChanged.connect(self._on_sort)
         self.btn_new.clicked.connect(self._flow.new_asset)
         self.btn_checkall.clicked.connect(self._flow.check_all)
+        self.btn_export.clicked.connect(self._flow.export_library)
+        self.btn_import.clicked.connect(self._flow.import_library)
         self.btn_edit.clicked.connect(self._flow.edit)
         self.btn_cancel.clicked.connect(self._flow.cancel_edit)
         self.btn_save.clicked.connect(self._flow.save)
