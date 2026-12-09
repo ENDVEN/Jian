@@ -1,5 +1,5 @@
 {
-  "version": "2.26",
-  "notes": "这一版重构参数研究页：\n· 结论优先，顶部切块全景改为左栏“区间详情”弹窗；\n· 个股模式隐藏池化，组合模式显示组合摘要与明细；\n· 四张图表宽窗独立卡片、窄窗自动单图切换，可手动覆盖；\n· 恢复散点滚轮缩放，热力图悬停读数移入卡片；\n· 候选表默认 Top 5，成本输入加宽且结果跑完自动展开；\n· 全局自定义标题栏，支持拖拽和窗口控制。",
+  "version": "2.27",
+  "notes": "这一版统一提交命名与版本递增：\n· 新增 scripts/version_commit.py，自动生成版本号并同步三处；\n· 补登记提交纪律与模块索引；\n· CI unit/integration 补装 cryptography 依赖。",
   "url": "https://github.com/ENDVEN/Jian/releases"
 }

@@ -15,6 +15,7 @@ APP_NAME = "Jian - 专业交易复盘系统"
 # ★ v6.16 起版本号**统一跟随 git**（用户 2026-09-15 拍板）：版本号 == 最近一次 push 的
 #   **commit message 首词**（形如 `1.22`），每次 push 递增 **0.01**（1.22 → 1.23 → …）。
 #   三处必须同步（§9-A）：① git commit message 首词；② 本常量；③ 仓库根 `version.json`。
+#   自动提交：py scripts/version_commit.py "短词组 短词组" [--push]（自动 +0.01 并同步三处）。
 #   1.21 = §7-B5「回测成交真实性」（三档成交时点 + T+1 硬约束 + 用户指引）。
 #   1.22 = 回测页 UI 重构（摘要条 + 右侧遮罩抽屉 + 结果区吃满）+ §9-L 模块拆分收官。
 #   1.23 = 行情工作台版式收口（§7-B6：顶栏两行 + 图标轨/可折起左栏 + 常驻读数条
@@ -279,8 +280,7 @@ APP_NAME = "Jian - 专业交易复盘系统"
 #          ② flaky 真根因：QTest.mouseMove = NoButton hover + 1px 线条差半像素点不中 ⇒
 #             合成 QMouseEvent(buttons=LeftButton) + ±1px 落点容差（5 次全失败才判红）。
 # ⚠ 必须与仓库根目录 version.json 保持同步：自动更新以二者比对为准（见 core/updater.py）
-APP_VERSION = "2.26"
-
+APP_VERSION = "2.27"
 # ==========================================
 # 界面配置 (UI Settings)
 # ==========================================

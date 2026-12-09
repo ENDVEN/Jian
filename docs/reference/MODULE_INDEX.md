@@ -14,7 +14,7 @@ verified: auto
 | 文件 | 一句话 | 顶层符号 | 行数 |
 |---|---|---|---|
 | `config/__init__.py` | — | 0 | 0 |
-| `config/settings.py` | — | 0 | 332 |
+| `config/settings.py` | — | 0 | 333 |
 | `core/__init__.py` | — | 0 | 0 |
 | `core/analyzer.py` | — | 1 | 110 |
 | `core/backtest.py` | 单股事件模式回测引擎 (A股仅做多 LONG)。 | 14 | 558 |
@@ -115,6 +115,7 @@ verified: auto
 | `scripts/repair_data.py` | P5 数据修复入口（默认只预演，不写盘）。 | 1 | 106 |
 | `scripts/repair_history.py` | 旧版日线修复脚本（已退役）。 | 1 | 103 |
 | `scripts/sync_roster.py` | — | 2 | 48 |
+| `scripts/version_commit.py` | 版本号自动递增提交：py scripts/version_commit.py "短词组 短词组" [--push]。 | 8 | 152 |
 | `tests/__init__.py` | — | 0 | 0 |
 | `tests/integration/__init__.py` | — | 0 | 0 |
 | `tests/integration/test_data_pipeline.py` | Integration 层：真实数据湖 + 同步门面 + 多模块，但**不碰网络、不碰用户目录**。 | 2 | 65 |
@@ -310,4 +311,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 296 个 .py 文件。
+> 共 297 个 .py 文件。

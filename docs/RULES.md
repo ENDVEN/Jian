@@ -27,12 +27,12 @@ verified: 2026-11-27
 
 | 项 | 值 |
 |---|---|
-| APP 版本 | **`2.26`**（三处同步 §9-A）。**版本详情不抄在这里** —— 见 `docs/STATUS.md` §1 与 `docs/history/recent.md`。 |
-| 上一版记录（滚动） | **`2.25`** V8 启动崩溃修复 · **`2.24`** 函数库 UI 重构 / 方案上下文 · 更早见 `docs/history/recent.md`。 |
+| APP 版本 | **`2.27`**（三处同步 §9-A）。**版本详情不抄在这里** —— 见 `docs/STATUS.md` §1 与 `docs/history/recent.md`。 |
+| 上一版记录（滚动） | **2.26** 文档：宽基份额专题计划 · 更早见 `docs/history/recent.md`。 |
 | 文档版本 | **v6.88** 之后未再单独立版；文档纪律见 §10-14（唯一硬指标：本文件 < 100,000 字符）。 |
-| 最近三版 | **`2.26`** 参数研究 UX 重构 · **`2.25`** V8 启动崩溃修复 · **`2.24`** 函数库 UI 重构 / 方案上下文 |
+| 最近三版 | **2.27** 版本脚本 索引更新 CI补依赖 · **2.26** 文档：宽基份额专题计划 · 更早见 `docs/history/recent.md`。 |
 | **当前主线** | **以 `docs/STATUS.md` §4 为准**（本快照不抄顺序）。2026-11-06 起：**P4 资产扩展**（ETF/LOF ✅ → 财报/估值 ✅ → 期货 ✅ → 港股（暂缓）/分钟）。 |
-| **断点** | **v2.26 已提交、待推送**（2026-12-09）= 参数研究 UX 重构：结论优先、区间详情、个股隐藏池化、Top 5、成本加宽/自动展开、组合摘要；四图宽窗独立卡片 / 窄窗自动单图并可手动覆盖；热力图悬停读数、散点滚轮缩放；全局自定义标题栏支持拖拽/窗口控制。**按用户要求暂不 push**。A 股审计保持只读，不落事件表/factor 表、不改 qfq。真实数据未写盘。分钟线暂缓。**下一步** = 用户实际窗口验收 + 双机实测。 |
+| **断点** | **v2.27 已提交、待推送（2026-12-10）= 版本脚本 索引更新 CI补依赖。A 股审计保持只读，不落事件表/factor 表、不改 qfq。真实数据未写盘。分钟线暂缓。**下一步** = 用户实际窗口验收 + 双机实测。 |
 | ⏭ 最高优先级（并行） | **参数研究 UX 收口（P2/P3）**；用户双机实测；B17 组合/行业覆盖后续；全市场只做渐进续抓，不硬打 56 页。真实自动候选出现后再补一次受控单文件演练。 |
 | 已知/备忘 | 样板底部指数状态栏**不做** · 卡片右上数字角标**不做**（用户 2026-10-27）· `portfolio_view.py` 纯显示件已拆 `ui/widgets/portfolio_parts.py`，`_build` / `_render_p1` 仍待拆（行数见 CODEMAP）· **市值权重 = 编辑时快照**（不是逐日重算；改完点「确定」才落盘）。 |
 | 待决 | **用户 2026-10-28 / 2026-11-03：不许私自提交** —— 版本号与提交时机由用户拍板。 |
@@ -247,7 +247,7 @@ Jian/                    # 根目录只留"门面"（§10-13 白名单）
     **仍是全 app 唯一 QThread 处**；新增 worker 按领域放对应 `workers_*.py`，不要再回填门面）>
   ⚠ `ui/download_hub.py` **429**（★1.59 / §7-B14 批2：过渡**再导出已撤** —— 外部一律直连
     `ui/download_jobs`（DownloadJob / 状态常量 / SingleSyncGate / hub_of），hub 本体只留
-    “排队 + 串行执行 + 广播” + 孤儿自清 / 续传幂等；**重回红榜，勿再往里堆**）>
+    "排队 + 串行执行 + 广播" + 孤儿自清 / 续传幂等；**重回红榜，勿再往里堆**）>
   ⚠ `ui/widgets/breadth_flow.py`（行数见 §4）（★v1.46 纠偏：§7-B12 之后长期未测；收口时与
     `scan_flow` 一起把"范围解析→体检接线→重跑等待"收进 `ReadinessFlow`）>
   ⚠ `ui/widgets/scan_flow.py` **763**（★2.04 拆出 `scan_enrich_flow.py`；★v1.46 纠偏 + ★v6.69 行业每批 3 页/退避守卫/失败回执收口；
@@ -432,15 +432,15 @@ Jian/                    # 根目录只留"门面"（§10-13 白名单）
    旧形态（模态弹窗 + `SyncWorker(parent=弹窗)`）已退役 —— 它同时造成"界面被冻"与"窗口不能关"。
 2. **进度真源只有一份**：`job_progress/job_failed/job_finished` 广播，下载条、队列面板、
    M2/M3 页的回执与进度条**都是投影**（只认自己那个 `job_id`）；投影处不得自存任务数据。
-3. **任务级串行 K=1、批内并发 K=3（v1.44）**：多个 job 仍串行（与“宁可慢也不封 IP”一致）；
+3. **任务级串行 K=1、批内并发 K=3（v1.44）**：多个 job 仍串行（与"宁可慢也不封 IP"一致）；
    单个 job 内部由 `SyncWorker` 并发但带**全局节流阀**（聚合请求率不变，§7-B11 后续）。同样的清单不重复入队。
 4. **失败不弹窗打断**：后台任务完成/失败只写回执（底部条 + 面板），原因文案单出口
    `sync_service.abort_reason_text` + `failure_hint`（v1.43 把弹窗/数据管理页各写一份的
    "常见原因"收成一处）；退出时队非空 ⇒ 一次确认 + `hub.shutdown()` **分片**等线程真结束
    （★v6.71 / §9-F①：每片刷「正在停止…」+ 转一拍循环；`_closing` 期间 `submit()` 拒收；
    超时则摘 parent + `_ORPHAN_WORKERS` 握住引用 ⇒ 绝不带着在跑的线程去销毁）。
-5. **快照秒补只补当天（v1.44）**：`fetch_spot_snapshot` 只能给“当天”一根；`refresh_one` 仅当
-   “本地末日 == 上一已定稿交易日”才用 spot 追加（缺口>1日/首次/非 qfq 日线均退回逐只）；
+5. **快照秒补只补当天（v1.44）**：`fetch_spot_snapshot` 只能给"当天"一根；`refresh_one` 仅当
+   "本地末日 == 上一已定稿交易日"才用 spot 追加（缺口>1日/首次/非 qfq 日线均退回逐只）；
    盘中（未到 15:05）不开；单位归一（换手 ÷100 / 量×100）防 100×（§11.5-87）。
 
 ### §7-B12 主案规格 → **已收官（`1.46` / v6.64），全文在 `docs/archive/README.md`「一、§7-B12 主案规格」**
@@ -644,8 +644,8 @@ Jian/                    # 根目录只留"门面"（§10-13 白名单）
   **以代码为准**，新增需求按现有 zone 命名体系扩展并回写本文档。
 - **C. §4 文档树过时**：早前目录树缺 `sync_roster.py`、`core/formula/` 实际为 5 个 py；
   本文档 §4 已重绘为磁盘一致版。⚠ **v1.43 现测再纠一条**：根目录 `screenshots/` 又被建出来了
-  （`1.23-steps5-6/` 下 7 张人眼核验截图），而本行曾写“v6.14 已删除”—— 它被 `.gitignore` 忽略
-  （未进仓库），但按 §10-13“空目录即垃圾 / 正式截图目录永远是 `~/.jian_data/screenshots`”，
+  （`1.23-steps5-6/` 下 7 张人眼核验截图），而本行曾写"v6.14 已删除"—— 它被 `.gitignore` 忽略
+  （未进仓库），但按 §10-13"空目录即垃圾 / 正式截图目录永远是 `~/.jian_data/screenshots`"，
   要么删要么登记；**本次只如实记录，不代删用户文件**。
 - **D. ~~`preferences.json` 目前唯一键为 `time_precision`~~（v1.43 纠偏：已长到 7 个键）**：
   `time_precision` + 各页"记住上次"的界面态 `backtest_ui` / `desk_ui` / `review_ui` / `scan_ui` /
@@ -658,21 +658,21 @@ Jian/                    # 根目录只留"门面"（§10-13 白名单）
   ① [x] **退出等待无反馈**（v6.71 已修）：`DownloadHub.shutdown()` 不再一次 `wait(15000)` 闷死主线程，
      改为**分片等待 + `on_tick`**（每片刷「正在停止…已等 N 秒」+ 转一拍事件循环）；
      `hub._closing` 一并置位 ⇒ 转循环期间 `submit()` 直接拒收（否则刚排空的队列会被一次误点重填）；
-     `closeEvent` 加 `_exiting` 重入闸门（旧形态“物理上不可能重入”，现在会）。
+     `closeEvent` 加 `_exiting` 重入闸门（旧形态"物理上不可能重入"，现在会）。
      **超时按用户拍板走静默兜底**：摘 parent + 模块级 `_ORPHAN_WORKERS` 握住引用 + 一条 warning 日志
-     ⇒ 把“必崩”降为“一条日志”（**不做**“继续等 / 强制退出”二选一的打扰式对话框）。
-  ② [x] **中断后没有一键“继续未完成”**（v6.71 已修）：`SyncWorker` 两条取数路径（串行 + 并发池）
-     都记 `stats["symbols_attempted"]` ⇒ `DownloadJob.unprocessed()` 能算出“真没碰过”的那批；
+     ⇒ 把"必崩"降为"一条日志"（**不做**"继续等 / 强制退出"二选一的打扰式对话框）。
+  ② [x] **中断后没有一键"继续未完成"**（v6.71 已修）：`SyncWorker` 两条取数路径（串行 + 并发池）
+     都记 `stats["symbols_attempted"]` ⇒ `DownloadJob.unprocessed()` 能算出"真没碰过"的那批；
      `DownloadHub.continue_unfinished()` 沿用旧任务的 `zone`/`min_date`/`force_full`/`policy` 重投，
-     队列面板在被中断那一行给「继续 N 只」。**口径铁律**：绝不允许改成“按 `done` 计数切前缀”
-     （并发下完成顺序无关 + “已最新跳过”也计入 done ⇒ 同时漏抓与重抓）；有源码级护栏钉住。
+     队列面板在被中断那一行给「继续 N 只」。**口径铁律**：绝不允许改成"按 `done` 计数切前缀"
+     （并发下完成顺序无关 + "已最新跳过"也计入 done ⇒ 同时漏抓与重抓）；有源码级护栏钉住。
   ③ [x] **`FLAT_QSS` 归属漂移**（v6.71 阶段一已还：只统一结构、**观感零变化**）：定义上收到
      `custom_widgets.flat_qss()` 生成器 + 四个命名变体（`FLAT_QSS` / `_WIDE` / `_SMALL` / `_DANGER`）
      与正名的 `OUTLINE_QSS`；`backtest_panes` 只 import 不再定义，5 处外部 import 改指唯一出口，
      4 处私有副本全部清零；护栏在 `smoke_pages_overlay`（私有定义 / 借道 import / 逐项观感值）。
-     ⚠ **当年写“4 处配色已漂移”不准，本轮实测纠偏**：只有 `function_segments` 是**配色**不同
+     ⚠ **当年写"4 处配色已漂移"不准，本轮实测纠偏**：只有 `function_segments` 是**配色**不同
      （灰 `#8A94A6` 悬停转红 = 危险动作语言），`data_manager` 差的是**几何**（padding/圆角），
-     而 `backtest_history_ui` 那份**有底有框**、压根不是 flat 家族（只是当年同名）⇒ 属“同名不同物”。
+     而 `backtest_history_ui` 那份**有底有框**、压根不是 flat 家族（只是当年同名）⇒ 属"同名不同物"。
      ⏸ **阶段二（待拍板，均属视觉变更）**：灰字要不要统一成蓝；运行历史页自族的 `_PRIMARY_QSS` /
      `_DANGER_QSS` 要不要与 `backtest_panes` 的 `SEND_QSS`/`ACTION_QSS` 对齐成一套实体按钮。
 
@@ -883,9 +883,9 @@ Jian/                    # 根目录只留"门面"（§10-13 白名单）
    **本次判据升级（比数字更重要）**：搬之前先**读一遍要搬的内容** —— 原计划搬 §11.7 的两块"大清单"，
    读后才发现那是**活护栏**（"改了 X 就要跑 Y"），搬走等于拆安全网 ⇒ 改成搬"纯索引 / 历史指针"。
    **结论：能搬的判据不是"哪块最大"，而是"搬走后还有没有人需要在位读它"。**
-    **教训升级**：“< 100,000 字符”的真正判据是**能不能一次读完**，不是字数有没有踩线 —— 99.8k 就已经读不进了。
+    **教训升级**："< 100,000 字符"的真正判据是**能不能一次读完**，不是字数有没有踩线 —— 99.8k 就已经读不进了。
     **教训：每次收工留言都要顺手量一遍，别等破线才补救。**
-    **结论：这条硬指标必须每次收工真的量一遍（§11.7 末条），“记得量”不算动作。**）
+    **结论：这条硬指标必须每次收工真的量一遍（§11.7 末条），"记得量"不算动作。**）
    - **本文件只放"现在是什么 / 必须遵守什么 / 下一步做什么"**；**时间线、旧审计、已完成主案、
      踩坑全量清单、**逐文件代码地图**一律放 `docs/`（`docs/history/README.md` / `docs/archive/README.md` / `docs/playbook/INDEX.md` / **`docs/reference/CODEMAP.md`**），
      **编号保持不变**（`§11.5-25`、`§7-B6` 这些引用照旧成立，只是全文在归档文件里）。
@@ -1036,7 +1036,7 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
 | 全市场筛选 M2 / 广度 M3 / 就绪度体检 | `ui/views/scan_view.py` + `scan_layout`/`scan_flow`/`scan_result` · `breadth_view.py` + `breadth_*` · 共用 `data/readiness.py` + `readiness_flow.py` + `core/cross_section.py` |
 | 回测历史存档 / 运行历史页 | `data/backtest_archive.py`（存储）· `ui/widgets/backtest_history_ui.py`（渲染）· `history_kinds.py`（**kind 差异只许在声明表里**） |
 | **函数总库 / 用户函数资产** | 资产库本体 = `data/formula_store.py` · 助手 = `data/hub_assets.py` · 一次性收编 = `data/hub_migration.py` · A 页 = `ui/views/formula_hub.py` + `ui/widgets/hub_layout/flow/editor.py` · 浮窗 = `formula_hub_panel.py`；**路由只有主窗口**（`load_into_current` / `send_asset_to_page`），页面之间不互相 import（全表 → CODEMAP） |
-| 改版本号 | **三处同批同步（§9-A）**：commit 首词 · `config/settings.py:APP_VERSION` · `version.json`；备注 ≤40 字 |
+| 提交 / 改版本号 | **一律走** `py scripts/version_commit.py "短词组 短词组" [--push]`：自动 +0.01 并同步 commit 首词 / `config/settings.py:APP_VERSION` / `version.json`；备注 ≤40 字 |
 
 
 ### 11.5 最容易踩的坑（**索引在此 · 全文按段分布**）
@@ -1085,7 +1085,7 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
 - **11.5-97** 【v6.68 · 流程】提交备注 ≤40 字（机器护栏在 `smoke_pages_overlay` 末段）；同版本号多提交 = `git commit-tree` 重建链
 - **11.5-98 / -99** 【v6.68 · 数据源】东财源评估已结案（匿名频次窗 ≈30 分钟自恢复 · `f100` = 所属行业 · 单页上限 100）→ 全文在 `docs/archive/README.md`「三、数据源坑」
 - **11.5-100** 【v6.69 · 数据】同一端点多处「全市场各抓一遍」= 自己把额度打光；SDK 声称「1 次请求」必须落到源码；失败必须退避
-- **11.5-101** 【v6.71 · 测试】源码级**负向断言**的样本会被自己的注释引爆：判据必须收到“写错时长什么样的代码形状”，不是概念字面量
+- **11.5-101** 【v6.71 · 测试】源码级**负向断言**的样本会被自己的注释引爆：判据必须收到"写错时长什么样的代码形状"，不是概念字面量
 - **11.5-102** 【v6.71 · 测试基建】`smoke_pages_overlay` 也会**硬崩（RC 0xC0000409）**且崩点固定在同一行 ⇒ 先 worktree 跑 HEAD 数频率再下结论；子进程捕获输出需 `-u`，否则缓冲区丢光看不到崩在哪
 - **11.5-103** 【v6.72 · 网络】
 - **11.5-104** 【v6.72 · 退避】"一成功就清零"会被**间歇故障**骗过（实测同一秒 `冷却→清零→再冷却`）⇒ 清零要**连续 N 次成功**
@@ -1165,6 +1165,7 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
       `git log --decorate -1`（看有没有 `origin/main` 标签）——**两者任一显示已推送 ⇒ 永不 amend**，
       改为"追加新提交 + 按 §9-A 顺推版本号"。⚠ 文档里的 push 状态行**可能过期**，不许当证据用。
 - [ ] **要 push 了吗？→ 版本号 +0.01，且三处同批同步**（v6.16 新纪律 · §9-A）：
+      一律走 `py scripts/version_commit.py "短词组 短词组" --push`；脚本自动处理
       ① git commit message 首词（形如 `1.21`）；② `config/settings.py:APP_VERSION`；
       ③ 仓库根 `version.json`。⚠ 顺便确认 `version.json` 的 `url` 仍指向
       **项目 Releases 页**（正式发版时才需要换成具体版本的下载直链）。
@@ -1218,7 +1219,7 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
       ③ **体检回调必须绑定各自 scope**（旧范围的迟到进度/回包一律丢弃 —— 否则会覆盖新范围提示或扫描回执）；
       ④ **已有扫描结果后，体检不得写回执**（回执区属于扫描）；但**占位文案里的"正在体检"必须被更新**
         （v6.43 §11.5-66：早退守卫连文案一起跳过 = 永远挂着"正在体检…"骗人）；
-      ⑤ **更新到最新与“补齐缺失”已合并为单入口**（v6.47）：`update_latest` 对整批当前范围跑增量（缺的补/旧的拉到最新/已新鲜自然 skip，`fill_missing` 退位次级保留）；滞后提示走真日历（`trading_days_between`/`format_stale`，**离线不提示、不许 busday 虚报**）；partial 如实解释不假装能修；成分股失败文案必须走
+      ⑤ **更新到最新与"补齐缺失"已合并为单入口**（v6.47）：`update_latest` 对整批当前范围跑增量（缺的补/旧的拉到最新/已新鲜自然 skip，`fill_missing` 退位次级保留）；滞后提示走真日历（`trading_days_between`/`format_stale`，**离线不提示、不许 busday 虚报**）；partial 如实解释不假装能修；成分股失败文案必须走
          `constituent_failure_text()`（**不许再裸甩"接口未返回成分股"**）
 - [ ] **改了后台扫描线程（`CrossSectionWorker`）或竞态守卫（`JobGuard`）吗？** → 跑
       `py tests/smoke_chart.py`（「STEP 3 · CrossSectionWorker」+「STEP 5 · 增量 Worker 通道」段）。⚠ 三条红线：
@@ -1242,7 +1243,7 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
 - [ ] **改了 `QComboBox` / `QDateEdit` / `QDateTimeEdit` 的样式吗？**
       → 只能用 `custom_widgets` 的常量（`::drop-down` 与 `::down-arrow` 必须成对，否则箭头消失）；
       改完跑 `py tests/smoke_chart.py` 看**箭头像素断言**（§11.5-17）
-- [ ] **改了回测页/工作台/复盘页的叠层、检测、图层开关、公式对话框、窗格编排、用户标注、配方库/互送、自选股/周期/复权、成交模型行，跑过 `py tests/smoke_pages_overlay.py` 吗？**（**1244 项**，页面级；标注与配方一律用**临时库**，脚本末尾还有"用户真实库未被写"的**防污染自检**（现含 `backtest_strategies.json`）；四条离屏打桩见 §11.5-20 与 §11.5-79（★第④条 v1.42 补：**异步回测与后台下载也不许写真目录** —— 看到"只有几条真实数据类断言红"先问“有没有东西正在写”），**别删**）
+- [ ] **改了回测页/工作台/复盘页的叠层、检测、图层开关、公式对话框、窗格编排、用户标注、配方库/互送、自选股/周期/复权、成交模型行，跑过 `py tests/smoke_pages_overlay.py` 吗？**（**1244 项**，页面级；标注与配方一律用**临时库**，脚本末尾还有"用户真实库未被写"的**防污染自检**（现含 `backtest_strategies.json`）；四条离屏打桩见 §11.5-20 与 §11.5-79（★第④条 v1.42 补：**异步回测与后台下载也不许写真目录** —— 看到"只有几条真实数据类断言红"先问"有没有东西正在写"），**别删**）
 - [ ] **新加了"往用户数据目录写文件"的功能吗？** → ① 用 `tmp + os.replace` 原子写；② 给 `tests/smoke_pages_overlay.py` 的收尾自检加一行文件名（§11.7 上一条）；③ 单条坏数据必须**跳过自己**而不是拖垮整库；
       ④ ⚠ 若它会**自动落盘**（"记住上次"类偏好，如 `backtest_ui` / `desk_ui`）→ **必须在冒烟脚本里
       把偏好单例的 `path` 重定向到临时目录**（只给 `Preferences.save` 打桩**实测不够**，仍被写脏过一次），
@@ -1263,14 +1264,14 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
   ⑤ **任何"把任务移出在途集合"的路径都要发 `job_finished`**（取消/淘汰/退出）—— 漏发 = 订阅方永久卡住（§11.5-82）；
   ⑥ **单只互斥只许用 `SingleSyncGate`**（四个调用点），别再手写 `note_single/release_single`（漏释放 = 永久占住该标的）；
   ⑦ **改完网络/线程类下载逻辑，除了两份冒烟，还要跑一次真线程探针**（真 `SyncWorker`，只打桩 `refresh_one` 与日历注入）—— 假线程测不出"收尾漏发"这类 bug（§11.5-82⑤）；
-  ⑧ **续传清单只认 `symbols_attempted`**（= “真发过一次请求”，含已最新跳过）：
-     改成“按 `done` 计数切前缀”在并发 K>1 下会**同时**漏抓与重抓（§9-F②，有源码级护栏）；
+  ⑧ **续传清单只认 `symbols_attempted`**（= "真发过一次请求"，含已最新跳过）：
+     改成"按 `done` 计数切前缀"在并发 K>1 下会**同时**漏抓与重抓（§9-F②，有源码级护栏）；
   ⑨ **关窗只能走 `hub.shutdown(on_tick=…)` 分片等**：不许退回一次 `wait(15000)`（界面静默闷死），
      也不许超时后带着在跑的线程销毁窗口（`_ORPHAN_WORKERS` 是最后兜底，**跑完必须自清**，§9-F①）。
      分片等待会转事件循环 ⇒ 回调里的 `processEvents` **必须带 `ExcludeUserInputEvents`**
      （退出路径上只许看、不许动）；续传必须**幂等**（`continued_to` 还在途就别重投）。
       ⚠ 因为 `DownloadJob` / 状态常量 / `SingleSyncGate` 已拆到 `ui/download_jobs.py`（v6.71），
-      改这些字段去新文件；`download_hub` 里只留“排队 + 串行执行 + 广播”。
+      改这些字段去新文件；`download_hub` 里只留"排队 + 串行执行 + 广播"。
 - [ ] **改了按钮样式 / 新增行内动作按钮吗？**（★v6.71 / §9-F③）→ 只许从
       **`ui/widgets/styles.py`** 取：`flat_qss()` 生成器与 `FLAT_QSS` / `FLAT_QSS_WIDE` / `FLAT_QSS_SMALL` /
       `FLAT_QSS_DANGER` / `OUTLINE_QSS`（`custom_widgets` 同名再导出可用但定义在 styles）；**不许再开私有 `_FLAT_QSS` 副本**（有源码级护栏扫全 `ui/`），
