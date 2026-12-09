@@ -120,6 +120,13 @@ def setup_env():
     from data import net_env
     _net = net_env.apply()
     logging.info(f"网络策略已应用: {net_env.describe()}（force_ipv4={_net['force_ipv4']}）")
+
+    # ★2.25：在主线程预热 V8，避免下载线程各自首次创建 MiniRacer 时触发原生崩溃。
+    try:
+        from data.akshare_feed import ensure_js_engine
+        ensure_js_engine()
+    except Exception as e:                    # noqa: BLE001 —— 预热失败不拦启动
+        logging.warning("V8 预热入口失败（不拦启动）: %s: %s", type(e).__name__, e)
         
     pg.setConfigOption('background', settings.COLOR_BACKGROUND)
     pg.setConfigOption('foreground', settings.COLOR_TEXT_PRIMARY)

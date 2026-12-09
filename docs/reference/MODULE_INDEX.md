@@ -41,7 +41,7 @@ verified: auto
 | `core/updater.py` | — | 1 | 57 |
 | `core/utils.py` | 通用无副作用工具函数集合 (Pure Helpers)。 | 24 | 369 |
 | `data/__init__.py` | — | 0 | 0 |
-| `data/akshare_feed.py` | — | 9 | 993 |
+| `data/akshare_feed.py` | — | 10 | 1021 |
 | `data/annotations.py` | 用户手绘标注：对象模型 + 持久化 CRUD（§7-B3 ④ · P6）。 | 19 | 524 |
 | `data/asset_codes.py` | 资产代码分类（★2.12 / ETF-LOF P1-1）。 | 2 | 22 |
 | `data/backfill.py` | 历史补全计划（★2.05 / DATA-PLATFORM P1）。 | 4 | 122 |
@@ -99,7 +99,7 @@ verified: auto
 | `data/trade_calendar.py` | A 股交易日历获取件（v6.45 / §7-B10 · 用户拍板引入真交易日历）。 | 9 | 134 |
 | `data/watchlist_change.py` | 自选分组的「组合当日涨跌」（§7-B8 R3）—— **零 Qt**：纯函数 + 一层带 TTL 的快照缓存。 | 7 | 155 |
 | `data/watchlist_store.py` | 自选股（Watchlist）—— 用户关心的标的清单，JSON 原子写（§7-B3 P8）。 | 5 | 340 |
-| `main.py` | — | 5 | 169 |
+| `main.py` | — | 5 | 175 |
 | `models/__init__.py` | — | 0 | 0 |
 | `models/trade.py` | — | 1 | 103 |
 | `scripts/analyze_index_regimes.py` | 上证指数切块 · 离线脚本（§7-B15 SW-2 · 方案书 §11 决议 3）。 | 1 | 73 |
@@ -131,6 +131,7 @@ verified: auto
 | `tests/ui_smoke/test_library_transfer_ui.py` | — | 4 | 102 |
 | `tests/ui_smoke/test_portfolio_etf.py` | — | 2 | 68 |
 | `tests/ui_smoke/test_scan_queue.py` | — | 2 | 49 |
+| `tests/unit/test_akshare_js_warmup.py` | — | 2 | 46 |
 | `tests/unit/test_arch_perf.py` | — | 2 | 39 |
 | `tests/unit/test_backfill.py` | — | 2 | 68 |
 | `tests/unit/test_bootstrap_history.py` | — | 1 | 20 |
@@ -307,4 +308,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 293 个 .py 文件。
+> 共 294 个 .py 文件。

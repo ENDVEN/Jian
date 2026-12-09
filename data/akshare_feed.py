@@ -76,6 +76,35 @@ from data.quality import check_ohlcv
 # ==========================================
 _TL = threading.local()
 
+# ==========================================
+# ★2.25：py_mini_racer / V8 的首次初始化不能并发
+#   Python 3.14 + mini-racer 0.14.1 实测：5 个线程同时 `MiniRacer()` 会触发
+#   `partition_address_space.cc Check failed` 原生崩溃（Windows 0x80000003）；
+#   先在**单线程**里初始化一个上下文后，后续并发创建稳定。这里做一次性预热，
+#   不把整个下载串行化。
+# ==========================================
+_JS_WARM_LOCK = threading.Lock()
+_JS_WARMED = False
+
+
+def ensure_js_engine() -> bool:
+    """确保 V8 已在当前进程里完成首次初始化；失败只记日志，不拦业务。"""
+    global _JS_WARMED
+    if _JS_WARMED:
+        return True
+    with _JS_WARM_LOCK:
+        if _JS_WARMED:
+            return True
+        try:
+            from py_mini_racer import MiniRacer
+            MiniRacer().eval("1")
+            _JS_WARMED = True
+            logging.info("py_mini_racer 已完成单线程预热")
+            return True
+        except Exception as e:  # noqa: BLE001 —— 没有该依赖时不影响普通取数
+            logging.warning("py_mini_racer 预热失败: %s: %s", type(e).__name__, e)
+            return False
+
 
 def note_fetch_error(msg: str = "") -> None:
     """本线程记一次取数错误（空串 = 源正常返回）。"""
@@ -713,6 +742,7 @@ class AkShareFeed:
         """
         if not end_date: end_date = datetime.now().strftime("%Y%m%d")
         logging.info(f"开始拉取 A股 {symbol} 日线数据 (adjust={adjust or 'none'})...")
+        ensure_js_engine()                       # ★2.25：新浪接口内会创建 MiniRacer
         note_fetch_error("")                     # ★1.92：每只票单独记，不跨标的残留
 
         # 1) 主源：新浪 (需带市场前缀)
@@ -936,6 +966,7 @@ class AkShareFeed:
                            传入时会被忽略（仍返回全量），由上层统一做合并去重。
         :param adjust: 仅对 A 股有效（ETF 源本身不复权，期货无复权概念）。
         """
+        ensure_js_engine()                       # ★2.25：ETF/期货/新浪日线都可能走 V8
         if is_fund_code(symbol):
             return AkShareFeed.fetch_etf_daily(symbol, start_date=start_date,
                                                end_date=end_date)

@@ -570,6 +570,14 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - 旧 16.4k 行冒烟明确只做发布前全量回归，不再继续拆分搬迁；
 - 分层边界写入 `tests/README.md`：unit 不碰 Qt、integration 不碰 Qt/网络、ui_smoke 不读真实用户目录。
 
+## ★2.25 · V8 启动崩溃修复（2026-12-09 提交，未推送）
+
+- 根因：Python 3.14.4 + mini-racer 0.14.1，多个下载线程首次 `MiniRacer()` 并发初始化触发 V8 `partition_address_space.cc` fatal（Windows `0x80000003`）；
+- 单线程预热后，后续并发创建稳定；修复为 `ensure_js_engine()` 单飞预热；
+- 启动主线程、`fetch_daily_auto`、A 股新浪日线入口接入；
+- 新增 `tests/unit/test_akshare_js_warmup.py`：8 线程同时预热只初始化一次；
+- unit 225 / integration 3 / ui_smoke 18+8。
+
 ## ★2.24 · 函数库 UI 重构 + 方案上下文（2026-11-30 提交，未推送）
 
 - 函数总库增加 `全部 / 函数 / 方案` 分段，方案行带类型徽标并支持只读详情；
