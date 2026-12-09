@@ -34,8 +34,7 @@ from core.sweep_stats import (pbo_cscv, platform_spike_flags,  # ★R4
                               rank_ic, rolling_ic, study_key_stats)
 from data.sweep_archive import TOP_N_DAILY, build_snapshot, top_candidate_rows
 from ui.widgets.kpi_card import set_kpi   # ★R1：KPI 小卡与 M2 结果区同一实现
-from ui.widgets.styles import (ACCORD_STATE_COLOR, VERDICT_BAD_QSS,
-                               VERDICT_OK_QSS, VERDICT_WARN_QSS)
+from ui.widgets.styles import ACCORD_STATE_COLOR
 
 CANDIDATE_SHOW_MAX = 100     # 候选表最多显示行数（诚实截断）
 
@@ -105,6 +104,7 @@ class SweepResultsMixin:
         gate = self.form.min_trades()
         rows = self._candidate_rows(metrics, trades, gate)
         self.chart_empty.hide()
+        self.charts.show()
         self.scatter.show()
         # ★R4 ①：两个**十字标注** ——「样本内冠军」（IS 年化最大 = 最容易骗人的那个）与
         #   「最终候选」（候选表第 1 名，即排序键的赢家）。两者**常常不是同一个点**，
@@ -129,6 +129,8 @@ class SweepResultsMixin:
         #   斜率属于"上一批候选 + 上一段样本外"，与这一批不是一回事）
         self._cost_slopes = {}
         self._cost_levels_used = ()
+        if hasattr(self, "lbl_cost_result"):
+            self.lbl_cost_result.setVisible(False)
         self._set_verdict(ic, pbo, rows)
         self._fill_table(rows)
         self.btn_save.setEnabled(True)
@@ -172,38 +174,52 @@ class SweepResultsMixin:
         bad = pbo is not None and pbo == pbo and pbo > 0.5
         weak = (not bad) and ic is not None and ic == ic and ic < 0.15
         if bad:
-            self.lbl_verdict.setStyleSheet(VERDICT_BAD_QSS)
-            warn = "  ⚠ <b>PBO&gt;0.5：这套选参流程等于抛硬币</b>"
+            accent, headline = "#C0493D", "这套参数更像偶然，不建议直接继续"
+            why = "过拟合风险偏高，样本内表现不能当作可复现的能力。"
         elif weak:
-            self.lbl_verdict.setStyleSheet(VERDICT_WARN_QSS)
-            warn = "  ⚠ <b>Rank IC&lt;0.15：该参数化没有预测力，别按样本内冠军选参</b>"
+            accent, headline = "#B07A2B", "可继续观察，但还不是稳定平台"
+            why = "样本外有结果，但周围参数和时间稳定性还不足；先复核，不要按样本内冠军直接使用。"
         else:
-            self.lbl_verdict.setStyleSheet(VERDICT_OK_QSS)
-            warn = ""
-        # 红线③：全部统计前提同屏直排 —— 不进 tooltip、不可折叠
+            accent, headline = "#2F7B62", "这套参数具备继续研究的基础"
+            why = "样本外、周围参数与时间稳定性通过了基本检查；仍建议用小仓位验证。"
+        self.lbl_verdict.setStyleSheet(
+            "QLabel { background: #FFFFFF; border: 1px solid #E7EAF0;"
+            f" border-left: 4px solid {accent}; border-radius: 12px;"
+            " padding: 15px 18px 14px 16px; }")
+        # 红线③：全部统计前提仍在同一张卡里，但先给一句人话结论。
+        # “同屏不可折叠”这个口径保留在源码与验收里，不在标题里堆术语。
         self.lbl_verdict.setText(
-            f"<b>结论（同屏不可折叠）</b>：试验数 <b>{self._grid.n_combos}</b>"
-            f"（完成 {len(self._items)} / 失败 {self._stats['n_failed']}）· "
-            f"Rank IC <b>{ic_txt}</b>（&lt;0.15 ⇒ 无预测力）· PBO <b>{pbo_txt}</b>{warn}<br>"
-            f"区间 <b>{iv.is_start} ~ {iv.is_end}</b>（样本内）→ "
-            f"<b>{iv.oos_start} ~ {iv.oos_end}</b>（样本外）· 成交：<b>{fill}</b> · "
-            f"风控：<b>{risk_txt}</b> · 佣金：<b>{_comm_txt}</b>（每边） · 过门槛 <b>"
-            f"{sum(1 for r in rows if r.get('kept'))}</b> 组"
-            + self._cost_verdict_line())
+            '<div style="font-size:10px;color:#98A2AE;letter-spacing:1.5px;'
+            'font-weight:600;">研究结论</div>'
+            f'<div style="font-size:21px;font-weight:600;color:#1D2A3D;'
+            f'line-height:1.3;margin-top:4px;">{headline}</div>'
+            f'<div style="font-size:12px;color:#5E6B7D;line-height:1.55;'
+            f'margin-top:4px;">{why}</div>'
+            '<div style="font-size:10.5px;color:#7C8999;line-height:1.7;'
+            'margin-top:10px;">'
+            f'参数组 <b>{self._grid.n_combos}</b> · 选参一致性 <b>{ic_txt}</b>'
+            f'（&lt;0.15 ⇒ 参考价值弱） · 过拟合风险 <b>{pbo_txt}</b>'
+            f' · 完成 {len(self._items)} / 失败 {self._stats["n_failed"]}<br>'
+            f'选参区间 <b>{iv.is_start} ~ {iv.is_end}</b> → 验证区间 '
+            f'<b>{iv.oos_start} ~ {iv.oos_end}</b> · 成交：<b>{fill}</b> · '
+            f'风控：<b>{risk_txt}</b> · 佣金：<b>{_comm_txt}</b>（每边） · 过门槛 '
+            f'<b>{sum(1 for r in rows if r.get("kept"))}</b> 组'
+            + self._cost_verdict_line() +
+            '</div>')
         # ★R1：KPI 小卡行（与 M2 结果区**同一个** `kpi_card`）—— 数字与结论条**同源同一批变量**；
         #   结论条文字是给"读"的，这排卡是给"扫一眼"的（红线③：两者都在屏上、都不许折叠）。
         kpi = getattr(self, "kpi", None) or {}
         if kpi:
-            set_kpi(kpi["n"], "试验数", str(self._grid.n_combos),
+            set_kpi(kpi["n"], "参数组", str(self._grid.n_combos),
                     f"完成 {len(self._items)} / 失败 {self._stats['n_failed']}")
-            set_kpi(kpi["is"], "样本内", f"{iv.is_start[:7]} ~ {iv.is_end[:7]}", "调参区间",
+            set_kpi(kpi["is"], "选参区间", f"{iv.is_start[:7]} ~ {iv.is_end[:7]}", "调参区间",
                     ACCORD_STATE_COLOR["ok"])
-            set_kpi(kpi["oos"], "样本外", f"{iv.oos_start[:7]} ~ {iv.oos_end[:7]}", "只验一次",
+            set_kpi(kpi["oos"], "验证区间", f"{iv.oos_start[:7]} ~ {iv.oos_end[:7]}", "只验一次",
                     ACCORD_STATE_COLOR["ok"])
-            set_kpi(kpi["ic"], "Rank IC", ic_txt, "≥0.15 才有预测力",
+            set_kpi(kpi["ic"], "选参一致性", ic_txt, "≥0.15 才有参考价值",
                     ACCORD_STATE_COLOR[""] if (ic is None or ic != ic)
                     else ACCORD_STATE_COLOR["bad" if weak else "ok"])
-            set_kpi(kpi["pbo"], "PBO", pbo_txt, ">0.5 等于抛硬币",
+            set_kpi(kpi["pbo"], "过拟合风险", pbo_txt, "越高越像碰巧",
                     ACCORD_STATE_COLOR["bad"] if bad
                     else (ACCORD_STATE_COLOR["warn"] if weak else ACCORD_STATE_COLOR["ok"]))
 
@@ -324,13 +340,13 @@ class SweepResultsMixin:
                     item.setForeground(QColor("#B4BECB"))
                 self.table.setItem(r, c, item)
         self.table.setUpdatesEnabled(True)
+        if hasattr(self, "_apply_table_rows"):
+            self._apply_table_rows()          # ★2.25：默认 Top 5；行仍保留供成本 Top-N 使用
         # ★1.79：这行要**尽量短**（它横向可收缩，太长会被裁）—— 完整解释在「成交成本」卡里
         _meta_txt79 = (
-            "按 邻域均值 ↓, OOS ↓, |Δ| ↑ 排序；门槛只筛不排（✗ = 未过门槛，灰显保留）"
-            f" · 过门槛 {n_kept} / 列出 {len(rows)} 组"
-            + (f"（只显示前 {CANDIDATE_SHOW_MAX} 行）" if len(rows) >= CANDIDATE_SHOW_MAX else "")
-            + (f" · 成本斜率：前 {int(getattr(self, 'COST_TOP_N', 10))} 名 × "
-               f"{len(self._cost_levels_used)} 档（不参与排序）"
+            "Top 5 · 按周围参数 ↓, 验证年化 ↓ 排序；门槛只筛不排"
+            f" · 过门槛 {n_kept} / 共 {len(rows)} 组"
+            + (f" · 成本斜率：前 {int(getattr(self, 'COST_TOP_N', 10))} 名"
                if getattr(self, "_cost_slopes", None) else ""))
         self.lbl_table_meta.setText(_meta_txt79)
         self.lbl_table_meta.setToolTip(
@@ -339,8 +355,13 @@ class SweepResultsMixin:
 
     @staticmethod
     def _idle_verdict_text() -> str:
-        return ("还没有研究结果 —— 先在左栏选标的与策略，<b>▶ 跑样本内</b>，再 <b>▶ 跑样本外</b>"
-                "（只跑一次）。结论条会常驻在这里：试验数 · Rank IC · PBO · 区间 · 成交与风控口径。")
+        return ('<div style="font-size:10px;color:#98A2AE;letter-spacing:1.5px;'
+                'font-weight:600;">研究结论</div>'
+                '<div style="font-size:21px;font-weight:600;color:#1D2A3D;'
+                'line-height:1.3;margin-top:4px;">还没有研究结果</div>'
+                '<div style="font-size:12px;color:#5E6B7D;line-height:1.55;'
+                'margin-top:4px;">先在左栏选标的与策略，跑样本内，再跑样本外'
+                '（只验一次）。结果出来后，这里先给结论，再给证据。</div>')
 
     # ================= 存快照 =================
     def _save_snapshot(self) -> None:

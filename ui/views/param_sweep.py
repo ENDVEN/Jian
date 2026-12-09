@@ -45,6 +45,8 @@ from ui.widgets.sweep_form import SweepForm
 from ui.widgets.sweep_cost import SweepCostMixin, build_cost_card   # ★1.79：成交成本卡
 from ui.widgets.sweep_pool import build_result_card, build_target_block  # ★1.87：池化（设置进左栏 / 结果留右栏）
 from ui.widgets.sweep_results import SweepResultsMixin   # ★R0 拆件：结果装配与渲染
+from ui.widgets.sweep_ui import (SweepUiMixin, build_range_dialog,
+                                 polish_result_widgets)
 from ui.workers import JobGuard, ParamSweepWorker
 
 logger = logging.getLogger(__name__)
@@ -60,7 +62,7 @@ from ui.widgets.sweep_parts import (_hint, _title,  # noqa: F401
 
 
 class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
-                     SweepResultsMixin, SweepCostMixin, QWidget):
+                     SweepResultsMixin, SweepCostMixin, SweepUiMixin, QWidget):
     """🧪 参数研究子页签（插在 单股回测 与 全市场筛选 之间，用户定，勿改）。"""
 
     def __init__(self, main_win, parent=None):
@@ -95,11 +97,16 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         # ★1.87：**标的类型（个股 / 组合）属于研究设置第①步**，插在"标的"标题下方
         self._pool_target = build_target_block(self)
         self.form.add_target_switch(self._pool_target)
+        self._range_dialog = build_range_dialog(self)
+        self.form.interval_detail_requested.connect(self._show_range_detail)
+        self.btn_recut = self.form.btn_recut
+        self.form.recut_requested.connect(self._rebuild_regimes)
         root.addWidget(self.form)   # ★不加 stretch —— 上一版它与结果区 1:1 平分剩余宽度（右栏半宽的根因）
         # ★R6 / §7-B16 H6：**函数总库入口**（第 5 个 —— 与 M1/M2/M3/行情页同名同义同脸）。
         #   单击只唤浮窗（页面内悬浮、宿主 = 本页，1.63 H7 口径 ⇒ **不新建第二套浮窗**）。
         self.btn_hub = self.form.btn_hub
         self.btn_hub.clicked.connect(self._open_formula_hub)
+        # `_open_formula_hub` 在 SweepUiMixin 中转发主窗口的 show_formula_hub_panel。
 
         # ---- 右栏：结果区（独立滚动；L0 吃满剩余高度，§10-14）----
         scroll = QScrollArea()
@@ -119,32 +126,28 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         #   这排卡是给"扫一眼"的；两处数字同源（`sweep_results._set_verdict` 一处填）。
         # ★1.84：**紧凑档** —— 副值进 tooltip，五张卡从 ~1475 收到 ~580，
         #   右栏才可能压到 ≤700（用户 2026-10-25："右栏压到 ≤700"）。
-        self.kpi = {"n": make_kpi_label("试验数", "—", "还没跑", compact=True),
-                    "is": make_kpi_label("样本内", "—", compact=True),
-                    "oos": make_kpi_label("样本外", "—", compact=True),
-                    "ic": make_kpi_label("Rank IC", "—", "≥0.15 才有预测力", compact=True),
-                    "pbo": make_kpi_label("PBO", "—", ">0.5 等于抛硬币", compact=True)}
+        self.kpi = {"n": make_kpi_label("参数组", "—", "还没跑", compact=True),
+                    "is": make_kpi_label("选参区间", "—", compact=True),
+                    "oos": make_kpi_label("验证区间", "—", compact=True),
+                    "ic": make_kpi_label("选参一致性", "—", "≥0.15 才有参考价值", compact=True),
+                    "pbo": make_kpi_label("过拟合风险", "—", "越高越像碰巧", compact=True)}
         kpi_row = QHBoxLayout()
         kpi_row.setContentsMargins(0, 0, 0, 0)
         kpi_row.setSpacing(8)
         for _w in self.kpi.values():
             kpi_row.addWidget(_w, 1)
-        rl.addLayout(kpi_row)
 
-        # ★R3 拆件：图①（切块全景 + 「⟳ 重新切块」）整块由 `sweep_regimes` 造
-        rl.addWidget(build_timeline_card(self))
-
-        # 结论条（红线③：同屏、不可折叠；状态配色照设计稿 .verdict.bad/warn/ok）
         self.lbl_verdict = QLabel(self._idle_verdict_text())
         self.lbl_verdict.setStyleSheet(VERDICT_IDLE_QSS)
         self.lbl_verdict.setWordWrap(True)
         self.lbl_verdict.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         rl.addWidget(self.lbl_verdict)
+        rl.addLayout(kpi_row)
 
         # 图表卡（头条 + 空态隐藏 —— 不露裸坐标轴）
         self.chart_card = panel_card()
-        ch_head = panel_head("结果图",
-                             "散点 = IS×OOS（冠军崩塌） · 热力图 = 参数平面（平台 vs 尖峰）")
+        ch_head = panel_head("结果证据",
+                             "参数地形 · 周围参数 · 时间稳定；默认先看参数地形")
         cl = QVBoxLayout(self.chart_card)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(2)
@@ -154,8 +157,6 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         #   ★1.66 口径保留：图体给**硬底线**（图卡是右栏唯一弹性项 ⇒ 亏空交给滚动条）。
         self.charts = ChartSwitcher()
         chart_body = self.charts
-        chart_body.setMinimumHeight(300)
-        chart_body.setMaximumHeight(460)     # ★R4-c：图只占 300~460px（不把候选表顶出窗口）
         cl.addWidget(chart_body, 1)
         # 公共面**不变**：散点 / 热力图仍是页面同名属性（`sweep_results` 与冒烟照旧用它们）
         self.scatter = self.charts.scatter
@@ -171,7 +172,8 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         cl.addWidget(self.chart_empty, 1)
         self.scatter.hide()
         self.heatmap.hide()
-        rl.addWidget(self.chart_card)        # ★R4-c：图不吃余量（自带 300~460 的上下限）
+        self.charts.hide()
+        rl.addWidget(self.chart_card)
 
         # 候选表卡（头条 #FAFBFD + 表头样式与 M2 同族）
         self.table_card = panel_card()
@@ -179,10 +181,20 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         self.lbl_table_head = tb_head.title_label
         self.lbl_table_meta = tb_head.meta_label
         # 存快照 = **次级动作**（1.65 口径：一页只留一颗蓝底实心主按钮 = 左栏「▶ 跑样本内」）
+        self.btn_more = QPushButton("查看全部")
+        self.btn_more.setStyleSheet(SUMMARY_GHOST_QSS)
+        self.btn_more.setVisible(False)
+        self.btn_more.clicked.connect(self._toggle_table_rows)
+        tb_head.layout().addWidget(self.btn_more)
+        self.btn_metrics = QPushButton("更多指标")
+        self.btn_metrics.setStyleSheet(SUMMARY_GHOST_QSS)
+        self.btn_metrics.clicked.connect(self._toggle_table_metrics)
+        tb_head.layout().addWidget(self.btn_metrics)
         self.btn_save = QPushButton("💾 存快照")
         self.btn_save.setStyleSheet(SUMMARY_GHOST_QSS)
         self.btn_save.setEnabled(False)
         tb_head.layout().addWidget(self.btn_save)
+        self._show_all_rows = False
         tb = QVBoxLayout(self.table_card)
         tb.setContentsMargins(0, 0, 0, 0)
         tb.setSpacing(2)
@@ -207,17 +219,21 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         for w, col in ((36, 0), (112, 1), (76, 2), (76, 3), (64, 4), (76, 5),
                        (52, 6), (46, 7), (56, 8), (46, 9)):
             self.table.setColumnWidth(col, w)
-        self.table.verticalHeader().setDefaultSectionSize(24)
-        self.table.setMinimumHeight(180)
+        self.table.setMinimumHeight(200)
         self.table.horizontalHeader().setStyleSheet(TABLE_HEAD_QSS)
         self.table.horizontalHeader().setStretchLastSection(True)
         # ★1.79 修：同理，10 列在窄窗下必须**能滚到**（「成本斜率 / 判定」在最右）
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        # ★2.25：默认只给决策所需 6 列；完整指标按需展开（列仍保留，口径不删）。
+        for _col in (3, 4, 7, 8):
+            self.table.setColumnHidden(_col, True)
         tb2.addWidget(self.table)
         rl.addWidget(self.table_card, 1)     # ★R4-c：竖向余量归候选表（图已封顶）
         #   （结果就是那张表的「成本斜率」列 + 结论条一行）
         rl.addWidget(build_cost_card(self))
         self._pool_card = build_result_card(self)   # ★1.87：结果区**只放结果**
+        self._is_pool_mode = False
+        self._pool_card.setVisible(False)            # ★2.25：个股模式不显示池化
         rl.addWidget(self._pool_card)
         rl.addWidget(build_snapshot_card(self))   # ★R5b ⑨ 研究快照卡（列表 + 回看/置顶/删除）
 
@@ -239,19 +255,11 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         # ★用户 2026-10-01：网格/区间一变就重算"能不能跑"（闸门要**看得见**，见 `_refresh_run_enabled`）
         self.form.changed.connect(self._refresh_run_enabled)
 
+        polish_result_widgets(self)
         self._load_regimes()
         self._refresh_strategies()
         self._restore_collapse()
         self._refresh_run_enabled()          # 首屏就按闸门显示"能不能跑"
-
-    def _open_formula_hub(self) -> None:
-        """★R6：唤「ƒ 函数库」浮窗（**转发给主窗口那一个** —— 与 M1/M2/M3/行情页同一套实现，
-        绝不在这里新建第二套浮窗）。浮窗只做"看 / 管函数资产"：本页策略来源**仍是**
-        `strategy_store`（M1 保存的配方），不含"把某函数变成策略"（那是 M1 的活）。"""
-        win = getattr(self.main_win, "window", None)
-        target = self.main_win.window() if callable(win) else self.main_win
-        if hasattr(target, "show_formula_hub_panel"):
-            target.show_formula_hub_panel()
 
     def _invalidate_if_changed(self) -> None:
         """网格 / 区间一变 ⇒ 上一轮结果**作废**，并明确让用户重跑。
@@ -276,16 +284,17 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
         self.btn_save.setEnabled(False)
         self.form.set_oos_enabled(False)
         self.chart_empty.show()
+        self.charts.hide()
         self.scatter.hide()
         self.scatter.set_data([], [])       # 连图元一起清（不留上一轮的假现场）
         self.heatmap.hide()
         self.table.setRowCount(0)
         self.lbl_verdict.setStyleSheet(VERDICT_IDLE_QSS)
         self.lbl_verdict.setText(self._idle_verdict_text())
-        for _key, _lab, _sub in (("n", "试验数", "还没跑"), ("is", "样本内", ""),
-                                 ("oos", "样本外", ""),
-                                 ("ic", "Rank IC", "≥0.15 才有预测力"),
-                                 ("pbo", "PBO", ">0.5 等于抛硬币")):
+        for _key, _lab, _sub in (("n", "参数组", "还没跑"), ("is", "选参区间", ""),
+                                 ("oos", "验证区间", ""),
+                                 ("ic", "选参一致性", "≥0.15 才有参考价值"),
+                                 ("pbo", "过拟合风险", "越高越像碰巧")):
             set_kpi(self.kpi[_key], _lab, "—", _sub)
         self.form.set_receipt("网格 / 样本区间已改 ⇒ 上一轮结果作废，"
                               "请重新 ▶ 跑样本内 → ▶ 跑样本外（样本外按新网格才作数）")
@@ -424,12 +433,3 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
     def toggle_panel_collapsed(self) -> None:
         """供测试/外部调用；真按钮走 form 内部连接 + collapse_changed 持久化。"""
         self.form.toggle_panel_collapsed()
-
-    def _persist_collapse(self, collapsed: bool) -> None:
-        try:
-            from core.preferences import preferences
-            state = dict(preferences.get(_OUR_PREF_KEY) or {})
-            state["panel_collapsed"] = bool(collapsed)
-            preferences.set(_OUR_PREF_KEY, state)
-        except Exception:  # noqa: BLE001
-            pass

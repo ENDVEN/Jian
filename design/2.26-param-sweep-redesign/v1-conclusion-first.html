@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>参数研究 · 研究结论台</title>
+<style>
+  :root{
+    --bg:#f5f5f1; --paper:#fdfdf9; --ink:#18202d; --sub:#697281; --line:#e1e3e6;
+    --cobalt:#2856d8; --cobalt-2:#3d6ce7; --soft:#edf2ff; --green:#2f7b62;
+    --green-soft:#e9f4ee; --amber:#a9752c; --amber-soft:#fbf5e8;
+    --red:#a5453d; --red-soft:#fbefed; --shadow:0 10px 30px rgba(34,48,72,.05);
+  }
+  *{box-sizing:border-box}html,body{height:100%}
+  body{margin:0;background:radial-gradient(1000px 500px at 90% 0,#e8ecf5 0,transparent 52%),var(--bg);color:var(--ink);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  button,input{font:inherit}button{cursor:pointer}
+  .app{display:grid;grid-template-columns:196px minmax(0,1fr);grid-template-rows:42px minmax(0,1fr);min-height:100vh}
+  .titlebar{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 12px 0 14px;background:#fbfbf7;border-bottom:1px solid var(--line);position:relative;z-index:3}
+  .title-brand{display:flex;align-items:center;gap:8px;flex:none}.title-brand .mark{width:24px;height:24px;border-radius:7px;font-size:13px;box-shadow:0 4px 10px rgba(40,86,216,.16)}.title-brand b{display:block;font-size:10px;letter-spacing:.13em}.title-brand small{display:block;font-size:7px;color:#9aa4b0;letter-spacing:.15em;margin-top:1px}
+  .title-path{display:none}
+  .win-controls{margin-left:auto;display:flex;align-items:center;gap:2px}.win-controls button{width:30px;height:25px;border:0;background:transparent;color:#8d99a6;font-size:13px;border-radius:4px;line-height:1}.win-controls button:hover{background:#eceff3;color:#36465a}.win-controls .close:hover{background:#e9564f;color:#fff}
+  .rail{grid-row:2;border-right:1px solid var(--line);padding:18px 12px 20px;display:flex;flex-direction:column;gap:24px;background:rgba(253,253,249,.58);min-height:0}
+  .brand{display:flex;align-items:center;gap:10px;padding:0 8px}.mark{width:32px;height:32px;border-radius:10px;background:var(--cobalt);color:#fff;display:grid;place-items:center;font-family:Georgia,serif;font-size:17px;box-shadow:0 7px 16px rgba(40,86,216,.2)}.brand b{display:block;font-size:12px;letter-spacing:.12em}.brand small{display:block;font-size:8px;color:#929ba8;letter-spacing:.16em;margin-top:2px}
+  .nav-label{font-size:8.5px;letter-spacing:.18em;color:#9da5b0;padding:0 9px;margin-bottom:7px}.nav{display:flex;flex-direction:column;gap:3px}.nav a{display:flex;align-items:center;gap:8px;text-decoration:none;color:#616c7b;font-size:11.5px;padding:9px;border-radius:8px}.nav a.active{background:var(--soft);color:var(--cobalt);font-weight:600}.nav svg{width:14px;height:14px;opacity:.75}.nav .dot{width:4px;height:4px;border-radius:50%;background:var(--cobalt);margin-left:auto}
+  .rail-foot{margin-top:auto;border-top:1px solid var(--line);padding:13px 8px;color:#929ba7;font-size:9px;line-height:1.7}.rail-foot b{display:block;color:#394657;font-weight:600;margin-bottom:3px}
+  .main{grid-row:2;padding:0 26px 30px;min-width:0;overflow:auto;min-height:0}
+  .tabsbar{display:flex;align-items:center;gap:2px;height:42px;border-bottom:1px solid var(--line);margin:0 -26px 10px;padding:0 22px}
+  .tab{border:0;background:transparent;color:#8a94a6;font-size:10px;font-weight:600;padding:13px 13px 11px;border-bottom:2px solid transparent}.tab:hover{color:#4e5d70}.tab.active{color:var(--cobalt);border-bottom-color:var(--cobalt)}.tab .ico{display:inline-block;width:7px;height:7px;border-radius:2px;background:#c9d2de;margin-right:5px;vertical-align:1px}.tab.active .ico{background:var(--cobalt)}
+  .btn{border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:8px 12px;color:#334052;font-size:10.5px;transition:.16s}.btn:hover{border-color:#b8c3d4;transform:translateY(-1px)}.btn.primary{background:var(--cobalt);color:#fff;border-color:var(--cobalt);box-shadow:0 7px 18px rgba(40,86,216,.15)}.btn.primary:hover{background:var(--cobalt-2)}.btn.ghost{border-color:transparent;background:transparent;color:#7d8795}.btn.sm{padding:6px 9px;font-size:9.5px}
+  .eyebrow{font-size:9px;letter-spacing:.2em;color:var(--cobalt);font-weight:700;margin-bottom:8px}.segment{display:inline-flex;background:#eceee9;border-radius:8px;padding:3px;gap:2px}.segment button{border:0;background:transparent;color:#7a8491;border-radius:6px;padding:6px 11px;font-size:10px}.segment button.on{background:#fff;color:#1d2a3d;font-weight:600;box-shadow:0 2px 6px rgba(30,50,80,.07)}
+  .context{display:flex;align-items:center;gap:9px;flex-wrap:wrap;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:10px;color:#748091;margin-top:10px;margin-bottom:12px}.context b{color:#2e3c50;font-weight:600}.context .pill{border:1px solid #e1e6ef;background:#fafbfd;border-radius:999px;padding:4px 8px;color:#607089}.context .push{margin-left:auto;display:flex;gap:6px}
+  .workspace{display:grid;grid-template-columns:360px minmax(0,1fr);gap:12px;align-items:start}
+  .panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+  .settings{padding:0;position:sticky;top:10px;overflow:hidden}
+  .settings-head{display:flex;align-items:center;justify-content:space-between;margin:0;padding:10px 12px;border-bottom:1px solid #eceeed}.settings-head b{font-size:11px}.settings-head button{border:0;background:transparent;color:#a0aab5;font-size:15px;width:22px;height:22px;border-radius:5px}.settings-head button:hover{background:#f0f2f4;color:#435367}.settings-head small{font-size:8px;color:#9aa4b0;margin-left:auto;margin-right:4px}
+  .steps{display:flex;flex-direction:column;gap:0;padding:0 11px 10px;max-height:calc(100vh - 150px);overflow-y:auto;scrollbar-width:thin}.step{border-top:1px solid #eceeed;padding:9px 0}.step:first-child{border-top:0}.step-title{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px}.step-label{display:flex;gap:6px;align-items:center;font-size:9.5px;font-weight:600;color:#3a485b;margin:0}.step-no{width:15px;height:15px;border-radius:50%;background:#eff2f7;color:#8090a4;display:grid;place-items:center;font-size:7.5px;font-weight:600}.step.on .step-no{background:var(--cobalt);color:#fff}.step-link{border:0;background:transparent;color:var(--cobalt);font-size:8px;padding:0 2px}.control{width:100%;border:1px solid #e1e3e6;background:#fafbfd;border-radius:6px;padding:6px 7px;color:#354153;font-size:9px;outline:none}.control:focus{border-color:#9eb5ea;box-shadow:0 0 0 3px rgba(40,86,216,.08)}select.control{appearance:auto}.two{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:5px}.mini{font-size:8px;color:#909ba8;line-height:1.45;margin-top:4px}.grid-line{display:grid;grid-template-columns:1fr 26px 1fr 26px 1fr;gap:3px;align-items:center}.grid-line .control{text-align:center;padding:5px 2px}.grid-line span{text-align:center;color:#a0a9b5;font-size:8px}.target-switch{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px}.target-switch span{font-size:8px;color:#98a2ae}.target-switch .segment{background:#f0f1ee;padding:2px}.target-switch .segment button{padding:4px 10px;font-size:9px}.field-row{display:flex;gap:4px}.field-row .control{flex:1}.field-row .btn{padding:6px 8px;font-size:9px}.date-row{display:flex;align-items:center;gap:3px;margin-top:4px}.date-row em{font-style:normal;color:#9aa4b0;font-size:8px;flex:none}.date-row .control{min-width:0;font-size:8px;padding:5px 2px;text-align:center}.date-row b{font-size:8px;color:#8c98a6;font-weight:500;flex:none}.gate{display:flex;align-items:center;gap:6px}.gate input[type=range]{accent-color:var(--cobalt);width:100%}.gate b{font-size:9px;white-space:nowrap}.run{margin-top:2px;padding-top:2px}.run .btn{width:100%;justify-content:center;margin-top:4px}.run .btn.primary{padding:7px 9px}.run-note{color:#9aa4b0;font-size:7.5px;line-height:1.4;margin-top:4px}
+  .results{min-width:0;display:flex;flex-direction:column;gap:10px}
+  .verdict{padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;border-left:3px solid var(--amber);background:linear-gradient(90deg,#fffdf7,#fdfdf9)}
+  .verdict.good{border-left-color:var(--green);background:linear-gradient(90deg,#fbfdfb,#fdfdf9)}.verdict.bad{border-left-color:var(--red);background:linear-gradient(90deg,#fffafa,#fdfdf9)}
+  .verdict .kicker{font-size:8.5px;letter-spacing:.16em;color:#9b7b42;font-weight:700;margin-bottom:7px}.verdict.good .kicker{color:var(--green)}.verdict.bad .kicker{color:var(--red)}.verdict h2{font-size:20px;letter-spacing:-.03em;line-height:1.35;margin:0 0 5px;font-weight:650}.verdict p{color:#6d7886;font-size:10px;line-height:1.7;margin:0;max-width:710px}.verdict .badge{border:1px solid #eadcc5;background:var(--amber-soft);color:var(--amber);border-radius:999px;padding:4px 8px;font-size:8.5px;height:max-content;white-space:nowrap}.verdict.good .badge{border-color:#cfe5d8;background:var(--green-soft);color:var(--green)}.verdict.bad .badge{border-color:#efd2ce;background:var(--red-soft);color:var(--red)}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.kpi{padding:10px 11px;border:1px solid var(--line);border-radius:9px;background:var(--paper)}.kpi span{display:block;color:#929ca8;font-size:8.5px}.kpi b{display:block;font-size:19px;letter-spacing:-.04em;margin-top:4px}.kpi small{display:block;color:#97a2ae;font-size:8px;margin-top:2px}.kpi.warn b{color:var(--amber)}.kpi.good b{color:var(--green)}
+  .section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 2px 0}.section-title h3{font-size:11px;letter-spacing:.02em;margin:0;font-weight:650}.section-title p{font-size:8.5px;color:#98a2ae;margin:0}.section-title .tag{border:1px solid #dfe6f4;background:#f4f7fd;color:#7185a3;border-radius:999px;padding:3px 7px;font-size:8px}
+  .evidence-grid{display:grid;grid-template-columns:1.08fr .92fr;gap:10px}.card{padding:13px}.card-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:9px}.card-head h3{font-size:11px;margin:0 0 3px;font-weight:650}.card-head p{font-size:8.5px;line-height:1.6;color:#929daa;margin:0}.card-head .num{font-family:Georgia,serif;color:#bdc7d3;font-size:20px;line-height:1;letter-spacing:-.06em}
+  .chart{height:168px;position:relative;border-radius:7px;background:linear-gradient(180deg,#fbfcfe,#f9fafc);border:1px solid #eef1f5;overflow:hidden}.chart svg{width:100%;height:100%}.chart .axis{stroke:#e7ebf1;stroke-width:1}.chart .spark{fill:none;stroke:var(--cobalt);stroke-width:2.1}.chart .area{fill:url(#areaFill);opacity:.9}.chart .dot{fill:#fff;stroke:var(--cobalt);stroke-width:2}.chart .last{fill:var(--cobalt)}.chart .label{font-size:8px;fill:#9ba6b3}.chart .value{font-size:8px;fill:#4b5a6b;font-weight:600}
+  .chart-foot{display:flex;justify-content:space-between;gap:8px;margin-top:7px;font-size:8.5px;color:#8e99a6}.chart-foot b{color:#3d4c60}
+  .insight{background:#f5f8fd;border:1px solid #e3eaf7;border-radius:7px;padding:8px 9px;color:#5d7293;font-size:8.5px;line-height:1.65;margin-top:8px}.insight b{color:#334b6d}
+  .heatmap{display:grid;grid-template-columns:repeat(13,1fr);gap:3px;height:148px;position:relative}.cell{border-radius:3px;background:#eef1f5}.cell.good{background:#b9d2f2}.cell.better{background:#7eaee8}.cell.best{background:#3f83d5}.cell.mid{background:#d8e5f4}.cell.bad{background:#e7eaee}.cell.peak{outline:2px solid #c58d37;outline-offset:1px;position:relative}.cell.peak:after{content:"";position:absolute;width:14px;height:14px;border:2px solid #b87a2b;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%)}.heat-axis{display:grid;grid-template-columns:repeat(13,1fr);gap:3px;margin-top:4px;color:#a2acb7;font-size:7px;text-align:center}.heat-foot{display:flex;justify-content:space-between;align-items:center;margin-top:7px;font-size:8px;color:#8f9aa7}.legend{display:flex;gap:5px;align-items:center}.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-left:3px}.legend .g{background:#3f83d5}.legend .m{background:#b9d2f2}.legend .b{background:#e9ecf1}
+  .time-chart{height:130px;position:relative;border-radius:7px;background:linear-gradient(180deg,#fbfcfe,#f9fafc);border:1px solid #eef1f5;padding:8px 8px 5px;display:flex;align-items:flex-end;gap:4px}.time-chart .bar{flex:1;border-radius:2px 2px 0 0;background:#cfe0f4;min-height:8px}.time-chart .bar.pos{background:#84b1e8}.time-chart .bar.neg{background:#ead4d0}.time-chart .bar.hot{background:var(--cobalt)}.time-axis{display:flex;justify-content:space-between;color:#a2acb7;font-size:7px;margin-top:4px}.time-legend{display:flex;gap:7px;align-items:center;margin-top:6px;color:#8f9aa7;font-size:8px}.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:3px}.dot.warn{background:var(--amber)}
+  .table-card{padding:0}.table-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:13px 14px 10px}.table-head h3{font-size:11px;margin:0 0 3px;font-weight:650}.table-head p{font-size:8.5px;color:#929daa;margin:0}.table-head .actions{display:flex;gap:5px}.table{width:100%;border-collapse:collapse;font-size:9px}.table th{text-align:left;color:#96a0ac;font-size:8px;font-weight:600;padding:7px 10px;background:#f7f8fa;border-top:1px solid #eceeed;border-bottom:1px solid #eceeed}.table td{padding:8px 10px;border-bottom:1px solid #f0f1f2;color:#48576a}.table tr:last-child td{border-bottom:0}.table td b{color:#233246;font-weight:600}.rank{display:inline-flex;width:18px;height:18px;border-radius:6px;background:#f1f4f9;justify-content:center;align-items:center;font-size:8px;color:#718196}.table .verdict-chip{border-radius:999px;padding:2px 6px;font-size:8px;background:var(--amber-soft);color:var(--amber);border:1px solid #eadcc5;white-space:nowrap}.table .verdict-chip.good{background:var(--green-soft);color:var(--green);border-color:#cfe5d8}.table .verdict-chip.bad{background:var(--red-soft);color:var(--red);border-color:#efd2ce}.table .more{color:var(--cobalt);text-decoration:none;font-size:8.5px}
+  .lower-grid{display:grid;grid-template-columns:1.06fr .94fr;gap:10px}.lower-grid.single{grid-template-columns:1fr}.cost{padding:13px}.cost-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}.cost-head h3{font-size:11px;margin:0 0 3px;font-weight:650}.cost-head p{font-size:8.5px;line-height:1.6;color:#929daa;margin:0}.cost-row{display:grid;grid-template-columns:auto repeat(3,minmax(74px,92px));gap:7px;align-items:center;margin-top:8px}.cost-row label{font-size:8.5px;color:#798696;white-space:nowrap}.cost-input{width:100%;border:1px solid #dfe4eb;background:#fafbfd;border-radius:6px;padding:7px 7px;color:#344357;font-size:10px;outline:none}.cost-input:focus{border-color:#9eb5ea;box-shadow:0 0 0 3px rgba(40,86,216,.08)}.cost-result{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:8px;padding:7px 8px;border:1px solid #e1e8f7;background:#f2f5fb;border-radius:6px;color:#657895;font-size:8px}.cost-result b{color:#334b6d;font-size:8.5px}.cost-result em{font-style:normal;margin-left:auto;color:#9aa4b0}.cost-actions{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:9px}.cost-note{color:#9aa4b0;font-size:8px;line-height:1.5}.pool{padding:13px;display:none}.pool.on{display:block}.pool p{font-size:8.5px;color:#929daa;line-height:1.6;margin:3px 0 9px}.pool-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.pool-stat{border:1px solid #e8ebf0;border-radius:6px;padding:7px;background:#fbfcfe}.pool-stat span{display:block;font-size:8px;color:#9aa4b0}.pool-stat b{display:block;font-size:13px;margin-top:2px}.mini-row{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #eef1f5;margin-top:7px;padding-top:7px;color:#7d8a99;font-size:8.5px}.mini-row b{color:var(--amber);font-weight:600;background:var(--amber-soft);border:1px solid #eadcc5;border-radius:999px;padding:2px 6px;font-size:8px}.mini-stats{display:flex;flex-direction:column;gap:8px}.mini-stats div{border-top:1px solid #eef1f5;padding-top:7px}.mini-stats div:first-child{border-top:0;padding-top:0}.mini-stats span{display:block;color:#929daa;font-size:8px}.mini-stats b{display:block;color:#334257;font-size:12px;margin-top:2px}
+  .footnote{color:#9aa4b0;font-size:8px;line-height:1.6;padding:0 2px 4px}
+  .range-overlay{position:fixed;inset:0;background:rgba(24,34,52,.4);display:grid;place-items:center;padding:20px;opacity:0;pointer-events:none;transition:.2s;z-index:30}.range-overlay.on{opacity:1;pointer-events:auto}.range-window{width:min(760px,94vw);max-height:90vh;overflow:auto;background:var(--paper);border:1px solid #dde2ea;border-radius:14px;box-shadow:0 26px 80px rgba(24,38,64,.24);transform:translateY(8px);transition:.2s}.range-overlay.on .range-window{transform:none}.range-head{display:flex;justify-content:space-between;gap:14px;padding:20px 22px 14px;border-bottom:1px solid var(--line)}.range-head h2{font-size:20px;letter-spacing:-.03em;margin:5px 0 4px}.range-head p{font-size:9.5px;color:#8d99a6;line-height:1.6;margin:0}.range-body{padding:16px 22px 18px}.range-summary{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:14px}.range-summary div{border:1px solid #e7ebf1;border-radius:7px;padding:8px 9px;background:#fbfcfe}.range-summary span{display:block;color:#99a4b0;font-size:8px}.range-summary b{display:block;color:#35465a;font-size:10px;margin-top:3px}.range-timeline{display:flex;gap:2px;height:56px;margin-top:8px}.range-slice{position:relative;border-radius:2px;background:#dfe7f2;min-width:4px}.range-slice.up{background:#cfe1f4}.range-slice.down{background:#f0dcd7}.range-slice.flat{background:#e7e9eb}.range-slice.is{box-shadow:inset 0 0 0 2px #2856d8}.range-slice.oos{box-shadow:inset 0 0 0 2px #2f7b62}.range-slice span{position:absolute;top:-19px;font-size:8px;color:#6b7c91;white-space:nowrap;transform:translateX(-2px)}.range-years{display:flex;justify-content:space-between;color:#a0aab6;font-size:8px;margin-top:5px}.range-legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap;color:#8e99a6;font-size:8px;margin-top:12px}.range-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}.range-legend .u{background:#cfe1f4}.range-legend .d{background:#f0dcd7}.range-legend .f{background:#e7e9eb}.range-note{display:flex;justify-content:space-between;gap:10px;border:1px solid #e1e8f7;background:#f2f5fb;color:#627696;border-radius:7px;padding:9px;font-size:8.5px;line-height:1.65;margin-top:13px}.range-note span{color:#8e99a6}.range-actions{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #eceeed;margin-top:14px;padding-top:12px}.range-actions small{font-size:8px;color:#9aa4b0}.range-actions .btns{display:flex;gap:6px}.range-close{border:0;background:transparent;color:#8c96a2;font-size:20px;width:28px;height:28px;border-radius:6px}.range-close:hover{background:#f0f2f4;color:#263547}
+  @media(max-width:1180px){.app{grid-template-columns:74px minmax(0,1fr)}.rail{padding:18px 10px}.nav-label,.nav a span,.rail-foot{display:none}.nav a{justify-content:center}.main{padding:14px 18px}.workspace{grid-template-columns:272px minmax(0,1fr)}.evidence-grid,.lower-grid{grid-template-columns:1fr}.settings{position:static}}
+  @media(max-width:900px){.workspace{grid-template-columns:1fr}.settings{order:2}.results{order:1}.context .push{margin-left:0}.verdict{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.cost-row{grid-template-columns:1fr 1fr 1fr}.cost-row label{grid-column:1/-1}.top-actions .btn.ghost{display:none}.win-controls{display:none}.title-path{display:none}.top{flex-wrap:wrap}.mode{margin-left:auto}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="title-brand"><div class="mark">J</div><div><b>JIAN</b><small>RESEARCH SYSTEM</small></div></div>
+    <div class="win-controls"><button type="button" aria-label="最小化">−</button><button type="button" aria-label="最大化">□</button><button class="close" type="button" aria-label="关闭">×</button></div>
+  </header>
+  <aside class="rail">
+    <div><div class="nav-label">WORKSPACE</div><nav class="nav">
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 19V5m0 14h16M8 16V9m4 7V6m4 10v-4"/></svg><span>行情</span></a>
+      <a class="active" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4v16h16M8 14l3-4 3 2 4-6"/></svg><span>市场回测</span><i class="dot"></i></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h7"/></svg><span>函数总库</span></a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7"/></svg><span>数据管理</span></a>
+    </nav></div>
+    <div><div class="nav-label">PERSONAL</div><nav class="nav"><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="3"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"/></svg><span>组合</span></a><a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/></svg><span>设置</span></a></nav></div>
+    <div class="rail-foot"><b>本地资料库</b>先选参，再验一次<br>不承诺最优参数</div>
+  </aside>
+
+  <main class="main">
+    <nav class="tabsbar" aria-label="市场回测子页">
+      <button class="tab" type="button"><i class="ico"></i>单股回测</button>
+      <button class="tab active" type="button"><i class="ico"></i>参数研究</button>
+      <button class="tab" type="button"><i class="ico"></i>全市场筛选</button>
+      <button class="tab" type="button"><i class="ico"></i>广度统计</button>
+      <button class="tab" type="button"><i class="ico"></i>运行历史</button>
+    </nav>
+
+    <div class="workspace">
+      <aside class="panel settings">
+        <div class="settings-head"><b>研究设置</b><small>6 步</small><button type="button" title="收起">«</button></div>
+        <div class="steps">
+          <div class="step on">
+            <div class="step-title"><div class="step-label"><span class="step-no">1</span>标的</div></div>
+            <div class="target-switch"><span>标的类型</span><div class="segment" id="mode"><button class="on" data-mode="single" type="button">个股</button><button data-mode="portfolio" type="button">组合</button></div></div>
+            <div class="field-row"><input class="control" id="target-control" value="贵州茅台 600519"><button class="btn" type="button">选择</button></div>
+            <div class="mini" id="target-hint">贵州茅台 · 已缓存</div>
+          </div>
+          <div class="step">
+            <div class="step-title"><div class="step-label"><span class="step-no">2</span>策略</div><button class="step-link" type="button">ƒ 库</button></div>
+            <select class="control"><option>趋势跟随 · 均线多头组合</option></select>
+            <div class="mini">只列「单股回测」已保存的配方</div>
+          </div>
+          <div class="step">
+            <div class="step-title"><div class="step-label"><span class="step-no">3</span>参数网格</div></div>
+            <select class="control" style="margin-bottom:4px"><option>L1 · 均线周期</option></select>
+            <div class="grid-line"><input class="control" value="5"><span>→</span><input class="control" value="15"><span>步</span><input class="control" value="1"></div>
+            <select class="control" style="margin:5px 0 4px"><option>L2 · 均线周期</option></select>
+            <div class="grid-line"><input class="control" value="10"><span>→</span><input class="control" value="40"><span>步</span><input class="control" value="5"></div>
+            <div class="mini">84 组 · 约 3 分 40 秒</div>
+          </div>
+          <div class="step">
+            <div class="step-title"><div class="step-label"><span class="step-no">4</span>样本区间（内调 → 外验）</div><button class="step-link" id="btn-range" type="button">区间详情</button></div>
+            <select class="control"><option>上涨段</option></select>
+            <select class="control" style="margin-top:4px"><option>2010-01-04 → 2018-06-22</option></select>
+            <div class="date-row"><b>内</b><input class="control" value="2010-01-04"><em>→</em><input class="control" value="2018-06-22"></div>
+            <div class="date-row"><b>外</b><input class="control" value="2018-06-22"><em>→</em><input class="control" value="2026-12-09"></div>
+            <div class="mini">样本外余 1 次</div>
+          </div>
+          <div class="step">
+            <div class="step-title"><div class="step-label"><span class="step-no">5</span>门槛</div></div>
+            <div class="gate"><input type="range" min="5" max="120" value="30"><b>30 笔</b></div>
+            <div class="mini">剩 18 / 128 组</div>
+          </div>
+          <div class="step">
+            <div class="step-title"><div class="step-label"><span class="step-no">6</span>运行</div></div>
+            <div class="run"><button class="btn primary" type="button">▶ 跑样本内</button><button class="btn" type="button">▶ 跑样本外</button><div class="run-note">样本外只验一次</div></div>
+          </div>
+        </div>
+      </aside>
+
+      <section class="results">
+        <article class="verdict">
+          <div><div class="kicker">研究结论</div><h2 id="verdict-title">可继续观察，但不是稳定平台</h2><p id="verdict-copy">样本外为正；周围参数偏尖峰，时间稳定性一般。</p></div>
+          <span class="badge" id="verdict-badge">继续观察</span>
+        </article>
+
+        <div class="kpis">
+          <div class="kpi"><span>样本外年化</span><b class="good">+13.2%</b><small>样本外</small></div>
+          <div class="kpi"><span>最大回撤</span><b>−8.1%</b><small>样本外</small></div>
+          <div class="kpi"><span>通过门槛</span><b>18<span style="font-size:11px;color:#98a2ad">/128</span></b><small>≥ 30 笔</small></div>
+          <div class="kpi warn"><span>过拟合风险</span><b>42%</b><small>越低越好</small></div>
+        </div>
+
+        <div class="section-title"><h3>结果</h3><span class="tag">128 组</span></div>
+
+        <div class="evidence-grid">
+          <article class="panel card">
+            <div class="card-head"><div><h3>样本外表现</h3></div><div class="num">01</div></div>
+            <div class="chart">
+              <svg viewBox="0 0 520 168" preserveAspectRatio="none" aria-label="样本外净值曲线">
+                <defs><linearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2856d8" stop-opacity=".16"/><stop offset="1" stop-color="#2856d8" stop-opacity="0"/></linearGradient></defs>
+                <line class="axis" x1="10" y1="130" x2="510" y2="130"/><line class="axis" x1="10" y1="95" x2="510" y2="95"/><line class="axis" x1="10" y1="60" x2="510" y2="60"/><line class="axis" x1="10" y1="25" x2="510" y2="25"/>
+                <path class="area" d="M10 122 L45 118 L78 110 L112 114 L146 98 L180 102 L214 88 L248 92 L282 77 L316 83 L350 68 L384 72 L418 56 L452 62 L486 48 L510 44 L510 130 L10 130 Z"/>
+                <path class="spark" d="M10 122 L45 118 L78 110 L112 114 L146 98 L180 102 L214 88 L248 92 L282 77 L316 83 L350 68 L384 72 L418 56 L452 62 L486 48 L510 44"/>
+                <circle class="dot" cx="510" cy="44" r="3.5"/><circle class="last" cx="510" cy="44" r="1.8"/>
+                <text class="label" x="10" y="152">2018-06</text><text class="label" x="240" y="152">2022</text><text class="label" x="460" y="152">2026-12</text>
+              </svg>
+            </div>
+            <div class="chart-foot"><span>样本外累计 <b>+128.6%</b></span><span>年化 <b>+13.2%</b></span><span>回撤 <b>−8.1%</b></span><span>交易 <b>126</b></span></div>
+          </article>
+
+          <article class="panel card">
+            <div class="card-head"><div><h3>参数平台</h3></div><div class="num">02</div></div>
+            <div class="heatmap" aria-label="参数地形热力图">
+              <div class="cell bad"></div><div class="cell bad"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div>
+              <div class="cell bad"></div><div class="cell bad"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell good"></div><div class="cell good"></div><div class="cell good"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div>
+              <div class="cell bad"></div><div class="cell mid"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell good"></div><div class="cell better"></div><div class="cell good"></div><div class="cell better"></div><div class="cell good"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div>
+              <div class="cell bad"></div><div class="cell mid"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell good"></div><div class="cell good"></div><div class="cell best"></div><div class="cell better"></div><div class="cell good"></div><div class="cell good"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell bad"></div>
+              <div class="cell bad"></div><div class="cell mid"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell good"></div><div class="cell peak"></div><div class="cell better"></div><div class="cell good"></div><div class="cell good"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell bad"></div>
+              <div class="cell bad"></div><div class="cell bad"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell good"></div><div class="cell good"></div><div class="cell good"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div>
+              <div class="cell bad"></div><div class="cell bad"></div><div class="cell mid"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div><div class="cell bad"></div>
+            </div>
+            <div class="heat-axis"><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span></div>
+            <div class="heat-foot"><span>横轴 L1 · 纵轴 L2</span><span class="legend">亏钱<i class="b"></i>一般<i class="m"></i>好<i class="g"></i></span></div>
+            <div class="mini-row"><span>周围 7/8 为正</span><b>平台偏小</b></div>
+          </article>
+        </div>
+
+        <article class="panel card">
+          <div class="card-head"><div><h3>时间稳定</h3></div><div class="num">03</div></div>
+          <div style="display:grid;grid-template-columns:1.4fr .8fr;gap:12px;align-items:center">
+            <div><div class="time-chart"><div class="bar pos" style="height:34%"></div><div class="bar pos" style="height:48%"></div><div class="bar neg" style="height:22%"></div><div class="bar pos" style="height:52%"></div><div class="bar pos" style="height:63%"></div><div class="bar pos" style="height:42%"></div><div class="bar neg" style="height:30%"></div><div class="bar pos" style="height:55%"></div><div class="bar hot" style="height:72%"></div><div class="bar pos" style="height:44%"></div><div class="bar pos" style="height:38%"></div><div class="bar neg" style="height:20%"></div></div><div class="time-axis"><span>2018</span><span>2020</span><span>2022</span><span>2024</span><span>2026</span></div><div class="time-legend"><span><i class="dot"></i>正收益 8 个季度</span><span><i class="dot warn"></i>负收益 4 个季度</span></div></div>
+            <div class="mini-stats"><div><span>正收益季度</span><b>8/12</b></div><div><span>失效窗口</span><b>2021 · 2024</b></div></div>
+          </div>
+        </article>
+
+        <div class="section-title"><h3>候选参数</h3><span class="tag">Top 5 · 18 组通过</span></div>
+        <article class="panel table-card">
+          <div class="table-head" style="justify-content:flex-end;padding-bottom:6px"><div class="actions"><button class="btn sm ghost" type="button">保存快照</button><button class="btn sm" type="button">导出结果</button><button class="btn sm" type="button">查看全部 18 组</button></div></div>
+          <table class="table"><thead><tr><th>#</th><th>参数</th><th>样本外年化</th><th>最大回撤</th><th>周围参数</th><th>判定</th><th></th></tr></thead><tbody>
+            <tr><td><span class="rank">01</span></td><td><b>L1=15 · L2=20</b></td><td>+13.2%</td><td>−8.1%</td><td>7 / 8 盈利</td><td><span class="verdict-chip">继续观察</span></td><td><a class="more" href="#">详情</a></td></tr>
+            <tr><td><span class="rank">02</span></td><td><b>L1=14 · L2=20</b></td><td>+9.6%</td><td>−8.9%</td><td>6 / 8 盈利</td><td><span class="verdict-chip">继续观察</span></td><td><a class="more" href="#">详情</a></td></tr>
+            <tr><td><span class="rank">03</span></td><td><b>L1=13 · L2=20</b></td><td>+6.4%</td><td>−9.4%</td><td>5 / 8 盈利</td><td><span class="verdict-chip bad">不够稳</span></td><td><a class="more" href="#">详情</a></td></tr>
+            <tr><td><span class="rank">04</span></td><td><b>L1=15 · L2=25</b></td><td>+4.8%</td><td>−10.2%</td><td>4 / 8 盈利</td><td><span class="verdict-chip bad">不够稳</span></td><td><a class="more" href="#">详情</a></td></tr>
+            <tr><td><span class="rank">05</span></td><td><b>L1=14 · L2=25</b></td><td>+3.1%</td><td>−11.8%</td><td>4 / 8 盈利</td><td><span class="verdict-chip bad">不够稳</span></td><td><a class="more" href="#">详情</a></td></tr>
+          </tbody></table>
+          <div class="footnote" style="padding:8px 14px 11px">周围参数 = 邻近 8 格中样本外为正的数量</div>
+        </article>
+
+        <div class="lower-grid single" id="lower-grid">
+          <article class="panel cost">
+            <div class="cost-head"><div><h3>成交成本</h3><p>Top 10 · 不参与选参</p></div><span class="badge" style="border:1px solid #dfe6f4;background:#f4f7fd;color:#7185a3;border-radius:999px;padding:3px 7px;font-size:8px">可选</span></div>
+            <div class="cost-row"><label>佣金档（每边，万分之）</label><input class="cost-input" type="number" value="3.0" step="0.1"><input class="cost-input" type="number" value="5.0" step="0.1"><input class="cost-input" type="number" value="10.0" step="0.1"></div>
+            <div class="cost-result"><span>上次结果</span><b>最平 3.0 → 最陡 10.0 · 斜率 +0.42</b><em>自动展开</em></div>
+            <div class="cost-actions"><span class="cost-note">只含佣金 · 基准万 3</span><button class="btn sm primary" type="button">跑成本敏感性</button></div>
+          </article>
+
+          <article class="panel pool" id="pool">
+            <div class="cost-head"><div><h3>组合整体结果</h3><p>池化结果只在组合模式出现；个股模式不显示。</p></div><span class="tag" style="border:1px solid #dfe6f4;background:#f4f7fd;color:#7185a3;border-radius:999px;padding:3px 7px;font-size:8px">组合</span></div>
+            <div class="pool-stats"><div class="pool-stat"><span>组合样本外年化</span><b>+8.7%</b></div><div class="pool-stat"><span>成分数</span><b>12</b></div><div class="pool-stat"><span>相对基准</span><b>+2.1%</b></div></div>
+            <p>池化结果与单股结果遵循同一套样本外规则；不会因为组合模式而多给一次验证机会。</p>
+            <button class="btn sm" type="button">查看组合明细</button>
+          </article>
+        </div>
+
+        <div class="footnote">样本外只验证一次 · 不构成收益承诺</div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="range-overlay" id="range-overlay" aria-hidden="true">
+  <section class="range-window" role="dialog" aria-modal="true" aria-labelledby="range-title">
+    <header class="range-head"><div><div class="eyebrow">WINDOW / CONTEXT</div><h2 id="range-title">区间详情</h2><p>样本内 / 样本外</p></div><button class="range-close" type="button" id="range-close" aria-label="关闭">×</button></header>
+    <div class="range-body">
+      <div class="range-summary"><div><span>样本内 · 选参区间</span><b>2010-01-04 → 2018-06-22</b></div><div><span>样本外 · 验证区间（只跑一次）</span><b>2018-06-22 → 2026-12-09</b></div></div>
+      <div style="font-size:8px;color:#99a4b0;letter-spacing:.14em;font-weight:700">上证 · 市场阶段</div>
+      <div class="range-timeline" aria-label="市场阶段色带">
+        <div class="range-slice up is" style="flex:2.2"><span>样本内</span></div>
+        <div class="range-slice down" style="flex:1.1"></div>
+        <div class="range-slice flat" style="flex:.9"></div>
+        <div class="range-slice up" style="flex:1.3"></div>
+        <div class="range-slice down" style="flex:1.1"></div>
+        <div class="range-slice up oos" style="flex:2.5"><span>样本外</span></div>
+        <div class="range-slice flat" style="flex:.7"></div>
+      </div>
+      <div class="range-years"><span>2010</span><span>2014</span><span>2018</span><span>2022</span><span>2026</span></div>
+      <div class="range-legend"><span><i class="u"></i>上涨段</span><span><i class="d"></i>下跌段</span><span><i class="f"></i>震荡段</span><span><i style="background:#2856d8"></i>样本内</span><span><i style="background:#2f7b62"></i>样本外</span></div>
+      <div class="range-note"><b>上涨段 → 震荡段</b><span>样本外已用 1 次</span></div>
+      <div class="range-actions"><small>只读</small><div class="btns"><button class="btn sm" type="button">重新切块</button><button class="btn sm primary" type="button" disabled style="opacity:.45">应用区间</button></div></div>
+    </div>
+  </section>
+</div>
+<script>
+  const rangeOverlay = document.getElementById('range-overlay');
+  const rangeBtn = document.getElementById('btn-range');
+  const rangeClose = document.getElementById('range-close');
+  const openRange = () => { rangeOverlay.classList.add('on'); rangeOverlay.setAttribute('aria-hidden', 'false'); };
+  const closeRange = () => { rangeOverlay.classList.remove('on'); rangeOverlay.setAttribute('aria-hidden', 'true'); };
+  rangeBtn.addEventListener('click', openRange);
+  rangeClose.addEventListener('click', closeRange);
+  rangeOverlay.addEventListener('click', (e) => { if (e.target === rangeOverlay) closeRange(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRange(); });
+  if (new URLSearchParams(location.search).has('range')) openRange();
+</script>
+<script>
+  const modeButtons = document.querySelectorAll('#mode button');
+  const pool = document.getElementById('pool');
+  const lowerGrid = document.getElementById('lower-grid');
+  const target = document.getElementById('target-control');
+  const targetHint = document.getElementById('target-hint');
+  const verdictTitle = document.getElementById('verdict-title');
+  const verdictCopy = document.getElementById('verdict-copy');
+  const verdictBadge = document.getElementById('verdict-badge');
+  modeButtons.forEach(btn => btn.addEventListener('click', () => {
+    modeButtons.forEach(x => x.classList.toggle('on', x === btn));
+    const portfolio = btn.dataset.mode === 'portfolio';
+    pool.classList.toggle('on', portfolio);
+    lowerGrid.classList.toggle('single', !portfolio);
+    target.value = portfolio ? '核心资产组合 · 12 只' : '贵州茅台 600519';
+    targetHint.textContent = portfolio ? '12 只成分 · 已缓存' : '贵州茅台 · 已缓存';
+    verdictTitle.textContent = portfolio ? '组合更平滑，但集中度偏高' : '可继续观察，但不是稳定平台';
+    verdictCopy.textContent = portfolio
+      ? '样本外为正；收益主要由 3 只成分贡献。'
+      : '样本外为正；周围参数偏尖峰，时间稳定性一般。';
+    verdictBadge.textContent = portfolio ? '继续观察' : '待验证';
+  }));
+</script>
+</body>
+</html>

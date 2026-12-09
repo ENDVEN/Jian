@@ -23,10 +23,13 @@ from PyQt6.QtCore import QPointF, Qt, pyqtSignal
 from PyQt6.QtGui import (QBrush, QColor, QPainter, QPen, QPolygonF,
                            QTextOption)  # noqa: F401
 from PyQt6.QtCore import QRectF
-from PyQt6.QtWidgets import (QGraphicsRectItem, QHBoxLayout, QLabel,
+from PyQt6.QtWidgets import (QComboBox, QFrame, QGraphicsRectItem, QGridLayout,
+                             QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
                              QStackedWidget, QVBoxLayout, QWidget)
 
-from ui.widgets.styles import SEC_HINT_QSS, apply_ui_font, ui_font, ui_painter_font
+from core.preferences import preferences
+from ui.widgets.styles import (SEC_HINT_QSS, SEC_TITLE_QSS, apply_ui_font,
+                               ui_font, ui_painter_font)
 from ui.widgets.summary_chip import build_chip, set_chip_state  # ★R4：全站同一张 chip 脸
 
 #: 状态配色（与全站"绿=正/红=负"语言一致：涨=绿、跌=红、震荡=灰蓝）
@@ -56,17 +59,17 @@ def regime_legend_row() -> QWidget:
 
 
 class _NoWheelPlot(pg.PlotWidget):
-    """★R4-c：滚轮**让给页面滚动**（与全站 `NoWheel*` 控件同一条纪律，§6.6-U2）。
+    """默认让页面滚动；需要缩放的图（散点）单独打开滚轮缩放。
 
-    【为什么】用户实测："想用滚轮下滚都会误触成图表的缩放"。pyqtgraph 默认鼠标模式下
-    滚轮 = 缩放，而右栏本身是可滚区域 ⇒ 滚轮落在图上时必须**穿透**给滚动区（`event.ignore()`）。
-    拖动平移仍可用（那是有意图的动作，不会误触）；框选缩放同理不受影响。
-
-    ⚠ 定义必须排在使用它的类**之前**（`TradesDistribution` 在文件上半部分）——
-    否则是"运行时 NameError、编译期查不出来"（实测踩过）。
+    ★2.26：四图独立卡片后，“全部参数”恢复滚轮缩放；其余图仍穿透给页面滚动。
     """
 
+    ALLOW_WHEEL_ZOOM = False
+
     def wheelEvent(self, ev) -> None:  # noqa: N802 —— Qt 原生命名
+        if self.ALLOW_WHEEL_ZOOM:
+            super().wheelEvent(ev)
+            return
         ev.ignore()
 
 
@@ -304,7 +307,7 @@ class TradesDistribution(_NoWheelPlot):
 
 
 class ScatterIso(_NoWheelPlot):
-    """IS×OOS 散点（冠军崩塌）—— ★R4-b 按设计稿重做
+    """IS×OOS 散点（冠军崩塌）—— 支持滚轮缩放。
     （`design/1.58-param-sweep/_charts.js::scatter`，用户实测："轴名晦涩、0.001 摸不准头脑"）。
 
     与设计稿逐项对齐：
@@ -320,6 +323,7 @@ class ScatterIso(_NoWheelPlot):
 
     def __init__(self, parent=None):
         super().__init__(parent, background="w")
+        self.ALLOW_WHEEL_ZOOM = True
         self.setMouseEnabled(x=True, y=True)
         self.hideButtons()
         self.showGrid(x=True, y=True, alpha=0.18)
@@ -521,15 +525,9 @@ class ScatterIso(_NoWheelPlot):
 
 
 class HeatmapGrid(QWidget):
-    """参数平面热力图 —— ★R4-b 按设计稿重做（`_charts.js::heat`，手绘件）。
+    """参数平面热力图 —— 悬停读数通过信号交给卡片外的标签显示。"""
 
-    【为什么改手绘】设计稿的样子 pyqtgraph 的 `ImageItem` 画不出来：**圆角格 + 1px 间隙 +
-    负值单独一档灰 + 平台整片绿框 + 尖峰橙圈 + 右侧离散色标**。手绘 100 行，样式与稿子逐项对齐。
-
-    色义（照稿）：**蓝阶 = 数值大小**（刻意避开红绿 —— A 股红涨绿跌会误读）；**灰 = 亏钱**（负年化）；
-    **白 = 没跑到**（NaN，与"亏钱"必须分得开）；绿框 = 平台（一整片都不错，选这里）；
-    橙圈 = 尖峰（自己高、邻居全塌 ⇒ 噪声）。
-    """
+    hover_changed = pyqtSignal(str)
 
     CELL = 40          # 格边长（设计稿值）；控件窄了会自动缩
     L, T = 52, 26      # 左边距（y 刻度）/ 上边距（x 刻度）
@@ -642,13 +640,18 @@ class HeatmapGrid(QWidget):
             self._plate_text(p, cx - cell, cy + cell * 0.42 + 4,
                              f"尖峰 {float(v[best[1], best[0]]):.1%}：邻居全塌 ⇒ 噪声",
                              QColor("#E65100"))
-        # 轴刻度与轴名（★R4-d：格子窄了就**抽稀**刻度，否则数字挤在一起读不出）
+        # 轴刻度与轴名（★2.26：按格子宽度抽稀，最后一项右对齐，避免被色标截断）
         p.setPen(QPen(QColor("#8A94A6")))
         p.setFont(ui_painter_font(9))
         stride = 1 if cell >= 34 else (2 if cell >= 24 else 3)
         for ix in range(n_x):
             if ix % stride == 0 or ix == n_x - 1:
-                p.drawText(int(L + ix * cell), int(max(11, T - 6)), f"{self._xv[ix]:g}")
+                x = int(L + ix * cell)
+                if ix == n_x - 1:
+                    p.drawText(x - 22, int(max(11, T - 6)), 44, 12,
+                               int(Qt.AlignmentFlag.AlignRight), f"{self._xv[ix]:g}")
+                else:
+                    p.drawText(x, int(max(11, T - 6)), f"{self._xv[ix]:g}")
         for iy in range(n_y):
             if iy % stride == 0 or iy == n_y - 1:
                 p.drawText(int(L - 38), int(T + iy * cell + cell / 2 + 3), 40, 12,
@@ -681,11 +684,6 @@ class HeatmapGrid(QWidget):
         p.drawRect(int(bx), int(T + 8 * 16 + 18), 12, 12)
         p.setPen(QPen(QColor("#8A94A6")))
         p.drawText(int(bx + 15), int(T + 8 * 16 + 28), "亏钱")
-        # 悬停读数（卡内一行，不弹窗）
-        if self._hover:      # ★R4-e：悬停读数放大到 11px（原 10px 太小看不清）
-            p.setPen(QPen(QColor("#3A4250")))
-            p.setFont(ui_painter_font(11, bold=True))
-            p.drawText(int(L), 13, self._hover)
         p.end()
 
     def _plate_text(self, p, x, y, text: str, color: QColor) -> None:
@@ -717,6 +715,7 @@ class HeatmapGrid(QWidget):
         if txt != self._hover:
             self._hover = txt
             self.setToolTip(txt)
+            self.hover_changed.emit(txt)
             self.update()
 
 
@@ -980,8 +979,8 @@ class ChartSwitcher(QWidget):
     切到没数据的视图不会装死：图是空的，但**抬头的那句话说明它要看什么**。
     """
 
-    VIEWS = (("scatter", "① 散点 IS×OOS"), ("heatmap", "② 参数热力图"),
-             ("nb", "③ 邻域稳健"), ("roll", "④ 滚动 IC 12 折"))
+    VIEWS = (("scatter", "全部参数"), ("heatmap", "参数地形"),
+             ("nb", "周围参数"), ("roll", "时间稳定"))
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -990,63 +989,208 @@ class ChartSwitcher(QWidget):
         self.nb = NeighborhoodBars()
         self.roll = RollingIC()
         self._chips: dict[str, object] = {}
-        self.setMinimumHeight(300)          # ★1.66 口径：图体硬底线，亏空交给右栏滚动条
-        # ★R4-c：同时给**上限** —— 用户实测"结果图过分的大，超过窗口、把候选表顶出去"。
-        #   四视图高度按设计稿的图幅（约 340~420）+ chip 行取 460。
-        self.setMaximumHeight(460)
+        # ★2.26：四张图不再藏在一个切换器里；每个视图一张独立卡片，同屏可对照。
+        #   仍保留 `_stack` 作为旧测试/旧调用的计数与选中索引，不作为可见容器。
+        self._stack = QStackedWidget()
+        for _w in (self.scatter, self.heatmap, self.nb, self.roll):
+            self._stack.addWidget(QWidget())
+        self._stack.setVisible(False)
+        self._current = "heatmap"
+        self._available_width = 0
+        self._mode = "auto"
+        self.setSizePolicy(QSizePolicy.Policy.Ignored,
+                           QSizePolicy.Policy.Preferred)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        chips = QHBoxLayout()
-        chips.setContentsMargins(8, 0, 8, 0)
-        chips.setSpacing(6)
+
+        mode_row = QHBoxLayout()
+        mode_row.setContentsMargins(6, 0, 6, 0)
+        mode_row.addWidget(QLabel("布局"))
+        self._mode_box = QComboBox()
+        self._mode_box.addItem("自动", "auto")
+        self._mode_box.addItem("四图", "four")
+        self._mode_box.addItem("单图", "one")
+        mode_row.addWidget(self._mode_box)
+        mode_row.addStretch(1)
+        lay.addLayout(mode_row)
+        self._mode_box.currentIndexChanged.connect(self._on_mode_changed)
+
         self.lbl_scene = QLabel("")
         self.lbl_scene.setStyleSheet(SEC_HINT_QSS)
+        self.lbl_scene.setVisible(False)
+        self.lbl_scene.setWordWrap(True)
+        self._chip_widget = QWidget()
+        chips = QHBoxLayout(self._chip_widget)
+        chips.setContentsMargins(6, 0, 6, 0)
+        chips.setSpacing(5)
         for key, text in self.VIEWS:
             btn = build_chip(text, state="on")
             btn.clicked.connect(lambda _c=False, k=key: self.show_view(k))
             chips.addWidget(btn)
             self._chips[key] = btn
         chips.addStretch(1)
-        lay.addLayout(chips)
-        # ★R4-e：说明行**单独一行、整行宽、可换行**（原挂在 chip 行右侧 ⇒ 长句被切掉，
-        #   而把长句塞进图里又会挡数据 —— 两头的病一个改法：说明搬到图外）。
-        self.lbl_scene.setWordWrap(True)
-        self.lbl_scene.setContentsMargins(8, 0, 8, 0)
+        self._chip_widget.setVisible(False)
+        lay.addWidget(self._chip_widget)
         lay.addWidget(self.lbl_scene)
 
-        self._stack = QStackedWidget()
-        self._stack.setMinimumHeight(260)
-        # ★R4-b：色标画在热力图内部（照设计稿）⇒ 这里不再另挂一条色标件
-        for w in (self.scatter, self.heatmap, self.nb, self.roll):
-            self._stack.addWidget(w)
-        lay.addWidget(self._stack, 1)
-        self.show_view("scatter")
+        grid = QGridLayout()
+        grid.setContentsMargins(6, 0, 6, 0)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(8)
+        cards = {
+            "scatter": ("全部参数", self.scatter),
+            "heatmap": ("参数地形", self.heatmap),
+            "nb": ("周围参数", self.nb),
+            "roll": ("时间稳定", self.roll),
+        }
+        self._cards: dict[str, QFrame] = {}
+        self._hover_labels: dict[str, QLabel] = {}
+        for i, (key, _text) in enumerate(self.VIEWS):
+            title, chart = cards[key]
+            card = QFrame()
+            card.setStyleSheet(
+                "QFrame { background:#FFFFFF; border:1px solid #E7EAF0; border-radius:8px; }")
+            card_lay = QVBoxLayout(card)
+            card_lay.setContentsMargins(8, 6, 8, 7)
+            card_lay.setSpacing(3)
+            head = QLabel(title)
+            head.setStyleSheet(SEC_TITLE_QSS)
+            card_lay.addWidget(head)
+            if key == "heatmap":
+                hover = QLabel("参数地形 · 悬停查看具体参数")
+                hover.setStyleSheet(
+                    "QLabel { color:#5B6472; font-size:10.5px;"
+                    " background:#F7F9FC; border-radius:4px; padding:3px 6px; }")
+                card_lay.addWidget(hover)
+                self._hover_labels[key] = hover
+                chart.hover_changed.connect(
+                    lambda text, lab=hover: lab.setText(
+                        text or "参数地形 · 悬停查看具体参数"))
+            card_lay.addWidget(chart, 1)
+            grid.addWidget(card, i // 2, i % 2)
+            self._cards[key] = card
+        self._grid = grid
+        self._compact = None
+        lay.addLayout(grid, 1)
+        self.show_view("heatmap")
+        self._restore_mode()
+        self._apply_layout()
+
+    # ---------------- 布局模式 ----------------
+    def _viewport_width(self) -> int:
+        p = self.parentWidget()
+        while p is not None:
+            if isinstance(p, QScrollArea):
+                return int(p.viewport().width())
+            p = p.parentWidget()
+        return int(self.width())
+
+    def set_available_width(self, width: int) -> None:
+        self._available_width = max(0, int(width))
+        self._apply_layout()
+
+    def _restore_mode(self) -> None:
+        try:
+            saved = str((preferences.get("sweep_ui") or {}).get("chart_layout", "auto"))
+        except Exception:  # noqa: BLE001
+            saved = "auto"
+        if saved not in ("auto", "four", "one"):
+            saved = "auto"
+        self._mode = saved
+        idx = self._mode_box.findData(saved)
+        self._mode_box.blockSignals(True)
+        self._mode_box.setCurrentIndex(max(0, idx))
+        self._mode_box.blockSignals(False)
+
+    def _on_mode_changed(self, _index: int) -> None:
+        self._mode = str(self._mode_box.currentData() or "auto")
+        try:
+            state = dict(preferences.get("sweep_ui") or {})
+            state["chart_layout"] = self._mode
+            preferences.set("sweep_ui", state)
+        except Exception:  # noqa: BLE001
+            pass
+        self._apply_layout()
+
+    def _is_compact(self) -> bool:
+        if self._mode == "one":
+            return True
+        if self._mode == "four":
+            return False
+        width = self._available_width or self._viewport_width()
+        return width < 820
+
+    def _apply_layout(self) -> None:
+        compact = self._is_compact()
+        self._compact = compact
+        self._chip_widget.setVisible(compact)
+        self.lbl_scene.setVisible(compact)
+        width = self._available_width or self._viewport_width() or self.width()
+        if compact:
+            self.setFixedHeight(int(max(320, min(520, width * 0.65))))
+        else:
+            card_h = int(max(250, min(360, width * 0.38)))
+            self.setFixedHeight(card_h * 2 + 8)
+        self._relayout_cards()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if hasattr(self, "_grid"):
+            self.set_available_width(self._viewport_width())
+
+    # 旧内部调用保留：测试/外部脚本仍可强制紧凑或展开。
+    def set_compact(self, compact: bool) -> None:
+        self._mode = "one" if compact else "four"
+        self._restore_mode_box()
+        self._apply_layout()
+
+    def _restore_mode_box(self) -> None:
+        idx = self._mode_box.findData(self._mode)
+        self._mode_box.blockSignals(True)
+        self._mode_box.setCurrentIndex(max(0, idx))
+        self._mode_box.blockSignals(False)
+
+    def _relayout_cards(self) -> None:
+        for card in getattr(self, "_cards", {}).values():
+            self._grid.removeWidget(card)
+        if self._compact:
+            for key, card in self._cards.items():
+                card.setVisible(key == self._current)
+            self._grid.addWidget(self._cards[self._current], 0, 0, 1, 2)
+        else:
+            for i, key in enumerate(self._cards):
+                card = self._cards[key]
+                card.setVisible(True)
+                self._grid.addWidget(card, i // 2, i % 2)
+        self._grid.invalidate()
 
     # ---------------- 切换 ----------------
     def view_key(self) -> str:
-        return self.VIEWS[self._stack.currentIndex()][0]
+        return self._current
 
     def show_view(self, key: str) -> None:
         idx = next((i for i, (k, _t) in enumerate(self.VIEWS) if k == key), 0)
+        self._current = self.VIEWS[idx][0]
         self._stack.setCurrentIndex(idx)
-        for k, btn in self._chips.items():
-            set_chip_state(btn, "sel" if k == key else "on")
         self.lbl_scene.setText({
-            "scatter": "离对角线越远，样本内冠军在样本外塌得越狠",
-            "heatmap": "蓝深 = 好、灰 = 亏钱；绿框格 = 平台（邻域均值 ≥ 上四分位，即前 25%）"
-                       "· 橙圈 = 尖峰（自己高、邻居全塌）",
-            "nb": "排序键第一项长什么样：柱越高越好，前几名要站在一片高地上",
-            "roll": "折线起伏 = 这套参数只在某几段灵；全线贴 0 ⇒ 毫无预测力",
+            "scatter": "离对角线越远，越容易在样本外失效",
+            "heatmap": "亮色连成片 = 平台；孤立亮格 = 尖峰",
+            "nb": "前几名要站在一片高地上，别选孤峰",
+            "roll": "越贴近 0，越不稳定",
         }.get(key, ""))
+        if getattr(self, "_compact", False):
+            self._relayout_cards()
 
     # ---------------- 数据（只 set_data，不重算）----------------
     def _caption_of(self, widget) -> None:
-        """把该图自己的说明取出来写进说明行（图的作者最清楚怎么读它）。"""
+        """把该图的第一句说明写进说明行；完整口径留在 tooltip / 图上。"""
         fn = getattr(widget, "caption", None)
         if callable(fn):
-            self.lbl_scene.setText(str(fn()))
+            text = str(fn()).split("·")[0].strip()
+            self.lbl_scene.setText(text)
+            self.lbl_scene.setToolTip(str(fn()))
 
     def set_scatter(self, *a, **kw) -> None:
         self.scatter.set_data(*a, **kw)

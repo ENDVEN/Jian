@@ -55,6 +55,8 @@ class SweepForm(QWidget):
     pick_requested = pyqtSignal()              # ★选标的（回车 / 「选择」按钮 —— M1 同款）
     preset_changed = pyqtSignal(str)           # 预设 key
     collapse_changed = pyqtSignal(bool)        # 折叠态变化（视图持久化偏好；连接只此一处）
+    interval_detail_requested = pyqtSignal()   # ★2.25：区间详情弹窗（不占结果区）
+    recut_requested = pyqtSignal()             # ★2.25：左栏可见的重新切块入口
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -256,6 +258,23 @@ class SweepForm(QWidget):
             bl.addLayout(_rr)
         self.lbl_interval = _hint()
         bl.addWidget(self.lbl_interval)
+        range_actions = QHBoxLayout()
+        range_actions.setContentsMargins(0, 0, 0, 0)
+        range_actions.setSpacing(5)
+        self.btn_interval_detail = QPushButton("区间详情")
+        self.btn_interval_detail.setStyleSheet(SUMMARY_GHOST_QSS)
+        self.btn_interval_detail.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_interval_detail.setToolTip("查看上证切块全景、当前样本内/外与市场阶段")
+        self.btn_interval_detail.clicked.connect(self.interval_detail_requested)
+        range_actions.addWidget(self.btn_interval_detail)
+        self.btn_recut = QPushButton("⟳ 重新切块")
+        self.btn_recut.setStyleSheet(SUMMARY_GHOST_QSS)
+        self.btn_recut.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_recut.setToolTip("按本机上证指数日线重算切块与配对")
+        self.btn_recut.clicked.connect(self.recut_requested)
+        range_actions.addWidget(self.btn_recut)
+        range_actions.addStretch(1)
+        bl.addLayout(range_actions)
 
         # ---- ⑤ 门槛 + ⑥ 运行（★R2 拆件：整块搬进 `sweep_run_form.SweepRunPanel`）----
         self.run_panel = SweepRunPanel()

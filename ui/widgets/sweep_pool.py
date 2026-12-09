@@ -20,12 +20,13 @@ import csv
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
                              QLabel, QMessageBox, QPushButton, QSizePolicy, QSpinBox,
-                             QTableWidget, QTableWidgetItem, QVBoxLayout)
+                             QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from core.portfolio_sweep import FOLDS_DEFAULT, aggregate, csv_rows, make_folds
 from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore
 from ui.widgets.custom_widgets import COMBO_QSS_SMALL, NoWheelComboBox
+from ui.widgets.kpi_card import make_kpi_label, set_kpi
 from ui.widgets.styles import (SEC_HINT_QSS, SUMMARY_GHOST_QSS, SUMMARY_RUN_QSS,
                                TABLE_HEAD_QSS, WARN_HINT_QSS)
 from ui.widgets.sweep_parts import panel_card, panel_head
@@ -144,6 +145,8 @@ def build_target_block(page) -> QFrame:
             _reload_portfolios(cmb_pool)
         if hasattr(page, "_refresh_run_enabled"):
             page._refresh_run_enabled()      # ★1.87：切模式立刻刷新「跑样本内」的可用性
+        if hasattr(page, "_on_pool_mode_changed"):
+            page._on_pool_mode_changed(is_pool)
 
     def _run() -> None:
         p = cmb_pool.currentData()
@@ -199,8 +202,22 @@ def build_result_card(page) -> QFrame:
     lay = QVBoxLayout(card)
     lay.setContentsMargins(10, 8, 10, 10)
     lay.setSpacing(6)
-    head = panel_head("池化结果（组合层）", "每只一行 + 组合加权一行")
+    head = panel_head("组合整体结果", "只在组合模式出现 · 每只 + 组合加权")
     lay.addWidget(head)
+
+    summary = QWidget()
+    summary_lay = QHBoxLayout(summary)
+    summary_lay.setContentsMargins(0, 0, 0, 0)
+    summary_lay.setSpacing(7)
+    page.pool_kpi = {
+        "ic": make_kpi_label("组合加权 IC", "—", compact=True),
+        "ret": make_kpi_label("组合收益", "—", compact=True),
+        "loss": make_kpi_label("亏损折数", "—", compact=True),
+    }
+    for label in page.pool_kpi.values():
+        summary_lay.addWidget(label, 1)
+    summary.setVisible(False)
+    lay.addWidget(summary)
 
     status = QLabel("在左栏「研究设置 › ①标的」里选「组合」并点「▶ 跑池化」，结果会出现在这里。")
     status.setWordWrap(True)
@@ -250,11 +267,23 @@ def build_result_card(page) -> QFrame:
             if c >= 2:
                 it.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             tbl.setItem(last, c, it)
-        status.setText(note or (f"完成：{len(rows)} 只 · 组合加权 IC {_fmt(wgt.get('ic_med_cross'))} / "
-                                f"收益 {_fmt(wgt.get('ret_med_cross'))}"))
+        set_kpi(page.pool_kpi["ic"], "组合加权 IC",
+                _fmt(wgt.get("ic_med_cross")), "", "#2856D8")
+        set_kpi(page.pool_kpi["ret"], "组合收益",
+                _fmt(wgt.get("ret_med_cross")), "", "#2F7B62")
+        set_kpi(page.pool_kpi["loss"], "亏损折数",
+                str(wgt.get("loss_folds") or 0), "", "#A9752C")
+        summary.setVisible(True)
+        status.setText(note or f"完成：{len(rows)} 只 · {len(rows)} 行明细")
         btn_out.setEnabled(True)
 
     def set_status(text: str) -> None:
+        # ★2.26：新一轮开跑/失败时不能继续显示上一轮摘要，避免“旧结果冒充新结果”。
+        if str(text).startswith(("正在池化", "池化失败")):
+            summary.setVisible(False)
+            tbl.setRowCount(0)
+            state["result"] = None
+            btn_out.setEnabled(False)
         status.setText(text)
 
     def _export() -> None:

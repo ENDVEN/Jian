@@ -131,6 +131,7 @@ verified: auto
 | `tests/ui_smoke/test_library_transfer_ui.py` | — | 4 | 102 |
 | `tests/ui_smoke/test_portfolio_etf.py` | — | 2 | 68 |
 | `tests/ui_smoke/test_scan_queue.py` | — | 2 | 49 |
+| `tests/ui_smoke/test_sweep_ux.py` | — | 1 | 96 |
 | `tests/unit/test_akshare_js_warmup.py` | — | 2 | 46 |
 | `tests/unit/test_arch_perf.py` | — | 2 | 39 |
 | `tests/unit/test_backfill.py` | — | 2 | 68 |
@@ -184,7 +185,7 @@ verified: auto
 | `ui/dialogs/watchlist_picker.py` | 从自选股里挑选 → 批量移入某个分组（§7-B8 R2 的**第二种添加入口**）。 | 1 | 98 |
 | `ui/download_hub.py` | 全局后台下载调度器 (v1.43 · §7-B11) —— 把"下载任务"的归属从**弹窗**搬到**主窗口**。 | 2 | 572 |
 | `ui/download_jobs.py` | 下载任务的"数据与判据"件（★v6.70 / §4 体积债：从 `ui/download_hub.py` 拆出）。 | 3 | 177 |
-| `ui/main_window.py` | — | 2 | 1009 |
+| `ui/main_window.py` | — | 2 | 1108 |
 | `ui/settings_registry.py` | 设置项的**唯一真源**（★v6.73 / §7-B13 · S2 路径表 **S2-0**）。 | 37 | 579 |
 | `ui/views/__init__.py` | — | 0 | 0 |
 | `ui/views/backtest.py` | 📐 市场回测 视图 —— 策略工作台（UI 1.22 = 「样板 A」：摘要条 + 右侧遮罩抽屉 + 结果吃满）。 | 2 | 876 |
@@ -194,7 +195,7 @@ verified: auto
 | `ui/views/dashboard.py` | — | 1 | 247 |
 | `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 973 |
 | `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 131 |
-| `ui/views/param_sweep.py` | 🧪 参数研究 —— 页面装配（§7-B15 SW-5/6/7 · 薄壳 · ★v6.86 视觉返工版）。 | 1 | 397 |
+| `ui/views/param_sweep.py` | 🧪 参数研究 —— 页面装配（§7-B15 SW-5/6/7 · 薄壳 · ★v6.86 视觉返工版）。 | 1 | 400 |
 | `ui/views/portfolio_view.py` | 🧺 组合页（★1.85 / §7-B17 · **P0 已交付 + P1 净值/持仓**）。 | 2 | 1651 |
 | `ui/views/records.py` | — | 1 | 346 |
 | `ui/views/review.py` | 🧭 复盘工作台（ReviewView）—— §9-U 版式收口 + §9-L 拆分（1.25）。 | 1 | 173 |
@@ -283,17 +284,18 @@ verified: auto
 | `ui/widgets/settings_render.py` | 设置项**控件工厂**（★v6.73 / §7-B13 · S2-0）—— "类型 → 控件" 的**唯一映射**。 | 6 | 80 |
 | `ui/widgets/styles.py` | 全站**样式唯一定义处**（★1.59 / §7-B14 批3 自 `custom_widgets.py` 原样搬出）。 | 12 | 496 |
 | `ui/widgets/summary_chip.py` | 摘要条胶囊（chip）的**唯一样式来源**（★1.64 · M2/M3 视觉重塑 STEP 1）。 | 3 | 41 |
-| `ui/widgets/sweep_chart.py` | 参数稳健性研究（§7-B15）· 图表区四件（SW-6）。 | 11 | 976 |
+| `ui/widgets/sweep_chart.py` | 参数稳健性研究（§7-B15）· 图表区四件（SW-6）。 | 11 | 1109 |
 | `ui/widgets/sweep_compare.py` | 🧪 参数研究 —— **研究快照 A/B 对比**（★1.79 / §7-B15 第二轮③ · 用户 2026-10-16「就开 B15 第二轮」）。 | 5 | 152 |
-| `ui/widgets/sweep_cost.py` | 🧪 参数研究 —— **成交成本与成本敏感性**（★1.79 / §7-B15 第二轮① · 用户 2026-10-17 重做）。 | 4 | 346 |
-| `ui/widgets/sweep_form.py` | 参数稳健性研究（§7-B15）· 左栏研究设置面板（SW-5）。 | 1 | 630 |
+| `ui/widgets/sweep_cost.py` | 🧪 参数研究 —— **成交成本与成本敏感性**（★1.79 / §7-B15 第二轮① · 用户 2026-10-17 重做）。 | 4 | 339 |
+| `ui/widgets/sweep_form.py` | 参数稳健性研究（§7-B15）· 左栏研究设置面板（SW-5）。 | 1 | 649 |
 | `ui/widgets/sweep_input.py` | 🧪 参数研究 —— **输入侧**（★1.66 拆件：页面刷新 + 策略/标的联动）。 | 1 | 197 |
 | `ui/widgets/sweep_parts.py` | 🧪 参数研究 —— **表单构件原语**（★R2 拆件）。 | 9 | 100 |
-| `ui/widgets/sweep_pool.py` | 池化（组合层）—— **设置进「研究设置」，结果进结果区**（★1.87 重做）。 | 7 | 290 |
+| `ui/widgets/sweep_pool.py` | 池化（组合层）—— **设置进「研究设置」，结果进结果区**（★1.87 重做）。 | 7 | 318 |
 | `ui/widgets/sweep_regimes.py` | 🧪 参数研究 —— **切块与区间**（★R3 拆件：时间轴卡 + 区间预设的组织 + 「⟳ 重新切块」）。 | 2 | 187 |
-| `ui/widgets/sweep_results.py` | 🧪 参数研究 —— **结果装配与渲染**（★R0 拆件；原 `ui/views/param_sweep.py` 的"统计装配 + 展示 + 存快照"）。 | 1 | 352 |
+| `ui/widgets/sweep_results.py` | 🧪 参数研究 —— **结果装配与渲染**（★R0 拆件；原 `ui/views/param_sweep.py` 的"统计装配 + 展示 + 存快照"）。 | 1 | 373 |
 | `ui/widgets/sweep_run_form.py` | 🧪 参数研究 —— **运行面板**（★R2 拆件；左栏第 ⑤ 步「交易次数门槛」+ 第 ⑥ 步「运行」）。 | 1 | 113 |
 | `ui/widgets/sweep_snap_card.py` | 🧪 参数研究 —— ⑨ **研究快照卡**（★R5b · 设计稿 p2 的 `#p2-hist`）。 | 2 | 294 |
+| `ui/widgets/sweep_ui.py` | 参数研究的轻量 UI 编排件（2026-12-09）。 | 3 | 74 |
 | `ui/widgets/symbol_pick.py` | 选标的的**共用件**（★用户 2026-10-01 追加需求：*"标的要像 M1 一样 —— 手输 + 额外一个「选择」按钮， | 6 | 175 |
 | `ui/widgets/watch_row_delegate.py` | 自选清单的**行绘制**（v6.24 · §7-B8 R15 / 2b 余项）：`名称 · 代码（右对齐）· 涨跌列`。 | 3 | 115 |
 | `ui/widgets/watch_sort_list.py` | 自选清单的**拖拽排序列表**（v6.24 · §7-B8 R15）—— 用"三道闸"防误触。 | 1 | 70 |
@@ -308,4 +310,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 294 个 .py 文件。
+> 共 296 个 .py 文件。

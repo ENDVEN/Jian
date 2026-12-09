@@ -6,9 +6,9 @@ from datetime import datetime
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout,
                              QVBoxLayout, QPushButton, QFrame, QStackedWidget,
                              QDialog, QMessageBox, QFileDialog, QLabel,
-                             QApplication, QLayout)
+                             QApplication, QLayout, QSizeGrip)
 from PyQt6.QtGui import QDesktopServices
-from PyQt6.QtCore import QEventLoop, Qt, QThread, QTimer, QUrl
+from PyQt6.QtCore import QEvent, QEventLoop, Qt, QThread, QTimer, QUrl
 
 from config import settings
 from core.analyzer import TradeAnalyzer
@@ -120,7 +120,10 @@ class JianMainWindow(QMainWindow):
         super().__init__()
         
         self.setWindowTitle(settings.APP_NAME)
-        self.resize(settings.MAIN_WINDOW_WIDTH, settings.MAIN_WINDOW_HEIGHT) 
+        # ★2.25：全局自定义标题栏 —— 不再使用系统默认的彩色窗口栏。
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.FramelessWindowHint)
+        self.resize(settings.MAIN_WINDOW_WIDTH, settings.MAIN_WINDOW_HEIGHT)
+        self._drag_offset = None
         
         # ★1.69 / §10-15：这里**删掉**了 `font-family: -apple-system, sans-serif` ——
         #   `-apple-system` 是 **macOS 专有名**，Windows 上不存在 ⇒ Qt 静默回落"通用无衬线"
@@ -129,6 +132,16 @@ class JianMainWindow(QMainWindow):
         #   字体改由 `apply_ui_font(self)` 在构造末尾**钉一次**（唯一出口），QSS 只管颜色。
         self.setStyleSheet("""
             QMainWindow { background-color: #FAFAFA; }
+            QFrame#AppTitleBar { background-color: #FBFBF7; border-bottom: 1px solid #E1E3E6; }
+            QLabel#BrandMark { background-color: #2856D8; color: #FFFFFF; border-radius: 7px;
+                                font-family: Georgia, serif; font-size: 15px; font-weight: bold; }
+            QLabel#BrandName { color: #1D2A3D; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+            QLabel#BrandSub { color: #98A2AE; font-size: 7px; letter-spacing: 1px; }
+            QPushButton#WinBtn, QPushButton#WinBtnClose { border: none; background: transparent;
+                                 color: #8D99A6; width: 30px; height: 25px;
+                                 border-radius: 4px; font-size: 13px; }
+            QPushButton#WinBtn:hover { background-color: #ECEEF3; color: #36465A; }
+            QPushButton#WinBtnClose:hover { background-color: #E9564F; color: #FFFFFF; }
             QFrame#Sidebar { background-color: #FFFFFF; border-right: 1px solid #E0E0E0; }
             QPushButton.NavBtn { background-color: transparent; color: #424242; text-align: left; padding: 15px 20px; border-radius: 8px; font-size: 15px; font-weight: bold; border: none; margin: 2px 10px;}
             QPushButton.NavBtn:hover { background-color: #F5F5F5; }
@@ -153,9 +166,19 @@ class JianMainWindow(QMainWindow):
         
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
-        main_layout = QHBoxLayout(central_widget)
+        outer_layout = QVBoxLayout(central_widget)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(0)
+        self._build_titlebar(outer_layout)
+        body = QWidget()
+        main_layout = QHBoxLayout(body)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
+        outer_layout.addWidget(body, 1)
+        self._size_grip = QSizeGrip(central_widget)
+        self._size_grip.setFixedSize(16, 16)
+        self._size_grip.setToolTip("拖动右下角调整窗口大小")
+        self._size_grip.raise_()
         
         # --- 左侧导航栏构建 ---
         sidebar = QFrame()
@@ -277,6 +300,65 @@ class JianMainWindow(QMainWindow):
         self._prefetch_timer.setInterval(5 * 60 * 1000)
         self._prefetch_timer.timeout.connect(self._maybe_prefetch_after_close)
         self._prefetch_timer.start()
+
+    def _build_titlebar(self, outer_layout) -> None:
+        """自定义窗口标题栏：只有品牌 + 原生窗口操作，不占页面内容行。"""
+        bar = QFrame()
+        bar.setObjectName("AppTitleBar")
+        bar.setFixedHeight(42)
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(14, 0, 8, 0)
+        lay.setSpacing(8)
+
+        mark = QLabel("J")
+        mark.setObjectName("BrandMark")
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark.setFixedSize(26, 26)
+        mark.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        brand = QWidget()
+        brand_lay = QVBoxLayout(brand)
+        brand_lay.setContentsMargins(0, 0, 0, 0)
+        brand_lay.setSpacing(0)
+        name = QLabel("JIAN")
+        name.setObjectName("BrandName")
+        sub = QLabel("RESEARCH SYSTEM")
+        sub.setObjectName("BrandSub")
+        brand_lay.addWidget(name)
+        brand_lay.addWidget(sub)
+
+        lay.addWidget(mark)
+        lay.addWidget(brand)
+        lay.addStretch(1)
+
+        self._win_min = QPushButton("−")
+        self._win_max = QPushButton("□")
+        self._win_close = QPushButton("×")
+        for btn, tip in ((self._win_min, "最小化"), (self._win_max, "最大化"),
+                         (self._win_close, "关闭")):
+            btn.setObjectName("WinBtn")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setToolTip(tip)
+            lay.addWidget(btn)
+        self._win_close.setObjectName("WinBtnClose")
+        self._win_min.clicked.connect(self.showMinimized)
+        self._win_max.clicked.connect(self._toggle_maximized)
+        self._win_close.clicked.connect(self.close)
+        self._titlebar = bar
+        self._brand_widgets = (bar, mark, brand, name, sub)
+        for widget in self._brand_widgets:
+            widget.installEventFilter(self)
+        outer_layout.addWidget(bar)
+
+    def _toggle_maximized(self) -> None:
+        if self.isMaximized():
+            self.showNormal()
+            self._win_max.setText("□")
+            self._win_max.setToolTip("最大化")
+        else:
+            self.showMaximized()
+            self._win_max.setText("❐")
+            self._win_max.setToolTip("还原")
 
     def _maybe_prefetch_after_close(self) -> None:
         """收盘后自动补当天；不等待、不重复、不绕过用户预算。"""
@@ -504,6 +586,11 @@ class JianMainWindow(QMainWindow):
 
     def resizeEvent(self, event):  # noqa: N802 —— Qt 命名
         super().resizeEvent(event)
+        grip = getattr(self, "_size_grip", None)
+        if grip is not None:
+            grip.move(max(0, self.centralWidget().width() - 18),
+                      max(0, self.centralWidget().height() - 18))
+            grip.raise_()
         self._place_download_panel()
         self._place_hub_panel()          # ★1.61 §7-B16：浮窗跟着窗口走（含用户拖动偏移）
 
@@ -838,12 +925,30 @@ class JianMainWindow(QMainWindow):
         self.nav_badge.raise_()
 
     def eventFilter(self, obj, event):  # noqa: N802
-        """一个过滤器干两件事：按钮尺寸变化时重摆角标；点角标 = 切页 + 开队列面板。"""
-        if obj is self.btn_data and event.type() == event.Type.Resize:
+        """标题栏拖拽/双击最大化 + 导航角标事件。"""
+        if obj in getattr(self, "_brand_widgets", ()):
+            if (event.type() == QEvent.Type.MouseButtonPress
+                    and event.button() == Qt.MouseButton.LeftButton):
+                self._drag_offset = (event.globalPosition().toPoint()
+                                     - self.frameGeometry().topLeft())
+                return True
+            if (event.type() == QEvent.Type.MouseMove
+                    and self._drag_offset is not None and not self.isMaximized()):
+                self.move(event.globalPosition().toPoint() - self._drag_offset)
+                return True
+            if event.type() == QEvent.Type.MouseButtonRelease:
+                self._drag_offset = None
+                return True
+            if event.type() == QEvent.Type.MouseButtonDblClick:
+                self._toggle_maximized()
+                return True
+        btn_data = getattr(self, "btn_data", None)
+        nav_badge = getattr(self, "nav_badge", None)
+        if obj is btn_data and event.type() == QEvent.Type.Resize:
             self._place_badge()
-        elif obj is self.nav_badge and event.type() == event.Type.MouseButtonPress:
+        elif obj is nav_badge and event.type() == QEvent.Type.MouseButtonPress:
             self.switch_to("data")
-            self.btn_data.setChecked(True)
+            btn_data.setChecked(True)
             self.show_download_queue()
             return True                           # 吞掉：点角标不该只切页不开面板
         return super().eventFilter(obj, event)

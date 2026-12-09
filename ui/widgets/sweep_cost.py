@@ -118,6 +118,7 @@ class SweepCostMixin:
         slopes = {k: v for k, v in (getattr(self, "_cost_slopes", None) or {}).items() if v == v}
         if not slopes:
             lbl.setText("")
+            lbl.setVisible(False)
             return
         levels = getattr(self, "_cost_levels_used", ()) or ()
         tiers = " / ".join(cost_tier_label(r) for r in levels)
@@ -129,11 +130,9 @@ class SweepCostMixin:
                 f"{cost_tier_label(r)} {float(anns[r]):+.1%}" for r in levels if r in anns)
             rows.append(f"<b>{tag}</b> {key}：斜率 <b>{slopes[key] * 100:+.2f}</b>"
                         f" 个百分点/万分之（{detail}）")
-        lbl.setText(f"佣金档：<b>{tiers}</b>（每边）· 对 <b>{len(slopes)}</b> 个候选各重跑了一遍样本外"
-                    "<br>" + "<br>".join(rows)
-                    + "<br><span style='color:#8A94A6'>只含佣金 · 斜率只给候选表<b>前 "
-                      f"{int(getattr(self, 'COST_TOP_N', COST_TOP_N))} 名</b>"
-                      "（其余行是「没跑」，不是 0）· 不参与选参（红线①②不动）</span>")
+        lbl.setText(f"佣金档：<b>{tiers}</b>（每边）· 重跑 <b>{len(slopes)}</b> 个候选"
+                    "<br>" + "<br>".join(rows))
+        lbl.setVisible(True)
 
     def _cost_verdict_line(self) -> str:
         """结论条里的成本那一行（没有结果就不加 —— 不留空壳）。"""
@@ -298,7 +297,7 @@ def build_cost_card(page) -> QWidget:
       窗口再窄也只会在**纵向**上被滚动，而不会横向消失。
     """
     card = panel_card()
-    head = panel_head("成交成本", "只含佣金 · 回测本身固定按万3 计（策略保存值尚未接通）")
+    head = panel_head("成交成本", "前 10 名 · 只含佣金 · 固定万3 · 不参与选参")
     lay = QVBoxLayout(card)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(2)
@@ -309,24 +308,18 @@ def build_cost_card(page) -> QWidget:
     bl.setContentsMargins(8, 6, 8, 8)
     bl.setSpacing(5)
 
-    intro = QLabel("把这套参数在**不同佣金档**下各重跑一遍**样本外**，看年化对佣金有多敏感"
-                   "（斜率越接近 0 越稳）。<b>不参与选参</b>：候选顺序仍由既有排序键决定。")
-    intro.setWordWrap(True)              # ★窗口窄时自动换行 —— 不再被裁掉
-    intro.setStyleSheet(SEC_HINT_QSS)
-    bl.addWidget(intro)
     page.lbl_cost_base = QLabel("")
     page.lbl_cost_base.setWordWrap(True)
     page.lbl_cost_base.setStyleSheet(SEC_HINT_QSS)
     bl.addWidget(page.lbl_cost_base)
     page.lbl_cost_base.setText(
-        "回测基准：<b>" + commission_text(commission_rate_from_prefs()) + "</b>（每边）—— "
-        "改它去「⚙ 设置 → 回测与扫描默认」；下面三档只用于测算敏感性。")
+        "基准：<b>" + commission_text(commission_rate_from_prefs()) + "</b>（每边）· 三档只用于测算")
 
+    _lab = QLabel("佣金档（每边，万分之）")
+    _lab.setStyleSheet(SEC_HINT_QSS)
+    bl.addWidget(_lab)
     row_tiers = QHBoxLayout()
     row_tiers.setSpacing(6)
-    _lab = QLabel("佣金档（每边，万分之）：")
-    _lab.setStyleSheet(SEC_HINT_QSS)
-    row_tiers.addWidget(_lab)
     page.cost_spins = []
     _saved = tuple(page.cost_tiers_um())     # ★记住上次（`sweep_ui.commission_tiers`，改完立即落盘）
     for i, _um_val in enumerate(_saved):
@@ -336,15 +329,26 @@ def build_cost_card(page) -> QWidget:
         sp.setSingleStep(0.5)
         sp.setValue(float(_um_val))
         sp.valueChanged.connect(page._persist_cost_tiers)   # 只存**配置**，不存结果（D3 不变）
-        sp.setFixedWidth(70)      # ★1.84：78 → 70（右栏预算 ≤700）
+        # ★2.25：70px 会把数值挤出可视区（用户截图只剩上下箭头）；
+        #   加宽到 92px，三档单独一行；按钮另起一行，窄窗不再横向溢出。
+        sp.setFixedWidth(96)
         sp.setToolTip("第 %d 档佣金（每边、万分之）—— 万3 = 3.0\n"
-                      "⚠ 只影响**成本敏感性**；本次研究本身的成交成本仍是万3（见下方说明）" % (i + 1))
+                      "⚠ 只影响**成本敏感性**；本次研究本身的成交成本仍是万3" % (i + 1))
         page.cost_spins.append(sp)
-        row_tiers.addWidget(sp)
-        if i < len(DEFAULT_COST_LEVELS) - 1:
-            sep = QLabel("/")
-            sep.setStyleSheet(SEC_HINT_QSS)
-            row_tiers.addWidget(sep)
+        row_tiers.addWidget(sp, 0)
+    row_tiers.addStretch(1)
+    bl.addLayout(row_tiers)
+
+    actions = QHBoxLayout()
+    actions.setSpacing(6)
+    actions.addStretch(1)
+    page.btn_cost_follow = QPushButton("↺ 跟随基准")
+    page.btn_cost_follow.setStyleSheet(SUMMARY_GHOST_QSS)
+    page.btn_cost_follow.setCursor(Qt.CursorShape.PointingHandCursor)
+    page.btn_cost_follow.setToolTip("把三档按**当前回测佣金**重排"
+                                 "（万3 ⇒ 3 / 5 / 10；只影响测算，不改研究口径）")
+    page.btn_cost_follow.clicked.connect(page._follow_cost_base)
+    actions.addWidget(page.btn_cost_follow)
     page.btn_cost = QPushButton("▶ 跑成本敏感性")
     page.btn_cost.setStyleSheet(SUMMARY_GHOST_QSS)
     page.btn_cost.setEnabled(False)
@@ -352,16 +356,8 @@ def build_cost_card(page) -> QWidget:
     page.btn_cost.setToolTip("只对候选表**前 10 名**重跑样本外（不跑全网格）· 可随时中断\n"
                              "跑完：候选表第 9 列出现斜率 + 结论条多一行 + 本卡下方给逐档年化")
     page.btn_cost.clicked.connect(page._run_cost)
-    page.btn_cost_follow = QPushButton("↺")
-    page.btn_cost_follow.setStyleSheet(SUMMARY_GHOST_QSS)
-    page.btn_cost_follow.setCursor(Qt.CursorShape.PointingHandCursor)
-    page.btn_cost_follow.setToolTip("跟随基准：把三档按**当前回测佣金**重排"
-                                 "（万3 ⇒ 3 / 5 / 10；只影响测算，不改研究口径）")
-    page.btn_cost_follow.clicked.connect(page._follow_cost_base)
-    row_tiers.addWidget(page.btn_cost_follow)
-    row_tiers.addWidget(page.btn_cost)
-    row_tiers.addStretch(1)
-    bl.addLayout(row_tiers)
+    actions.addWidget(page.btn_cost)
+    bl.addLayout(actions)
 
     page.lbl_cost_status = QLabel("")
     page.lbl_cost_status.setWordWrap(True)
@@ -371,13 +367,10 @@ def build_cost_card(page) -> QWidget:
     page.lbl_cost_result = QLabel("")
     page.lbl_cost_result.setWordWrap(True)
     page.lbl_cost_result.setTextFormat(Qt.TextFormat.RichText)
+    page.lbl_cost_result.setStyleSheet(
+        "QLabel { background:#F2F5FB; border:1px solid #E1E8F7;"
+        " border-radius:6px; padding:8px; color:#4E6078; }")
+    page.lbl_cost_result.setVisible(False)   # ★2.25：跑完才自动展开
     bl.addWidget(page.lbl_cost_result)
-
-    foot = QLabel("ⓘ 本仓成交成本只有**佣金**一条（滑点 / 印花税没有模型）；"
-                  "回测本身目前**固定按万3** 计 —— 策略里保存的成交成本尚未接通到参数研究"
-                  "（已知缺口，已登记待办）。斜率只给候选表**前 10 名**，其余行是「没跑」不是 0。")
-    foot.setWordWrap(True)
-    foot.setStyleSheet(SEC_HINT_QSS)
-    bl.addWidget(foot)
     page.cost_card = card
     return card

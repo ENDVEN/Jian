@@ -3,7 +3,7 @@ status: active
 topic: 计划总表（哪份方案书是"在途"、哪份已经完成）
 read_when: 找"现在有哪几件事在办"或"某份方案书还算不算数"
 skip_if: 只想改一个具体文件（直接看 CODEMAP）
-verified: 2026-11-30
+verified: 2026-12-09
 ---
 
 # 计划总表（唯一清单）
@@ -17,7 +17,7 @@ verified: 2026-11-30
 
 ---
 
-## 一、在途（active · 五件）
+## 一、在途（active · 六件）
 
 | 计划 | 一句话 | 状态 |
 |---|---|---|
@@ -26,6 +26,7 @@ verified: 2026-11-30
 | [`active/ARCH-PERF.md`](active/ARCH-PERF.md) | 架构与启动性能：4.05s → ≤2.2s 的 P0 四件 + 测试分层 + 文档分卷 | **P0 已完成**（2.03）；**P1 已完成（2.16：启动 1.53–1.75s）**；**P2 测试分层首段已完成（2.17）** |
 | [`active/TEST-HARNESS.md`](active/TEST-HARNESS.md) | 测试基建：overlay 偶发 fastfail（`0xC0000409`）与"跑完不退出"的根因排查 | **已收口（2.22）**：fastfail 修复；挂死改硬退出；2 个 `ScanWorker` 来源已定位并修复 |
 | [`active/FORMULA-EXPORT.md`](active/FORMULA-EXPORT.md) | 函数总库导出/导入：函数 + 方案双 section、跨机迁移 + 分 section schema/checksum + 预览/备份/回滚 + 可选密码加密 | **P0–P4 + P3b 已落地（工作区）**：双 section、函数/方案上下文、方案勾选、AES-GCM 加密；Qt UI 已按 V3 视觉 + 居中窗口重构 |
+| [`active/SWEEP-UX.md`](active/SWEEP-UX.md) | 参数研究 UX 重构：结论先行、术语翻译、个股/组合分路径、成本控件修复 | **P0–P4 基本落地（工作区）**：结论卡、区间详情、个股隐藏池化、Top 5、成本加宽/自动展开、组合摘要、全局标题栏；不改统计口径 |
 
 ---
 
