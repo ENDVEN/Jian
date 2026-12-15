@@ -39,7 +39,7 @@ AkShare → data/akshare_feed.py → ~/.jian_data/data_lake/*.parquet（Parquet 
 | 想知道 | 看 |
 |---|---|
 | 版本 / 下一步 / 已知债 / 已完成与待做归类 | `docs/STATUS.md`（**唯一状态源**） |
-| 哪份计划还在办（含剩余项） | `docs/plans/README.md`（当前 active 4 份：1 未开工 / 3 余尾巴或暂缓） |
+| 哪份计划还在办（含剩余项） | `docs/plans/README.md`（当前 active 5 份：2 未开工 / 3 余尾巴或暂缓） |
 | 逐文件职责 | `docs/reference/MODULE_INDEX.md`（自动生成；`CODEMAP.md` 为过期手工版） |
 | 踩过的坑（151 条 + 早期 1–70） | `docs/playbook/INDEX.md`（按关键词搜，别通读） |
 | 设计样板状态 | `design/README.md` |

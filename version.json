@@ -1,5 +1,5 @@
 {
-  "version": "2.28",
-  "notes": "这一版统一提交命名与版本递增：\n· 新增 scripts/version_commit.py，自动生成版本号并同步三处；\n· 补登记提交纪律与模块索引；\n· CI unit/integration 补装 cryptography 依赖。\n· 区间详情重构 组合时间轴 文档归类",
+  "version": "2.29",
+  "notes": "这一版统一提交命名与版本递增：\n· 新增 scripts/version_commit.py，自动生成版本号并同步三处；\n· 补登记提交纪律与模块索引；\n· CI unit/integration 补装 cryptography 依赖。\n· 区间详情重构 组合时间轴 文档归类\n· 国家队跟踪 数据源验证 评分草案 离线数据包",
   "url": "https://github.com/ENDVEN/Jian/releases"
 }
