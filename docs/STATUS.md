@@ -3,7 +3,7 @@ status: active
 topic: 项目当前状态（版本 / 在途 / 下一步 / 已知债）
 read_when: 每次开工的第一读；回答"现在什么状态、下一步做什么"
 skip_if: 已经在做具体某个文件的改动（那时只需本文件的"在途任务"一条）
-verified: 2026-12-10
+verified: 2026-12-15
 ---
 
 # STATUS · 当前状态（唯一状态源）
@@ -17,130 +17,145 @@ verified: 2026-12-10
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.27**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.27 版本脚本 索引更新 CI补依赖` |
-| 推送 | ⬜ 本地提交，待推送 |
-| 工作区 | ✅ 干净（2.27 提交后） |
-| 最近三版 | `2.27` 版本脚本 索引更新 CI补依赖 · `2.26` 文档：宽基份额专题计划 · `2.25` V8 启动崩溃修复 |
+| 版本 | **2.28**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.28 区间详情重构 组合时间轴 文档归类` |
+| 推送 | ✅ 已推送 origin/main |
+| 工作区 | ✅ 工作区干净（2026-12-16 提交 2.28 并推送，用户实机验收通过） |
+| 最近三版 | `2.28` 区间详情重构 组合时间轴 文档归类 · `2.27` 版本脚本 索引更新 CI补依赖 · `2.26` 参数研究UX重构 |
 
 ---
 
-## 2. 冒烟基线（最近一次全绿，2026-12-09 · 2.26）
+## 2. 冒烟基线（2026-12-16 实测 · 2.28 全绿）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
-| `python -u tests/smoke_pages_overlay.py` | **1290 / 0** |
-| `py tests/run_smoke.py`（并行） | **25–42s**（实测 33.7 / 37.8 / 40.0 / 41.4s），两份均 0 失败 |
-| `py -m unittest discover -s tests/unit -q` | **225 / 0**（纯数据层，不依赖 Qt；日期 / roster / 契约 / 缓存键 / ETF / 财报估值 / 期货 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / session 回滚 / 快照压实 / 除权审计 / ETF 事件审计 / A股事件覆盖/全历史告警+非分红公司行为 / 函数库迁移包/IO/加密/方案子集 / V8 单飞预热 / 组合 / merge_tail / 指标与净额 / 风险与格式化 / 日快照） |
+| `python -u tests/smoke_pages_overlay.py` | **1291 / 0**（区间详情重做新增 1 条断言） |
+| `py tests/run_smoke.py`（并行） | **约 30–35s**（2026-12-16 实测 34.2s），两份均 0 失败 |
+| `py -m unittest discover -s tests/unit -q` | **233 / 0**（新增区间详情纯逻辑 8 条：预设上限/匹配、组合覆盖/缺失、调仓时间戳） |
 | `py -m unittest discover -s tests/integration -t . -v` | **3 / 0**（临时种子湖 → 读门面 → 期货独立分区 → 质量审计） |
-| `py -m unittest discover -s tests/ui_smoke -t . -v` | **23 / 0**（DeskData 路由 + 组合页 ETF 连接 + 扫描串行化 + 迁移窗口/加密/方案勾选 + 总库方案上下文 + 窗口拖拽/缩放 + 参数研究 UX / 响应式图表） |
+| `py -m unittest discover -s tests/ui_smoke -t . -v` | **28 / 0**（原 23 + 区间详情 5 条：预览/应用/覆盖警告、预设更多与上限 10、手柄拖动、组合时间轴点击、成分详情） |
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；unit 不联网、不读用户目录、不装 Qt；ui_smoke 用 `tests/seed_data.py` |
 
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
-> ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/active/TEST-HARNESS.md` §4；连跑 10/10 通过。
-> ✅ **退出挂死已复现并收口**（2026-11-03）：退出时仍有 **2 个 `ScanWorker`**；`os._exit` 卡在 `ExitProcess`、主线程持 GIL（watchdog 也跑不起来）⇒ 冒烟改 `TerminateProcess` 硬退出；带 2 个存活线程仍 **57s 正常返回**。线程来源另立。
+> ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/done/TEST-HARNESS.md` §4；连跑 10/10 通过。
+> ✅ **退出挂死已复现并收口**（2026-11-03 / 2.22）：退出时仍有 **2 个 `ScanWorker`**；`os._exit` 卡在 `ExitProcess`、主线程持 GIL（watchdog 也跑不起来）⇒ 冒烟改 `TerminateProcess` 硬退出；2 个 `ScanWorker` 来源已定位并修复（数据管理页切区覆盖旧线程），overlay/chart 退出均 QThread 0 个。
 
 ---
 
-## 3. 在途任务（active，七件）
+## 3. 计划归类（active / done · 2026-12-15 核对）
 
-| 任务 | 方案书 | 状态 | 一句话 |
+### 3.1 在途（active · 四件）
+
+| 计划 | 状态 | 已完成 | 剩余 / 待做 |
 |---|---|---|---|
-| **数据底层平台与下载提速** | `docs/plans/active/DATA-PLATFORM.md` | **P1/P2/P3 完成**；**P4-1/P4-2/P4-4 完成**（2.15） | 全市场日更 **117s** · 财报按报告期 · 估值按 asof 快照 · 期货动态名册 942 条 |
-| **场内基金 ETF/LOF 接入** | `docs/plans/active/ETF-LOF.md` | ✅ **P1-1~P1-8 全部落地**（2.13 已提交） | 只做场内 ETF/LOF；`etf_daily` 独立分区；用新浪分红表**本地等比前复权**补跳空；不进 A 股扫描/广度 |
-| **架构与性能（启动）优化** | `docs/plans/active/ARCH-PERF.md` | **P0 已完成**（2.03）· **P1 已完成（2.16）** · **P2 测试分层已收口（2.21）** | 构造 3.6s→0.27s；已建页面 9→1；启动探针 **1.53–1.75s**；unit 225 / integration 3 / ui_smoke 23+8 |
-| **测试基建** | `docs/plans/active/TEST-HARNESS.md` | **已收口（2.22）** | fastfail 10/10 绿；挂死改硬退出；2 个 ScanWorker 来源已定位并修复；overlay/chart 退出均 QThread 0 |
-| **函数总库导出/导入** | `docs/plans/active/FORMULA-EXPORT.md` | **P0–P4 + P3b 已落地（工作区）** | 双 section、三库备份/分区恢复、函数/方案上下文、方案勾选、AES-GCM 加密；Qt UI 按 V3 视觉 + 居中窗口重构，修计数一致性并加拖拽/缩放 |
-| **参数研究 UX 重构** | `docs/plans/active/SWEEP-UX.md` | **P0–P4 基本落地（工作区）** | 结论卡大标题、左栏无横向滚动、四图独立卡片/可用宽度自适应/手动覆盖、热力图悬停读数、散点滚轮缩放、个股隐藏池化、Top 5、成本加宽/自动展开、组合摘要、全局标题栏；overlay 已绿 |
-| **宽基 ETF 份额专题** | `docs/plans/active/ETF-FLOW-TOPIC.md` | **计划已登记（2026-12-10）** | 内部使用；不备案/不发布/不打赏；六页信息架构；provider / 指标 / 视图注册表先打地基 |
+| [`active/ETF-FLOW-TOPIC.md`](plans/active/ETF-FLOW-TOPIC.md) | **未开工**（计划已登记 2026-12-10） | 六页信息架构 + provider/指标/视图注册表设计 | P0–P6 全部待做；§9 五个待确认问题未答 |
+| [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 全部完成；P2 遗漏** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持 | **P2 延申**：回测/参数研究仍硬编码 `kline_daily`（`backtest_flow.py` / `sweep_input.py` / `sweep_cost.py` / `sweep_pool.py` / `param_sweep.py`），ETF 尚不能回测/参数研究；ETF→跟踪指数基准映射未做 |
+| [`active/DATA-PLATFORM.md`](plans/active/DATA-PLATFORM.md) | **主体完成，余项暂缓/待演练** | P1/P2/P3；P4-1 ETF、P4-2 财报估值、P4-4 期货；P5 质量体检 / 修复工作流 / 快照压实 / 只读审计 | P3-5 planner 启动灰度（用户拍板暂缓）；P4-3 港股（暂缓）；P4-5 分钟线（口径已定、待定保留期限/复权/范围）；P5 冷热分层（不做）；受控实机修复演练（等真实自动候选） |
+| [`active/ARCH-PERF.md`](plans/active/ARCH-PERF.md) | **P0/P1/P2 测试分层完成** | 启动优化（2.03/2.16）；测试分层 225 / 3 / 23+8 与 CI 四 job（2.21） | P2-3 目录归置（`models/`→`core/models/`、`samples/` 迁移、`widgets/` 按页分组）；P3 全市场扫描耗时（先计时再动） |
+### 3.2 已完成（done · 8 份）
+
+| 计划 | 内容 | 完成版本 |
+|---|---|---|
+| [`done/PORTFOLIO.md`](plans/done/PORTFOLIO.md) | 组合页 P0–P4（净值 / 持仓 / 分布 / 调仓记录 / 口径） | 1.84–1.91 |
+| [`done/SWEEP.md`](plans/done/SWEEP.md) | 参数稳健性研究 MVP + R0–R7 + 池化 | 1.58–1.67 |
+| [`done/HUB.md`](plans/done/HUB.md) | 函数总库 H0–H7（A 管理台 + 统一浮窗） | 1.60–1.63 |
+| [`done/M3-MULTI.md`](plans/done/M3-MULTI.md) | M3 多统计项 + 事件对齐 + 关系量化（期 0–4） | 1.72–1.77 |
+| [`done/CLEANUP.md`](plans/done/CLEANUP.md) | B14 第一轮大扫除台账 | 1.59 |
+| [`done/TEST-HARNESS.md`](plans/done/TEST-HARNESS.md) | 测试基建 fastfail / 退出挂死收口（2026-12-15 由 active 移入） | 2.02 / 2.22 |
+| [`done/FORMULA-EXPORT.md`](plans/done/FORMULA-EXPORT.md) | 函数总库导出/导入（双 section / 加密 / Qt UI 重构，2026-12-15 用户验收通过） | 2.23 / 2.24 |
+| [`done/SWEEP-UX.md`](plans/done/SWEEP-UX.md) | 参数研究 UX 重构（结论台/模式分离/区间详情重做/组合成分时间轴/教学引导，2026-12-16 用户实机验收通过） | 2.26 / 2.28 |
 
 ---
 
-## 4. 当前状态与下一步（按顺序，别跳）
+## 4. 已完成 / 待做 / 暂缓（按能力域归类）
 
-### 已完成（历史基线）
-- **测试基建 S1–S6**（2.02）：fastfail 根因修复 + 挂死改硬退出；2 个 ScanWorker 来源已在 2.21 定位并修复。
-- **启动优化 P0 四件**（2.03）：惰性建页 / roster 向量化 / 日历批量 / footer LRU + `probe_startup.py`；
-  实测 3.6s → 0.27s、9 → 1 页、真机探针 **2.145s**。
-- **测试提速 + 工程拆件**（2.04）：`tests/unit` + `tests/run_smoke.py` 并行 + CI `unit` job；
-  `workers.py` 拆为门面 + 7 个领域件，旧导入路径不变。
-- **数据底层 P0/P1/P2**（2.05–2.07）：benchmark、日更批量快照、双通道、一次性 bootstrap 已接；
-  全市场日更 **117s**，100 只新旧路径逐位一致。
-- **数据修复**（2.08）：bootstrap 东财加法前复权污染已按新浪重拉；OHLC 质量闸门/repair 脚本已接；
-  东财/腾讯直连默认关闭。
-- **ETF/LOF P1-1~P1-8**（2.13）：分区/schema/路由/取数/名册/下载/组合/数据管理/本地前复权，全部落地。
-- **财报/估值 P4-2**（2.14）：数据层/数据管理入口/M2/组合展示；登录后估值实测 5849 只、财报 5823 只。
-- **期货 P4-4**（2.15）：`futures_daily` 独立分区；主连/具体合约分开；动态名册（新浪主连 + 东财合约）不维护品种白名单；氢氧化锂 `LI0` / `LI2706` 实测可下载。
-- **启动优化 P1**（2.16）：`akshare` 首次访问才导入；组合页首次可见才刷新 + `_save_ui` 300ms 防抖；`get_lake()` 数据湖单例。真机探针 **2.015s → 1.53–1.75s**。
-- **测试分层首段**（2.17）：`tests/seed_data.py` 统一临时种子；新增 `tests/integration/` 与 `tests/ui_smoke/`；CI 增加 integration / ui_smoke 两个 job。
-- **下载中断与崩溃定位**（2.17）：用户任务可让启动快照让位；中断立即显示"正在停止"；worker 延迟到 `isRunning()` 为假再回收；新增 `ui/crash_reporter.py`（Python/线程/原生崩溃报告 + 可复制窗口）。
-- **P5 首片**（2.18）：数据管理页新增「质量体检」（非正价/重复日期/OHLC 矛盾/坏文件，只读不修复）；新增当前分区的 catalog 覆盖/来源/最新日期视图。
-- **P5 修复工作流**（2.18）：预演 → 质量/体量/日期闸门 → 备份 → 原子替换 → 复检 → catalog；新增 `data/repair.py` 与 `scripts/repair_data.py`，CLI 默认 dry-run。
-- **P5 修复预演 + 执行接线**（2.18）：数据管理页「🛠 修复预演…」+ `ui/dialogs/repair_preview.py`；有自动候选才开放「开始修复」，二次确认后由 `RepairWorker` 执行，显示进度，同分区批量下载被 `DownloadHub` 拒收。
-- **P5 受控演练**（2.18）：真实股票/ETF/指数/期货筛查后没有"自动候选"（期货 20 个均为历史孤立异常），所以**没有对真实数据写盘**；临时湖 + 假服务验证 Worker 的"执行 → 备份 → 回读"。
-- **P5 快照压实**（2.18）：新增 `data/compaction.py` + `scripts/compact_snapshots.py`；默认 dry-run，只把旧 `snapshots/bar_daily` 移到 `compaction_backups/<session>/`，不直接删；真实环境 1 个快照，预演 0 个待移走。
-- **P5 corporate_action 设计与只读审计**（2.19）：实测 504 对 qfq/raw 中 raw 滞后、比率跳变 72–536 次，已拍板**不能用 qfq/raw 反推**；新增 `data/corporate_action.py` + `scripts/audit_corporate_actions.py`，输出覆盖/跳变/ETF meta，零写盘、零联网。
-- **东财 A 股分红送配试跑**（2.19 结论）：600000/601398 与巨潮逐日一致；300750 漏 2025-01-24 特别分红、2024-04-30 金额不一致；000001/000002 仅远古日期有差异。结论：**东财 A 股暂不作为事件真源，A 股待定；先只做 ETF**。
-- **ETF 事件审计试点**（2.19）：`data/etf_action_audit.py` + `scripts/audit_etf_actions.py`；510050 18 个事件 / 5288 个共同行、510300 14 个事件 / 3523 个共同行，重建 qfq 与本地 qfq **max_abs_diff=0**。证明 ETF 本地复权链路自洽。
-- **A 股巨潮只读审计**（2.20 收口）：`data/stock_action_audit.py` + `scripts/audit_stock_actions.py`；20 只样本 20/20 成功，513 个事件；raw 仅覆盖 2016 年起，202/513 个事件可验证，5 个事件在 raw 之后。只读，不落事件表、不改 qfq。
-- **A 股单只全历史审计**（2.20 收口）：`--full --symbols` 可按上市日拉取 raw/qfq + 巨潮分红 + 股本变动 + 配股方案；600000（1999 起，26 分红事件 / 76 公司行为）状态为 `attributed_only`，000001（1991 起，29 分红事件 / 67 公司行为）状态为 `data_quality_warning`；**没有 A 股样本达到 `verified`**。
-- **非分红公司行为源已接入**：`stock_share_change_cninfo` 解释股权分置/送转/增发，`stock_allotment_cninfo` 解释配股；早期低价 qfq 舍入与单日反转坏价分别单独归类。只做审计，不生成/改写 qfq。
-- **状态语义已拆分**：`coverage_ok`（只覆盖统计）/ `attributed_only`（归因但因子未全验证）/ `data_quality_warning`（精度或坏价）/ `factor_mismatch` / `unresolved` / `verified`（仅完全对齐且无告警）。
-- **CI 修正**（2.20）：unit job 无 PyQt 时不再 ImportError；2.21 进一步把 Qt 测试迁出 unit。
-- **A 股审计最终边界**：只读审计，不落 `corporate_action`、不建 factor 表、不生成/改写 qfq；A 股没有 `verified` 样本。
-- **测试分层收口**（2.21）：unit 纯数据 **196 条**（不装 Qt、不 skip）；Qt 测试迁入 `ui_smoke`（独立 7 条 + 启动 8 条）；旧 16k 行冒烟只保留发布前全量回归，不再算待拆债务。
-- **TEST-HARNESS ScanWorker**（2.22）：定位为数据管理页切区时覆盖旧 `_scan_worker`；已串行化 + `cancel()` + 关窗清 pending。overlay 1290/0、chart 1080/0，退出均 **QThread 0 个**。
-- **P5 session 回滚**（2.22）：`rollback_session()` + `repair_data.py --rollback SESSION`；默认预演，`--apply --yes` 才恢复；备份先过质量检查，当前文件行数变化则阻断。
-- **P5 收尾边界**：冷热分层暂不做（228MB 无收益）；除权因子表保持只读审计、不落表；真实修复演练等自动候选。
-- **B17 行业覆盖修复**（2.22）：实测登录档第 1 页正常、第 11 页起 `ProxyError → 直连 RemoteDisconnected`；已修"分页失败丢整批 + 断点不前进"和"部分回包把整块票标记已问"。
-  - 分页失败：保留本批已抓页并推进断点，剩余页单独报错；
-  - 按标的补全：只标记实际返回的票，缺失票重试两次后再停；
-  - 组合页：部分回包不再误报成"东财没给"；行业缓存当前 **1670/5169 ≈32%**，不是 5.8%。
+### 4.1 已完成（截至 2.27）
 
-### 当前下一步
-1. **宽基 ETF 份额专题**：计划已登记（2026-12-10）；先按 P0 打 provider / 指标 / 视图 / 状态地基，再动页面；
-2. **参数研究 UX 重构**：P0–P4 基本落地并提交（2.26）；等用户实际窗口验收；
-3. **V8 启动崩溃修复**：已提交（2.25）；等用户实际启动/下载验证；
-4. **函数库导出/导入**：P1–P4 + P3b 已落地；Qt UI 已按 V3 视觉 + 居中窗口重构；等用户双机实测；
-5. **B17 行业覆盖**：组合页只走按池补行业；全市场分页只做渐进续抓（不硬打 56 页，不承诺一次补满）；
-6. **分钟线/港股**按之前口径暂缓；
-7. 等真实自动候选后做一次单文件修复演练。
+- **复盘链路**：交割单导入 + FIFO 缝合 + 交易流水 + 深度复盘 + 图表标注（32 种画线全部可画，按标的/周期保存）；1.0 里程碑收官（2.0）。
+- **行情工作台**：A 股 / ETF·LOF / 期货日线与分钟线（1/5/15/30/60）、日周月、前复权/不复权、公式叠加、自选股分组、画线、配方库。
+- **回测 / 筛选 / 广度**：M1 单股回测（成交时点 + T+1 + 风控）、M2 全市场筛选、M3 广度统计（多方案 + 事件对齐 + 关系量化）、运行历史存档。
+- **参数研究**：MVP + 翻新 R0–R7 + 池化 + 成本敏感性 + UX 重构（1.58–1.67、2.26）。
+- **组合**：一级页面、净值 5 档、持仓/分布/调仓记录、权重（等权/市值/自定义）、现金、基准只列指数、PE/PB/ROE 列、行业按池补。
+- **函数总库**：H0–H7 收官；导出/导入双 section、加密、方案勾选、Qt UI 重构（2.23 / 2.24）。
+- **数据平台**：日更批量快照 117s、catalog / planner / scheduler、匿名/登录双通道与备源、ETF/财报估值/期货独立分区、质量体检 / 修复工作流 / 快照压实 / 除权只读审计（2.05–2.22）。
+- **性能与稳定性**：启动 3.6s→1.53–1.75s、akshare 惰性导入、`get_lake()` 单例、V8 启动崩溃修复（2.25）、崩溃报告器（2.17）。
+- **测试与工程**：unit / integration / ui_smoke / smoke_boot 四层；CI 四 job；版本脚本 `scripts/version_commit.py`（2.27）；文档分层与 GPLv3 开源准备（1.94）。
 
-### 分钟线（P4-5）口径已澄清，暂缓实现
-- 只做 **5 / 15 / 30 / 60 分钟**，**不做 1 分钟**（数据量过大）；
-- 只允许用户**选择性下载**：自选股或指定范围，不做全市场默认下载；
-- 先等下载范围/保留期限/复权口径讨论清楚，再排期。
+### 4.2 下一步（按顺序，别跳）
 
-### 之后
-- **港股 P4-3**：用户明确暂缓，不排入当前执行；
-- **B17 组合剩余**：行业覆盖率（`industry_map` 当前 **1670/5169 ≈32%**，剩余主要受东财全市场分页端点断连限制）· 多组合对比（用户未提）；
-- **B13 外观/深色主题**：需先定范围；**S2-5 迁移 / B12「修回历史」已拍板不做**（2026-11-03）。
+1. **宽基 ETF 份额专题**：先按 P0 打 provider / 指标 / 视图 / `FilterState` 地基，再动页面；开工前先定 §9 五个待确认问题（首批 provider、默认跟踪池、估值分位窗口、历史研究排期、入口位置）。
+2. **ETF 回测 / 参数研究接入（ETF-LOF P2 遗漏项）**：把 `backtest_flow` / `sweep_input` / `sweep_cost` / `sweep_pool` / `param_sweep` 中硬编码的 `load_data("kline_daily", ...)` 统一改为 `load_daily`；补 ETF→跟踪指数基准映射（人工核对表）。
+3. **组合行业覆盖 B17**：组合页只走按池补行业；全市场只做渐进续抓，不硬打 56 页；当前行业缓存约 1670/5169 ≈32%。
+4. **分钟线 P4-5**：只做 5/15/30/60 分钟（不做 1 分钟）；只允许自选/指定范围按需下载；等保留期限/复权口径/下载范围讨论清楚再排期。
+5. **受控实机修复演练**：等真实自动候选出现后做一次单文件修复演练（当前真实数据未写盘）。
+6. **设置页剩余**：S2-6 快捷键（只读列出，未动工）；S2-3 外观/深色主题（需用户先定范围，需 `ui/theme.py` 令牌化）。
+
+> ✅ **用户已验收**：函数库导出/导入（2.23 / 2.24）、V8 启动崩溃修复（2.25）、参数研究 UX 与区间详情重构（2.26 / 2.28，已移入 `plans/done/`）。
+
+### 4.3 暂缓 / 不做 / 远期
+
+| 项 | 处置 | 依据 |
+|---|---|---|
+| 港股 P4-3（`hk_daily` / 港历 / 港币 / 汇率） | **暂缓**，不排入当前执行 | 用户明确暂缓 |
+| 港股通 / 场外 QDII | **不做** | ETF-LOF 方案边界（只做场内 ETF/LOF） |
+| 冷热分层 | **不做** | 数据量约 228MB，无收益（DATA-PLATFORM 收尾） |
+| S2-5 数据目录迁移 | **不做** | 2026-11-03 拍板 |
+| B12「修回历史」一键修复 | **不做** | 2026-11-03 拍板 |
+| 多组合对比 | 用户未提，不排期 | B17 剩余 |
+| P3-5 catalog 驱动启动检查 / planner 灰度 | **暂缓**（保持现状） | 用户拍板保持现状 |
+| D1 Python 脚本沙箱（AST 白名单） | 远期，接入点预留在 `core/formula` | RULES §7-D |
+| D2 期货侧回测（做空 / 期货） | 远期 | RULES §7-D |
+| D4 时点成分股（point-in-time） | 结案/暂缓：数据源实测不可得，保留诚实提示 | RULES §7-D4 / §7-E4 |
 
 ---
 
-## 5. 已知债（带数字，别凭感觉）
+## 5. 本次核对发现的遗漏与已修文档漂移（2026-12-15）
+
+| 项 | 核对结果 | 处理 |
+|---|---|---|
+| 已完成计划仍挂 active | `TEST-HARNESS`（2.22）、`FORMULA-EXPORT`（2026-12-15 验收）、`SWEEP-UX`（2.28 验收）已收口；`ETF-LOF` P1 完成但 P2 延申未做；`DATA-PLATFORM` / `ARCH-PERF` 仅余尾巴 | `TEST-HARNESS` / `FORMULA-EXPORT` / `SWEEP-UX` 移入 `done/`；其余在 `plans/README.md` 与 §3 标清状态与剩余项 |
+| **ETF 回测/参数研究缺口** | 行情工作台支持 ETF，但 `backtest_flow.py` / `sweep_input.py` / `sweep_cost.py` / `sweep_pool.py` / `ui/views/param_sweep.py` 仍硬编码 `kline_daily`；ETF 基准映射未做 | 列为待做 §4.2-3；ETF-LOF 计划补现状说明 |
+| **设置页未接入项** | S2-6 快捷键（只读列出）未在 STATUS 下一步出现；S2-3 外观/深色主题需先定范围 | 已补入 §4.2-7 / §4.3 |
+| **远期项遗漏** | D1 Python 沙箱、D2 期货侧回测、D4 时点成分股只在 RULES §7-D | 已归入 §4.3 |
+| **计划内待确认项** | SWEEP-UX 区间详情重构已随 2.28 验收并移入 done；ETF-FLOW-TOPIC §9 五问 | 已在 §3.1 与 §4.2 标为待确认/待做 |
+| 推送状态写"待推送" | 实际 `HEAD == origin/main == 10be927` | §1 已更正为已推送 |
+| `history/recent.md` 缺 2.27、标题范围停在 1.90–1.93 | `recent.md` 实际已写到 2.26；2.27 未记 | 已补 ★2.27 段；`history/README.md` 索引范围改为 1.90–2.27 |
+| README / AGENTS 写 playbook 149 条 | `playbook/INDEX.md` 已有 150、151 条 | 已改为 151 条（另含早期 1–70） |
+| RULES 写 active 4 份 / 6 页导航 / 数据湖 8 分区 | 实际 active 4 份（整理前 7 份）/ 导航 9 页 / 数据湖 11 个分区 | 已更新 RULES 快照、§3、§11.3 |
+| 代码行数 / 文档体量数字过期 | 见 §6 实测 | 已更新 AGENTS / STATUS |
+| `CODEMAP.md` 手工版严重过期 | 仍写 APP_VERSION=1.28、旧目录树、旧文件名；未登记 data 平台 / ETF / 期货 / 财报 / 导出等新模块 | 顶部加显著提示：逐文件清单以自动生成的 `MODULE_INDEX.md` 为准 |
+| `design/` 无索引，部分 README 仍写"待办" | 例如 `1.84-portfolio/README.md` §4 仍列 P0–P4 待办（实际已落地）；`1.72` 是历史讨论稿 | 新增 `design/README.md` 状态索引（已落地 / 历史参考 / 待做），不改历史样板正文 |
+| 设计提议未纳入计划 | `design/1.24-desk-sidebar-ui/ROADMAP.md` 第七节 P1–P9 为当时提议的后续改进，未逐条进计划 | 已在 `design/README.md` 标注"待逐条确认取舍" |
+| 冒烟基线日期/数字 | 2026-12-15 实测全绿 | §2 已更新 |
+
+> 仍未决、需要你拍板的：① ETF-FLOW-TOPIC §9 五问；② B13 S2-3 外观/深色主题范围；③ ETF 基准映射是否纳入下一轮。
+
+---
+
+## 6. 已知债（带数字，2026-12-15 实测）
 
 | 类别 | 事实 | 影响 |
 |---|---|---|
-| 测试形态 | `tests/` 2 个脚本 **16.4k 行** + **unit 225 / integration 3 / ui_smoke 23+8**；无 pytest。`tests/run_smoke.py` 并行 **25–42s** | 日常 ~35s；CI 已接三层；旧冒烟只做发布前全量回归 |
-| 视图层 | `ui/` 37,388 行（57%）· `widgets/` **94 个平铺** · ≥800 行文件 **11 个** | 改动要读多处 |
+| 测试形态 | `tests/` 54 个 py 文件 **19.1k 非空行**（其中 2 个旧冒烟脚本 16.4k）+ **unit 233 / integration 3 / ui_smoke 28+8**；无 pytest。`tests/run_smoke.py` 并行 **约 30–35s** | 日常 ~30s；CI 已接四层；旧冒烟只做发布前全量回归 |
+| 视图层 | `ui/` 148 文件 **43.3k 非空行**；`widgets/` **105 个文件平铺**（新增区间详情 7 件）；≥800 行文件 **8 个**：`portfolio_view.py` 1651 · `sweep_chart.py` 993（删旧时间轴后）· `main_window.py` 1108 · `akshare_feed.py` 1021 · `breadth_flow.py` 979 · `data_manager.py` 973 · `sync_service.py` 943 · `backtest.py` 876；新件 `sweep_range_dialog.py` 775 / `sweep_range_chart.py` 626 | 改动要读多处；新件已按域拆分（chart/comp/dialog/presets/guide/style） |
+| 数据/内核规模 | `data/` 59 文件 12.5k 非空行 · `core/` 26 文件 6.2k（新增 `portfolio_coverage.py`）· `scripts/` 14 文件 1.6k · `config/` 333 行 · `models/` 103 行 | — |
 | 启动 | P1 后真机探针 **1.53–1.75s**（P0 基线 2.145s / 旧基线 4.05s）；构造 **≈0.14s**、已建页 **1/9** | 首次切到组合页才渲染（一次性成本已移出启动） |
-| 文档 | 总计约 700k 字符（RULES **≈87.8k / <100k** · ARCHIVE 242k · HISTORY · PLAYBOOK · CODEMAP） | 见 §7 |
-| 目录 | `models/`（103 行）与 core 并列；`samples/` 是用户样例数据 | 归类瑕疵，不影响功能 |
+| 文档 | `docs/` 36 个 md **约 878k 字符**（RULES **87,702 字符 / <100k** · ARCHIVE 约 245k · HISTORY 约 195k · PLAYBOOK 约 95k · plans 约 150k · reference 约 92k）；`design/` 8 个 md 约 35k | 见 §7 |
+| 目录 | `models/`（103 行）与 core 并列；`samples/` 是用户样例数据；`widgets/` 105 个文件平铺；`CODEMAP.md` 手工版过期 | 归类瑕疵，不影响功能；逐文件以 `MODULE_INDEX.md` 为准 |
 
 ---
 
-## 6. 环境前提（做验证前先确认）
+## 7. 环境前提（做验证前先确认）
 
-- 用户数据目录 `~/.jian_data/`：`portfolios.json` / `preferences.json` / `data_lake/`（日线 5169 只）/ `logs/app.log`。
+- 用户数据目录 `~/.jian_data/`：`jian_trades.db` / `portfolios.json` / `preferences.json` / `watchlist.json` / `formula_library.json` / `backtest_strategies.json` / `scan_strategies.json` / `data_lake/`（11 个分区；日线 5169 只 + ETF + 期货 + 财报/估值等）/ `logs/app.log` / `library_backups/`。
 - **下载期间不要跑全量冒烟**（见 §2 假红）。
 - 匿名访问东财会被整段 RST ⇒ 行业/估值类功能要登录东财（设置 → 账号）；新浪日线不受影响。
 
 ---
 
-## 7. 文档迁移进度（D1–D3 全部完成）
+## 8. 文档迁移进度
 
 | 批次 | 内容 | 状态 |
 |---|---|---|
@@ -149,26 +164,29 @@ verified: 2026-12-10
 | **D2b** | 7 份方案书分流 `plans/active`（2）/ `plans/done`（5）+ 头部补 `status:` + 全仓 49 处引用 | ✅ 已完成（2026-11-02） |
 | **D2c** | HISTORY / PLAYBOOK / ARCHIVE 分卷（4+5+5 册）+ 索引 + 全仓引用 | ✅ 已完成（2026-11-02，字数与条目守恒已核） |
 | **D3** | RULES 瘦身（98.8k → **89.6k**）· `scripts/gen_codemap.py`（模块清单）· `scripts/check_docs.py`（5 项契约自检）· 20 份文档补 front-matter | ✅ 已完成（2026-11-02） |
+| **D4** | 计划与文档归类（2026-12-15）：TEST-HARNESS → done；active 计划补现状/剩余；STATUS / plans / history / README / AGENTS / RULES / SETUP / CODEMAP 提示 / design 索引同步 | ✅ 已完成（待提交） |
 
 **D2 的 6 处 RULES 漂移：✅ 2026-11-03 已修**（APP 版本 / 上一版 / 最近三版 / 主线指向 §4 / 行数改指 CODEMAP / 删掉已过期的"1.90 提交时机"；被并坏的第 18–19 行表格一并重整）。
 
 ---
 
-## 8. 相关文档（按用途）
+## 9. 相关文档（按用途）
 
 | 想知道 | 看 |
 |---|---|
-| 计划总表（active / done） | `docs/plans/README.md` |
-| 逐文件职责 | `docs/reference/CODEMAP.md`（D2 后 → `docs/reference/CODEMAP.md`） |
-| 踩过的坑（149 条） | `docs/playbook/INDEX.md`（D2 后 → `docs/playbook/INDEX.md`） |
+| 计划总表（active / done，含剩余项） | `docs/plans/README.md` |
+| 逐文件职责（自动生成） | `docs/reference/MODULE_INDEX.md`（`scripts/gen_codemap.py`） |
+| 逐文件职责（手工旧版） | `docs/reference/CODEMAP.md`（已标注过期） |
+| 踩过的坑（151 条 + 早期 1–70） | `docs/playbook/INDEX.md` |
 | 换机 / 迁移 | `docs/reference/SETUP.md` |
+| 设计样板状态索引 | `design/README.md` |
 | 当年为什么这么定 | `docs/history/README.md` / `docs/archive/README.md` |
 | 全部纪律（红线细则） | `docs/RULES.md` §5 / §10 |
 | 开发者 / AI 入口（路由 + 硬规定） | `docs/AGENTS.md` |
 
 ---
 
-## 9. 开源准备（2026-11-02：License 与隐私已落地）
+## 10. 开源准备（2026-11-02：License 与隐私已落地）
 
 | 项 | 现状 | 要做 |
 |---|---|---|

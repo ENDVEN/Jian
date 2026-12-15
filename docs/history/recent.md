@@ -3,14 +3,16 @@ status: history
 topic: 历史正文 · recent
 read_when: 追某版改动或决策链
 skip_if: 只看现状
-verified: 2026-11-02
+verified: 2026-12-16
 ---
 
-# 历史 · 最近版本（1.90–1.93）
+# 历史 · 最近版本（1.90–2.28）
 
-> 由原 `JIAN_HISTORY.md` 切分而来（该文件已删除）（2026-11-02 · D2c）。**内容一字未改**，历史数字仍然冻结。
-> 范围：★1.90 三批 / ★1.91 / ★1.92 / ★1.93 的逐版叙事
-上一卷：`narrative.md`（旧版叙事）· 更早：`changelog-1.md` / `changelog-2.md`
+> 由原 `JIAN_HISTORY.md` 切分而来（该文件已删除）（2026-11-02 · D2c）。**内容一字未改**，历史数字仍然冻结；
+> 2026-12-15 补记 ★2.27；2026-12-16 补记 ★2.28 并更新卷标题范围。
+> 范围：★1.90 起至 ★2.28 的逐版叙事（按时间追加）
+> 注：文中出现的 `plans/active/` 为当时路径；已完成的计划现位于 `plans/done/`，以 `docs/plans/README.md` 为准。
+> 上一卷：`narrative.md`（旧版叙事）· 更早：`changelog-1.md` / `changelog-2.md`
 
 ---
 
@@ -648,3 +650,20 @@ HISTORY 172k 名不副实、**根目录无 README**；④ 目录归类基本规�
 - CI 修正：GitHub unit job 不装 PyQt，`test_etf_feed` 的 DeskData 路由测试与 `test_portfolio_etf` 整组在无 PyQt 时明确 skip；CI 3.12 实测 198 通过 + 2 skip，不再 ImportError；
 - GitHub 2.20 四 job 全绿（static / unit / integration / ui_smoke）；
 - A 股审计收口（2026-11-30 用户拍板）：保持只读，不建事件表/factor 表、不改 qfq；600000=`attributed_only`、000001=`data_quality_warning`，无 `verified` 样本。
+
+## ★2.27 · 版本脚本 + 索引更新 + CI 补依赖（2026-12-10 提交）
+
+- 新增 `scripts/version_commit.py`：统一提交命名与版本递增，自动 +0.01 并同步 commit 首词 / `config/settings.py:APP_VERSION` / `version.json` / `docs/STATUS.md` / `docs/RULES.md`；备注 ≤40 字、2–4 个短词组；
+- 补登记提交纪律与模块索引（`docs/reference/MODULE_INDEX.md`）；
+- CI `unit` / `integration` 补装 `cryptography` 依赖（函数库导出/导入加密单测）；
+- 文档整理（2026-12-15，工作区）：计划归类（TEST-HARNESS 移入 done）、STATUS/plans/history/RULES/AGENTS/README/design 索引同步；实测基线 unit 225 / integration 3 / ui_smoke 23+8 / chart 1080 / overlay 1290 全绿。
+
+## ★2.28 · 区间详情重构 + 组合时间轴 + 文档归类（2026-12-16 提交）
+
+- 文档与计划归类：STATUS 按已完成/待验收/待做/暂缓重排；TEST-HARNESS、FORMULA-EXPORT、SWEEP-UX 移入 plans/done；active 降至 4 份；补 design/README.md 索引、history 2.27/2.28 记录、RULES/AGENTS/README/SETUP 口径更新；CODEMAP 标注过期并指向自动生成的 MODULE_INDEX.md。
+- 区间详情从代码层重构（用户 2026-12-16 反馈“窗口丑/交互差/图形小”）：新弹窗 `RangeDetailDialog` + 大图 `RangePriceChart`（图上直接标每段起止日期、移除悬停读数、4 个拖动选区手柄、滚轮缩放/拖动平移）；自动预设保留（每类默认 2 条 +「更多…」、单类上限 10 条）；点击色带/Shift+点/拖手柄只预览，点「应用区间」才写回左栏；允许覆盖已用过的验证区间（提示使用次数，运行样本外仍二次确认）。
+- 组合成分时间轴：`core/portfolio_coverage.py` 纯计算（覆盖摘要/缺口/缺失天数与区间/at_iso 归一）；组合模式新增「组合成分」页签（当前成分覆盖横条、缺口/区间内缺数据红色斜纹、样本内/外竖带、调仓事件、点击成分行详情条）；新调仓记录写 `at_iso`，旧记录标 legacy 不猜年份。
+- 教学引导：顶部常驻三步引导条（可收起/重开）+「？怎么用」浮层（关闭 / 不再显示 + 二次确认并写偏好）。
+- 旧 `RegimeTimeline` / `regime_legend_row` 从 `sweep_chart.py` 移除（-229 行）；`sweep_regimes` 改为向弹窗供数；`sweep_ui` 负责弹窗接线与应用回写；新组件按域拆 7 件（chart/dialog/presets/comp_panel/guide/style/comp_timeline）。
+- 修复：拖动选区手柄时 `_paint_handles` 把 `QFontMetrics` 误传给 `p.setFont` 导致的 TypeError 崩溃；拖动测试补 `chart.repaint()` 覆盖该绘制分支。
+- 测试：unit 233 / integration 3 / ui_smoke 28 / smoke_boot 8 / chart 1080 / overlay 1291 全绿；`run_smoke.py` 并行通过；`check_docs.py` 通过。

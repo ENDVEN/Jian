@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>区间详情 · 重设计样板（2.28）</title>
+<style>
+:root{
+  --bg:#f5f5f1; --paper:#fdfdf9; --ink:#18202d; --sub:#697281; --line:#e1e3e6;
+  --cobalt:#2856d8; --cobalt-2:#3d6ce7; --cobalt-soft:#edf2ff;
+  --green:#2f7b62; --green-soft:#e9f4ee;
+  --amber:#a9752c; --amber-soft:#fbf5e8;
+  --red:#a5453d; --red-soft:#fbefed;
+  --slate:#64748b; --slate-soft:#eef1f5;
+  --shadow:0 30px 90px rgba(24,38,64,.22);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:radial-gradient(1100px 560px at 88% 0,#e7ebf4 0,transparent 55%),var(--bg);
+  color:var(--ink); font-family:"Segoe UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  font-size:13px; -webkit-font-smoothing:antialiased;
+  display:flex; align-items:center; justify-content:center; padding:18px;
+}
+button{font:inherit; cursor:pointer}
+button:focus-visible{outline:2px solid var(--cobalt); outline-offset:2px}
+
+/* ===== 窗口壳层 ===== */
+.window{
+  width:min(1280px,97vw); height:min(900px,95vh); min-height:700px;
+  background:var(--paper); border:1px solid #dfe3ea; border-radius:16px;
+  box-shadow:var(--shadow); overflow:hidden; display:flex; flex-direction:column;
+  position:relative;
+}
+.titlebar{
+  height:46px; flex:0 0 46px; display:flex; align-items:center; gap:10px;
+  padding:0 12px 0 16px; background:#fbfbf7; border-bottom:1px solid var(--line);
+  user-select:none;
+}
+.mark{width:28px;height:28px;border-radius:8px;background:var(--cobalt);color:#fff;
+  display:grid;place-items:center;font-family:Georgia,serif;font-size:15px;font-weight:700;
+  box-shadow:0 6px 14px rgba(40,86,216,.22)}
+.tb-title{font-size:13px;font-weight:700;letter-spacing:.02em}
+.tb-sub{font-size:11.5px;color:#8e99a6;margin-left:2px}
+.tb-mode{margin-left:18px;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--sub)}
+.seg{display:inline-flex;background:#f0f2f6;border:1px solid #e1e5ec;border-radius:8px;padding:2px}
+.seg button{border:0;background:transparent;color:#6b7584;font-size:11.5px;padding:4px 10px;border-radius:6px}
+.seg button.on{background:#fff;color:var(--cobalt);font-weight:700;box-shadow:0 1px 4px rgba(24,38,64,.08)}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.help-btn{border:1px solid #d7e0f3;background:#f5f8ff;color:var(--cobalt);border-radius:8px;
+  padding:5px 10px;font-size:12px;font-weight:600}
+.help-btn:hover{background:var(--cobalt-soft)}
+.win-controls{display:flex;align-items:center;gap:2px;margin-left:4px}
+.win-controls button{width:30px;height:25px;border:0;background:transparent;color:#8d99a6;font-size:13px;border-radius:4px}
+.win-controls button:hover{background:#eceff3;color:#36465a}
+.win-controls .close:hover{background:#e9564f;color:#fff}
+
+/* ===== 头部 ===== */
+.hero{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:14px 22px 8px}
+.hero h1{margin:0 0 4px;font-size:21px;letter-spacing:-.02em}
+.hero p{margin:0;color:var(--sub);font-size:12.5px;line-height:1.55}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #dfe5ef;background:#f8fafc;
+  color:#5d6878;border-radius:999px;padding:4px 10px;font-size:11.5px;white-space:nowrap}
+.chip b{color:#334052;font-weight:600}
+.chip.blue{border-color:#d3dff8;background:var(--cobalt-soft);color:var(--cobalt)}
+
+/* ===== 页签 ===== */
+.tabs{display:flex;align-items:center;gap:4px;padding:0 22px;border-bottom:1px solid var(--line);flex:0 0 42px}
+.tab{border:0;background:transparent;color:#6c7685;font-size:13px;font-weight:600;padding:10px 14px 11px;
+  border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:#2c3a4d}
+.tab.on{color:var(--cobalt);border-bottom-color:var(--cobalt)}
+.tab .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--cobalt);margin-left:5px;vertical-align:1px}
+.tabs-right{margin-left:auto;color:#8e99a6;font-size:11.5px}
+
+/* ===== 引导条（教学） ===== */
+.guide{
+  margin:10px 22px 0; padding:10px 12px; border:1px solid #d8e2f8;
+  background:linear-gradient(180deg,#f6f9ff 0,#f2f6ff 100%); border-radius:12px;
+  display:flex; gap:16px; align-items:flex-start; position:relative;
+}
+.guide-step{display:flex;gap:9px;align-items:flex-start;flex:1;min-width:0}
+.guide-num{flex:0 0 22px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;color:#fff;background:var(--cobalt);margin-top:1px}
+.guide-step:nth-child(2) .guide-num{background:#b46a1f}
+.guide-step:nth-child(3) .guide-num{background:var(--green)}
+.guide-txt{font-size:12.5px;line-height:1.6;color:#344257}
+.guide-txt b{color:#1f2c3e}
+.guide-txt .k{display:inline-block;border:1px solid #d6ddea;background:#fff;border-radius:5px;
+  padding:0 5px;font-size:11.5px;font-weight:700;color:#334052;line-height:1.5}
+.guide-close{border:0;background:transparent;color:#8d99a6;font-size:16px;line-height:1;padding:2px 4px;border-radius:5px}
+.guide-close:hover{background:#e7edfb;color:#36465a}
+.guide-reopen{display:none;margin-left:auto;border:1px solid #d7e0f3;background:#f5f8ff;color:var(--cobalt);
+  border-radius:8px;padding:5px 10px;font-size:11.5px;font-weight:600}
+.guide.reopened .guide-reopen{display:inline-flex;align-items:center;gap:4px}
+.guide.mini{padding:8px 12px}
+.guide.mini .guide-step,.guide.mini .guide-close{display:none}
+
+/* ===== 主体 ===== */
+.content{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 22px 0;overflow:hidden}
+.tab-panel{display:none;flex:1;min-height:0;overflow:hidden}
+.tab-panel.on{display:flex;flex-direction:column}
+
+/* 区间选择布局 */
+.range-layout{display:grid;grid-template-columns:minmax(0,1fr) 334px;gap:14px;flex:1;min-height:0}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgba(34,48,72,.04)}
+.chart-card{display:flex;flex-direction:column;min-height:0;padding:12px 14px 10px}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:6px}
+.card-head h2{margin:0;font-size:14px;letter-spacing:-.01em}
+.card-head .sub{margin:2px 0 0;font-size:11.5px;color:#8a94a6;line-height:1.45}
+.card-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.mini-btn{border:1px solid #dfe5ef;background:#fbfcfe;color:#5d6878;border-radius:7px;padding:4px 8px;font-size:11px}
+.mini-btn:hover{border-color:#b8c6de;color:#2c3a4d}
+.mini-btn.on{border-color:#c9d8fb;background:var(--cobalt-soft);color:var(--cobalt);font-weight:600}
+.selbar{display:flex;align-items:stretch;gap:10px;margin:2px 0 8px;flex-wrap:wrap}
+.selbar-item{flex:1;min-width:200px;display:flex;align-items:flex-start;gap:8px;border:1px solid #e4e9f2;
+  background:#fbfcff;border-radius:10px;padding:7px 10px}
+.selbar-item.is{border-color:#d6e1fb;background:#f5f8ff}
+.selbar-item.oos{border-color:#efdfc6;background:#fffaf1}
+.selbar-item .sel-main b{font-size:11.5px}
+.selbar-item .sel-main span{font-size:12px}
+.selbar-item .sel-main small{font-size:10.5px;margin-top:1px}
+.selbar-meta{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 4px;font-size:11px;color:#8a94a6;min-width:120px}
+.selbar-meta b{font-size:11.5px;color:#334052;font-weight:600}
+.warn-inline{display:flex;align-items:center;gap:7px;border:1px solid #ecd9b6;background:var(--amber-soft);
+  color:#815a22;border-radius:8px;padding:5px 9px;font-size:11.5px;line-height:1.45;margin-bottom:6px}
+.warn-inline .wicon{flex:0 0 15px;width:15px;height:15px;border-radius:50%;background:#d9a441;color:#fff;
+  display:grid;place-items:center;font-size:10px;font-weight:700}
+.warn-inline b{color:#6e4b17}
+.chart-wrap{flex:1;min-height:330px;position:relative;border-top:1px solid #eef1f5;padding-top:2px}
+#priceChart{width:100%;height:100%;display:block;min-height:330px;user-select:none;touch-action:none}
+.legend{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:7px 2px 0;color:#7a8596;font-size:11.5px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.legend .up{background:var(--green)} .legend .down{background:var(--red)} .legend .side{background:var(--slate)}
+.legend .is{background:rgba(40,86,216,.35);border:1px solid var(--cobalt)}
+.legend .oos{background:rgba(180,106,31,.28);border:1px solid #b46a1f}
+.legend .handle{width:8px;height:14px;border-radius:4px;background:#fff;border:1.5px solid var(--cobalt)}
+.legend .hint{margin-left:auto;color:#9aa4b0}
+
+/* 右侧面板 */
+.side{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding-right:2px}
+.side-card{padding:10px 12px}
+.side-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.side-title h3{margin:0;font-size:12.5px;letter-spacing:.01em}
+.side-title .tag{font-size:10.5px;color:#8a94a6;border:1px solid #e3e8f0;background:#f8fafc;border-radius:999px;padding:2px 7px}
+.sel-row{display:flex;align-items:flex-start;gap:8px;padding:5px 0;border-top:1px solid #eef1f5}
+.sel-row:first-of-type{border-top:0;padding-top:0}
+.sel-dot{flex:0 0 9px;width:9px;height:9px;border-radius:50%;margin-top:4px}
+.sel-dot.is{background:var(--cobalt)} .sel-dot.oos{background:#b46a1f}
+.sel-main{flex:1;min-width:0}
+.sel-main b{display:block;font-size:12px;font-weight:600}
+.sel-main span{display:block;font-size:11.5px;color:#5f6b7b;margin-top:2px;font-variant-numeric:tabular-nums}
+.sel-main small{display:block;font-size:10.5px;color:#95a0ae;margin-top:2px}
+.source-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-top:6px;
+  border-top:1px solid #eef1f5;font-size:11.5px;color:#7a8596}
+.source-line b{color:#334052;font-weight:600}
+.warn{border:1px solid #ecd9b6;background:var(--amber-soft);color:#815a22;border-radius:9px;
+  padding:6px 8px;font-size:11.5px;line-height:1.5;margin-top:6px;display:flex;gap:7px;align-items:flex-start}
+.warn .wicon{flex:0 0 16px;width:16px;height:16px;border-radius:50%;background:#d9a441;color:#fff;
+  display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.warn b{color:#6e4b17}
+.preset-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.preset-head h3{margin:0;font-size:12.5px}
+.preset-head .mini-btn{padding:3px 7px;font-size:10.5px}
+.preset-group{margin-top:6px}
+.preset-group:first-of-type{margin-top:2px}
+.preset-gtitle{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#3b4759;margin-bottom:4px;flex-wrap:wrap}
+.preset-gtitle i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.preset-gtitle small{font-weight:400;color:#95a0ae;font-size:10.5px;flex-basis:100%;margin-left:14px;margin-top:-2px}
+.preset-item{width:100%;text-align:left;border:1px solid transparent;background:transparent;border-radius:9px;
+  padding:5px 7px;display:block;margin-top:2px}
+.preset-item:hover{background:#f5f8fd}
+.preset-item.on{background:var(--cobalt-soft);border-color:#c9d8fb}
+.preset-item .pl{font-size:11.5px;font-weight:600;color:#2c3a4d;display:flex;align-items:center;gap:5px}
+.preset-item.on .pl{color:var(--cobalt)}
+.preset-item .pd{font-size:10.5px;color:#7e8998;margin-top:2px;line-height:1.45;font-variant-numeric:tabular-nums}
+.preset-more{width:100%;text-align:center;border:1px dashed #d8e0ee;background:#fbfcfe;color:#5d6878;
+  border-radius:7px;padding:3px 6px;font-size:10.5px;margin-top:3px}
+.preset-more:hover{border-color:#b9c8e2;color:var(--cobalt);background:#f5f8ff}
+.used-tag{font-size:9.5px;font-weight:700;color:#8a5a16;background:#f7e6c8;border-radius:999px;padding:1px 5px;white-space:nowrap}
+.empty-note{font-size:11.5px;color:#95a0ae;line-height:1.6;padding:4px 0}
+
+/* ===== 组合成分页 ===== */
+.comp-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;flex:1;min-height:0}
+.comp-card{padding:12px 14px;display:flex;flex-direction:column;min-height:0}
+.comp-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.comp-timeline{position:relative;flex:1;min-height:300px;overflow:auto;border-top:1px solid #eef1f5;padding-top:6px}
+.comp-headrow{display:grid;grid-template-columns:220px 1fr;gap:0;align-items:center;height:28px;
+  color:#8a94a6;font-size:11px;position:sticky;top:0;background:#fff;z-index:4;border-bottom:1px solid #eef1f5}
+.comp-track-head{position:relative;height:100%}
+.year-tick{position:absolute;top:4px;font-size:10.5px;color:#9aa4b0;transform:translateX(-50%)}
+.comp-row{display:grid;grid-template-columns:220px 1fr;align-items:center;min-height:44px;border-bottom:1px solid #f0f2f6;cursor:pointer}
+.comp-row:hover{background:#fafcff}
+.comp-row.sel{background:#f3f7ff;box-shadow:inset 3px 0 0 var(--cobalt)}
+.comp-row.sel .comp-label .nm{color:var(--cobalt)}
+.comp-row.sel .comp-bar{filter:brightness(.94);box-shadow:inset 0 0 0 1px rgba(40,86,216,.35),0 0 0 2px rgba(40,86,216,.10)}
+.comp-row.hidden{display:none}
+.comp-label{padding-right:10px;min-width:0}
+.comp-label .nm{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#2c3a4d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.comp-label .cd{font-size:10px;color:#8d99a6;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.comp-label .wt{float:right;font-size:11.5px;font-weight:700;color:#334052;margin-left:6px}
+.badge-miss{font-size:9.5px;font-weight:700;color:#9a3f37;background:var(--red-soft);border:1px solid #ecc9c5;
+  border-radius:999px;padding:1px 5px;white-space:nowrap}
+.comp-track{position:relative;height:32px;margin:0 4px;border-radius:6px;background:#f8fafc;border:1px solid #eef1f5;overflow:hidden}
+.comp-band{position:absolute;top:0;bottom:0;pointer-events:none;z-index:1}
+.comp-band.is{background:rgba(40,86,216,.11);border-left:1px solid rgba(40,86,216,.45);border-right:1px solid rgba(40,86,216,.45)}
+.comp-band.oos{background:rgba(180,106,31,.10);border-left:1px solid rgba(180,106,31,.45);border-right:1px solid rgba(180,106,31,.45)}
+.comp-gridline{position:absolute;top:0;bottom:0;width:1px;background:#e8ecf2;z-index:0}
+.comp-bar{position:absolute;top:8px;height:14px;border-radius:4px;z-index:2;background:#9fb5e8;
+  box-shadow:inset 0 0 0 1px rgba(40,86,216,.18)}
+.comp-bar.gap{background:#e58a7d}
+.comp-bar:hover{filter:brightness(.96)}
+.comp-events{display:grid;grid-template-columns:220px 1fr;align-items:center;min-height:42px;border-bottom:1px solid #f0f2f6;background:#fcfdff}
+.comp-events .comp-label{font-size:11.5px;color:#7a8596}
+.ev-track{position:relative;height:32px;margin:0 4px}
+.ev-mark{position:absolute;top:11px;width:10px;height:10px;background:var(--cobalt);transform:translate(-50%,-50%) rotate(45deg);
+  border-radius:2px;border:2px solid #fff;box-shadow:0 0 0 1px #b9c9ef;z-index:3}
+.ev-mark.legacy{background:#b9c2cf;box-shadow:0 0 0 1px #d8dee8}
+.ev-line{position:absolute;top:0;bottom:0;width:1px;border-left:1px dashed #c7d3e6;z-index:2;pointer-events:none}
+.comp-detail{border:1px solid #d8e2f8;background:#f6f9ff;border-radius:9px;padding:7px 10px;font-size:11.5px;
+  color:#4c5a70;line-height:1.55;margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.comp-detail b{color:#2c3a4d;font-weight:600}
+.comp-detail .miss{color:#9a3f37;font-weight:600}
+.comp-detail .ok{color:var(--green);font-weight:600}
+.comp-detail .close-detail{margin-left:auto;border:1px solid #d6e1fb;background:#fff;color:#5d6878;
+  border-radius:6px;padding:2px 7px;font-size:10.5px}
+.comp-note{font-size:11px;color:#8a94a6;line-height:1.6;margin-top:8px;border-top:1px solid #eef1f5;padding-top:8px}
+.comp-note b{color:#5d6878}
+.comp-legend{display:flex;flex-wrap:wrap;gap:14px;align-items:center;color:#7a8596;font-size:11.5px;padding:2px 0 8px;border-bottom:1px solid #eef1f5;margin-bottom:6px}
+.comp-legend span{display:inline-flex;align-items:center;gap:5px}
+.comp-legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.comp-legend .bar{background:#9fb5e8}
+.comp-legend .gap{background:repeating-linear-gradient(45deg,rgba(165,69,61,.55),rgba(165,69,61,.55) 3px,rgba(165,69,61,.18) 3px,rgba(165,69,61,.18) 6px);border:1px solid rgba(165,69,61,.35)}
+.comp-legend .is{background:rgba(40,86,216,.16);border:1px solid rgba(40,86,216,.45)}
+.comp-legend .oos{background:rgba(180,106,31,.14);border:1px solid rgba(180,106,31,.45)}
+.comp-legend .hint{margin-left:auto;color:#9aa4b0;font-size:11px}
+.comp-missing{position:absolute;top:6px;height:18px;border-radius:4px;z-index:3;pointer-events:none;
+  background:repeating-linear-gradient(45deg,rgba(165,69,61,.38),rgba(165,69,61,.38) 4px,rgba(165,69,61,.12) 4px,rgba(165,69,61,.12) 8px);
+  border:1px solid rgba(165,69,61,.35)}
+.records-card{padding:12px 13px;display:flex;flex-direction:column;min-height:0;overflow:auto}
+.rec-item{border-top:1px solid #eef1f5;padding:9px 0}
+.rec-item:first-of-type{border-top:0;padding-top:0}
+.rec-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.rec-date{font-size:11.5px;font-weight:700;color:#334052;font-variant-numeric:tabular-nums}
+.rec-tag{font-size:9.5px;font-weight:700;border-radius:999px;padding:1px 6px;background:var(--cobalt-soft);color:var(--cobalt)}
+.rec-tag.edit{background:#f1f4f9;color:#5d6878}
+.rec-tag.legacy{background:#f3f4f6;color:#8a94a6}
+.rec-body{font-size:11.5px;color:#5f6b7b;line-height:1.65}
+.rec-body b{color:#334052;font-weight:600}
+.rec-body .buy{color:var(--cobalt)} .rec-body .sell{color:#a45b1c}
+.rec-note{font-size:10.5px;color:#9aa4b0;margin-top:3px;line-height:1.5}
+
+/* ===== 底栏 ===== */
+.footer{flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:0 22px;background:#fbfbf7;border-top:1px solid var(--line)}
+.foot-note{font-size:11.5px;color:#7d8795;line-height:1.45}
+.foot-note b{color:#4c5868;font-weight:600}
+.foot-actions{display:flex;align-items:center;gap:8px}
+.btn{border:1px solid #d9e0ea;background:#fff;color:#3a4759;border-radius:9px;padding:8px 14px;font-size:12.5px;font-weight:600}
+.btn:hover{border-color:#b8c6de}
+.btn.ghost{border-color:transparent;background:transparent;color:#6b7685}
+.btn.ghost:hover{background:#eef1f5;color:#334052}
+.btn.primary{background:var(--cobalt);border-color:var(--cobalt);color:#fff;box-shadow:0 7px 18px rgba(40,86,216,.20);padding:8px 18px}
+.btn.primary:hover{background:var(--cobalt-2)}
+.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+
+/* ===== 帮助浮层 ===== */
+.overlay{position:absolute;inset:0;background:rgba(24,32,45,.34);display:none;align-items:center;justify-content:center;z-index:20;padding:24px}
+.overlay.on{display:flex}
+.help-card{width:min(600px,94%);max-height:86%;overflow:auto;background:var(--paper);border-radius:16px;
+  box-shadow:0 26px 80px rgba(15,26,45,.34);padding:22px 24px 20px;border:1px solid #e1e5ec;position:relative}
+.help-close{position:absolute;top:12px;right:12px;border:0;background:transparent;color:#8d99a6;
+  width:28px;height:28px;border-radius:7px;font-size:15px;line-height:1}
+.help-close:hover{background:#eef1f5;color:#334052}
+.help-card h2{margin:0 0 4px;font-size:18px}
+.help-card .lead{margin:0 0 14px;color:var(--sub);font-size:12.5px;line-height:1.6}
+.help-item{display:flex;gap:11px;padding:10px 0;border-top:1px solid #eef1f5}
+.help-ic{flex:0 0 28px;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-size:14px;font-weight:700}
+.help-ic.blue{background:var(--cobalt-soft);color:var(--cobalt)}
+.help-ic.amber{background:var(--amber-soft);color:#9a6a22}
+.help-ic.green{background:var(--green-soft);color:var(--green)}
+.help-item h4{margin:0 0 3px;font-size:13.5px}
+.help-item p{margin:0;font-size:12.5px;line-height:1.65;color:#4c5868}
+.help-item .k{display:inline-block;border:1px solid #d6ddea;background:#fff;border-radius:5px;padding:0 5px;font-size:11.5px;font-weight:700}
+.help-foot{display:flex;justify-content:flex-end;margin-top:14px;padding-top:12px;border-top:1px solid #eef1f5}
+.toast{position:absolute;left:50%;bottom:72px;transform:translate(-50%,8px);background:#26364b;color:#fff;
+  border-radius:8px;padding:9px 14px;font-size:12px;opacity:0;transition:.2s;z-index:30;pointer-events:none;max-width:80%;text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:1060px){
+  .range-layout,.comp-layout{grid-template-columns:1fr}
+  .side{max-height:260px}
+  .chart-wrap{min-height:300px}
+  .hero{flex-direction:column}
+  .chips{justify-content:flex-start}
+}
+</style>
+</head>
+<body>
+<div class="window" id="win">
+  <div class="titlebar">
+    <div class="mark">J</div>
+    <span class="tb-title">区间详情</span>
+    <span class="tb-sub">参数研究 · 市场阶段与组合成分</span>
+    <div class="tb-mode">
+      <span>研究对象</span>
+      <div class="seg" id="modeSeg">
+        <button data-mode="single">个股</button>
+        <button data-mode="portfolio" class="on">组合</button>
+      </div>
+    </div>
+    <div class="tb-right">
+      <button class="help-btn" id="btnHelp">？怎么用</button>
+      <div class="win-controls" aria-hidden="true">
+        <button>—</button><button>□</button><button class="close">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hero">
+    <div>
+      <h1>选择研究区间</h1>
+      <p>先看市场阶段，再定「样本内（调参）」与「样本外（验证）」；可以点预设、点色带，也可以直接拖动边界手柄。</p>
+    </div>
+    <div class="chips">
+      <span class="chip">数据截至 <b id="chipDataEnd">2026-12-08</b></span>
+      <span class="chip">上证指数 <b>sh000001</b></span>
+      <span class="chip blue" id="chipMode">组合研究 · 核心宽基</span>
+      <span class="chip" id="chipApplied">未应用（预览中）</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab on" data-tab="range">区间选择</button>
+    <button class="tab" data-tab="comp" id="tabComp">组合成分</button>
+    <span class="tabs-right" id="tabsHint">切块来自本机上证指数日线 · 可重新切块</span>
+  </div>
+
+  <div class="guide" id="guide">
+    <div class="guide-step">
+      <div class="guide-num">1</div>
+      <div class="guide-txt"><b>懒人用法：</b>右侧点一个预设，或直接点图上色带 → 这一段做样本内，紧随其后的段做样本外，不用自己填日期。</div>
+    </div>
+    <div class="guide-step">
+      <div class="guide-num">2</div>
+      <div class="guide-txt"><b>自由调整：</b>拖<span class="k">蓝色手柄</span>改样本内边界，拖<span class="k">橙色手柄</span>改样本外边界；也可 <span class="k">Shift</span> + 点色带只设样本外。</div>
+    </div>
+    <div class="guide-step">
+      <div class="guide-num">3</div>
+      <div class="guide-txt"><b>预览后应用：</b>点图/预设只预览；最后点右下角「应用区间」才写回左栏。</div>
+    </div>
+    <button class="guide-close" id="guideClose" title="收起引导">✕</button>
+    <button class="guide-reopen" id="guideReopen">操作提示</button>
+  </div>
+  <div class="guide" id="guideComp" style="display:none">
+    <div class="guide-step">
+      <div class="guide-num">1</div>
+      <div class="guide-txt"><b>横条：</b>每只当前成分一行，蓝色 = 本机日线覆盖范围；红色斜纹 = 缺数据（缺口或区间内没有数据）。</div>
+    </div>
+    <div class="guide-step">
+      <div class="guide-num">2</div>
+      <div class="guide-txt"><b>背景色：</b>蓝色竖带 = 样本内，橙色竖带 = 样本外，与「区间选择」页同步；要调整请回「区间选择」拖手柄。</div>
+    </div>
+    <div class="guide-step">
+      <div class="guide-num">3</div>
+      <div class="guide-txt"><b>右侧与点击：</b>右侧是调仓记录（旧记录缺年份不强行上轴）；<b>点击任意成分行</b>可高亮并查看它的覆盖/缺口详情。</div>
+    </div>
+  </div>
+
+  <div class="content">
+    <!-- ===== 区间选择 ===== -->
+    <section class="tab-panel on" id="panel-range">
+      <div class="range-layout">
+        <div class="card chart-card">
+          <div class="card-head">
+            <div>
+              <h2>上证指数 · 市场阶段</h2>
+              <p class="sub">色带 = 自动切块（绿涨 / 红跌 / 灰震荡）；拖动手柄调整内/外区间</p>
+            </div>
+            <div class="card-actions" id="viewActions">
+              <button class="mini-btn" data-view="all">全部</button>
+              <button class="mini-btn" data-view="5y">近 5 年</button>
+              <button class="mini-btn on" data-view="3y">近 3 年</button>
+              <button class="mini-btn" data-view="focus">聚焦区间</button>
+            </div>
+          </div>
+          <div class="selbar">
+            <div class="selbar-item is">
+              <span class="sel-dot is"></span>
+              <div class="sel-main">
+                <b>样本内 · 调参区间</b>
+                <span id="selIsDates">—</span>
+                <small id="selIsDays">—</small>
+              </div>
+            </div>
+            <div class="selbar-item oos">
+              <span class="sel-dot oos"></span>
+              <div class="sel-main">
+                <b>样本外 · 验证区间</b>
+                <span id="selOosDates">—</span>
+                <small id="selOosDays">—</small>
+              </div>
+            </div>
+            <div class="selbar-meta">
+              <span>来源</span><b id="selSource">—</b>
+              <span id="poolLine" style="display:none">组合模式 · 池化使用全部当前成分</span>
+            </div>
+          </div>
+          <div class="warn-inline" id="usedWarn" style="display:none">
+            <span class="wicon">!</span>
+            <div id="usedWarnText"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg id="priceChart" viewBox="0 0 920 470" preserveAspectRatio="xMidYMid meet" aria-label="上证指数切块与区间选择图"></svg>
+          </div>
+          <div class="legend">
+            <span><i class="up"></i>单边上涨</span>
+            <span><i class="down"></i>单边下跌</span>
+            <span><i class="side"></i>震荡箱体</span>
+            <span><i class="is"></i>样本内（调参）</span>
+            <span><i class="oos"></i>样本外（验证）</span>
+            <span><i class="handle"></i>拖动边界</span>
+            <span class="hint">滚轮缩放 / 拖动平移（Qt 实现）</span>
+          </div>
+        </div>
+
+        <aside class="side">
+          <div class="card side-card">
+            <div class="preset-head">
+              <h3>自动切块预设 <span class="tag" style="margin-left:4px">懒人直接用</span></h3>
+              <button class="mini-btn" id="btnRecut" title="按本机上证指数日线重算切块">⟳ 重新切块</button>
+            </div>
+            <div id="presetList"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ===== 组合成分 ===== -->
+    <section class="tab-panel" id="panel-comp">
+      <div class="comp-layout">
+        <div class="card comp-card">
+          <div class="card-head">
+            <div>
+              <h2>组合成分时间轴</h2>
+              <p class="sub">当前成分快照 · 横条 = 本机日线覆盖 · 叠加当前样本内/外区间</p>
+            </div>
+            <div class="card-actions">
+              <label class="mini-btn" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                <input type="checkbox" id="onlyMissing"> 只看区间内缺数据
+              </label>
+            </div>
+          </div>
+          <div class="comp-summary" id="compSummary"></div>
+          <div class="comp-legend" id="compLegend"></div>
+          <div class="comp-detail" id="compDetail" style="display:none"></div>
+          <div class="comp-timeline" id="compTimeline"></div>
+          <div class="comp-note">
+            <b>诚实边界：</b>只展示当前成分快照与本地日线覆盖，不还原历史权重；旧调仓记录只有月-日、缺年份，不强行画到多年时间轴上。
+            横条为红色 = 区间内缺数据（不补 0）。
+          </div>
+        </div>
+        <aside class="card records-card">
+          <div class="side-title"><h3>调仓记录</h3><span class="tag" id="recCount">—</span></div>
+          <div id="recordsList"></div>
+        </aside>
+      </div>
+    </section>
+  </div>
+
+  <div class="footer">
+    <div class="foot-note" id="footNote"><b>预览不会修改左栏</b> · 点「应用区间」才生效 · 覆盖已用过的验证区间时会提示使用次数</div>
+    <div class="foot-actions">
+      <button class="btn ghost" id="btnCancel">取消</button>
+      <button class="btn primary" id="btnApply">应用区间</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="helpOverlay">
+    <div class="help-card">
+      <button class="help-close" id="helpCloseTop" title="关闭">✕</button>
+      <h2>这个窗口怎么用？</h2>
+      <p class="lead">目标只有一个：帮你在「调参区间（样本内）」和「验证区间（样本外）」之间做选择。四种操作任选其一即可。</p>
+      <div class="help-item">
+        <div class="help-ic blue">1</div>
+        <div>
+          <h4>懒人用法：点预设，或点色带</h4>
+          <p>右侧「自动切块预设」点一条 = 直接选好内/外。图上点任意一段色带 = <b>这一段做样本内，紧随其后的那一段做样本外</b>；不需要自己填日期。</p>
+        </div>
+      </div>
+      <div class="help-item">
+        <div class="help-ic amber">2</div>
+        <div>
+          <h4>只改样本外：<span class="k">Shift</span> + 点色带</h4>
+          <p>按住 <span class="k">Shift</span> 再点一段色带，只把这一段设为「样本外」，样本内保持不动。样本外必须晚于样本内。</p>
+        </div>
+      </div>
+      <div class="help-item">
+        <div class="help-ic green">3</div>
+        <div>
+          <h4>自由调整：拖动边界手柄</h4>
+          <p>图上蓝色竖线手柄改「样本内」起止，橙色竖线手柄改「样本外」起止；拖动时日期实时更新。也可在左栏四个日期框里手工微调。</p>
+        </div>
+      </div>
+      <div class="help-item">
+        <div class="help-ic blue">4</div>
+        <div>
+          <h4>最后：点「应用区间」</h4>
+          <p>在这里点选、拖动都只是<b>预览</b>，不会改左栏；点右下角「应用区间」才会写回并作废旧结果。若验证区间已用过，会提示使用次数，但仍可覆盖；重跑样本外时还会再确认一次。</p>
+        </div>
+      </div>
+      <div class="help-foot">
+        <button class="btn ghost" id="helpNever" style="margin-right:auto">不再显示</button>
+        <button class="btn primary" id="helpClose">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="confirmOverlay" style="z-index:24">
+    <div class="help-card" style="width:min(440px,92%);padding:20px 22px">
+      <h2>以后不再显示这个引导？</h2>
+      <p class="lead" style="margin-bottom:10px">确认后，这个窗口的自动引导（顶部提示条与教学浮层）将不再自动出现；<br>你仍然可以随时点右上角「？怎么用」手动打开。</p>
+      <div class="help-foot" style="margin-top:10px">
+        <button class="btn ghost" id="confirmCancel" style="margin-right:auto">取消</button>
+        <button class="btn primary" id="confirmNever">确认不再显示</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  const $ = (s, el=document) => el.querySelector(s);
+  const $$ = (s, el=document) => Array.from(el.querySelectorAll(s));
+  const COLORS = {up:'#2f7b62', down:'#a5453d', sideways:'#64748b'};
+  const REGIME_NAMES = {up:'单边上涨', down:'单边下跌', sideways:'震荡箱体'};
+  const SHORT_NAMES = {up:'涨', down:'跌', sideways:'震荡'};
+
+  function mulberry32(a){return function(){let t=a+=0x6D2B79F5;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
+  function parseISO(s){const p=s.split('-').map(Number);return new Date(Date.UTC(p[0],p[1]-1,p[2]));}
+  function fmtISO(d){const y=d.getUTCFullYear(),m=String(d.getUTCMonth()+1).padStart(2,'0'),day=String(d.getUTCDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
+  function tradingDays(start,end){
+    const out=[]; let cur=parseISO(start); const endD=parseISO(end);
+    while(cur<=endD){const wd=cur.getUTCDay(); if(wd!==0&&wd!==6) out.push(fmtISO(cur)); cur.setUTCDate(cur.getUTCDate()+1);}
+    return out;
+  }
+  const dates = tradingDays('2016-01-04','2026-12-08');
+  const dateMap = new Map(dates.map((d,i)=>[d,i]));
+  function nearestIdx(iso){
+    if(dateMap.has(iso)) return dateMap.get(iso);
+    let lo=0,hi=dates.length-1;
+    while(lo<hi){const mid=(lo+hi)>>1; if(dates[mid]<iso) lo=mid+1; else hi=mid;}
+    return lo;
+  }
+  function firstIdxAtOrAfter(iso){ return nearestIdx(iso); }
+  function lastIdxAtOrBefore(iso){
+    if(dateMap.has(iso)) return dateMap.get(iso);
+    let i=nearestIdx(iso);
+    if(i>0 && dates[i]>iso) i-=1;
+    return Math.max(0,i);
+  }
+  function daysBetween(a,b){ return Math.max(0, dateMap.get(b)-dateMap.get(a)+1); }
+
+  // ---- 切块定义（示意数据；口径与 core/index_regimes 一致：绿涨 / 红跌 / 灰震荡）----
+  const SEG_DEFS = [
+    ['2016-01-04','2016-12-30','sideways'],
+    ['2017-01-03','2018-01-26','up'],
+    ['2018-01-29','2019-01-04','down'],
+    ['2019-01-07','2021-02-10','up'],
+    ['2021-02-18','2022-04-26','down'],
+    ['2022-04-27','2023-05-09','up'],
+    ['2023-05-10','2024-02-05','down'],
+    ['2024-02-06','2024-09-23','sideways'],
+    ['2024-09-24','2024-12-31','up'],
+    ['2025-01-02','2025-06-30','sideways'],
+    ['2025-07-01','2025-12-31','up'],
+    ['2026-01-05','2026-12-08','sideways']
+  ];
+  const rng = mulberry32(20261215);
+  const segs = SEG_DEFS.map(([start,end,regime])=>{
+    const s0=firstIdxAtOrAfter(start), e0=lastIdxAtOrBefore(end);
+    return {regime, start:dates[s0], end:dates[e0], s0, e0};
+  });
+  // 生成示意价格序列
+  const closes = [];
+  let px = 2850;
+  for(let i=0;i<dates.length;i++){
+    const d = dates[i];
+    let seg = segs[segs.length-1];
+    for(const s of segs){ if(d>=s.start && d<=s.end){seg=s;break;} }
+    let drift = seg.regime==='up' ? 0.00065 : seg.regime==='down' ? -0.00062 : 0.00003;
+    let noise = (rng()-0.5)*0.0045;
+    if(seg.regime==='sideways') noise += Math.sin(i/17)*0.0011;
+    px = Math.max(1400, px*(1+drift+noise));
+    closes.push(+px.toFixed(2));
+  }
+  segs.forEach(s=>{
+    s.n_days = s.e0 - s.s0 + 1;
+    s.change = (closes[s.e0]/closes[s.s0]-1)*100;
+    const j = s.e0 - 60;
+    s.judge = j>=0 ? (closes[s.e0]/closes[j]-1)*100 : null;
+  });
+
+  // ---- 自动配对预设（同状态相邻两次 + 跨状态紧随）----
+  function makePair(a,b,ra,rb){
+    const label = `${REGIME_NAMES[ra]}里调 · ${ra===rb?'下一段':'紧随的'}${REGIME_NAMES[rb]}里验`;
+    return {id:`${ra}>${rb}|${a.start}|${b.start}`, key:`${ra}>${rb}`, ra, rb, label,
+      isStart:a.start, isEnd:a.end, oosStart:b.start, oosEnd:b.end, used:0};
+  }
+  const presets = [];
+  const byRegime = {};
+  segs.forEach(s=>{(byRegime[s.regime]=byRegime[s.regime]||[]).push(s);});
+  Object.keys(byRegime).forEach(regime=>{
+    const list = byRegime[regime];
+    for(let i=0;i<list.length-1;i++) presets.push(makePair(list[i],list[i+1],regime,regime));
+  });
+  [['up','down'],['down','up']].forEach(([ra,rb])=>{
+    (byRegime[ra]||[]).forEach(a=>{
+      const b = (byRegime[rb]||[]).find(x=>x.start>a.end);
+      if(b) presets.push(makePair(a,b,ra,rb));
+    });
+  });
+  // 标记“已使用次数”（示意：默认震荡→震荡用 2 次，其他部分用 1 次）
+  const defaultPair = presets.filter(p=>p.key==='sideways>sideways').sort((a,b)=>b.oosEnd.localeCompare(a.oosEnd))[0];
+  if(defaultPair) defaultPair.used = 2;
+  const upDownLatest = presets.filter(p=>p.key==='up>down').sort((a,b)=>b.oosEnd.localeCompare(a.oosEnd))[0];
+  if(upDownLatest) upDownLatest.used = 1;
+  const oosUsedMap = new Map();
+  presets.forEach(p=>{ if(p.used>0) oosUsedMap.set(`${p.oosStart}|${p.oosEnd}`, p.used); });
+
+  // ---- 组合成分（示意数据）----
+  const PORTFOLIO = {name:'核心宽基', cash:5, weightMode:'自定义', createdAt:'2025-03-18'};
+  const MEMBERS = [
+    {symbol:'600519', name:'贵州茅台', weight:28, start:'2016-01-04', end:'2026-12-08', gaps:[]},
+    {symbol:'300750', name:'宁德时代', weight:21, start:'2018-06-11', end:'2026-12-08', gaps:[]},
+    {symbol:'510300', name:'沪深300ETF', weight:20, start:'2016-01-04', end:'2026-12-08', gaps:[]},
+    {symbol:'601398', name:'工商银行', weight:17, start:'2016-01-04', end:'2026-12-08', gaps:[]},
+    {symbol:'002594', name:'比亚迪', weight:9, start:'2016-01-04', end:'2025-12-31', gaps:[['2024-03-01','2024-04-30']]}
+  ];
+  const CHANGES = [
+    {at_iso:'2025-03-18 09:32:10', at:'03-18 09:32', kind:'import', title:'从自选股组导入', items:['新增 4 只成分','现金 0% → 5%'], legacy:false},
+    {at_iso:'2025-08-14 20:10:05', at:'08-14 20:10', kind:'edit', title:'编辑成分', items:['增持 600519 25% → 28%','减持 002594 12% → 9%'], legacy:false},
+    {at_iso:'2026-04-02 19:45:22', at:'04-02 19:45', kind:'edit', title:'编辑成分', items:['新增 510300 20%','剔除 000001 12%','现金 5% → 5%'], legacy:false},
+    {at:'11-20 14:05', kind:'edit', title:'编辑成分（旧记录）', items:['旧版只存月-日，无年份；不强行定位到时间轴'], legacy:true}
+  ];
+
+  // ---- 状态 ----
+  const n = dates.length;
+  const initSel = {
+    isStart: defaultPair ? dateMap.get(defaultPair.isStart) : nearestIdx('2025-01-02'),
+    isEnd: defaultPair ? dateMap.get(defaultPair.isEnd) : nearestIdx('2025-06-30'),
+    oosStart: defaultPair ? dateMap.get(defaultPair.oosStart) : nearestIdx('2026-01-05'),
+    oosEnd: defaultPair ? dateMap.get(defaultPair.oosEnd) : n-1
+  };
+  const state = {
+    mode:'portfolio', tab:'range',
+    viewStart: nearestIdx('2023-12-08'), viewEnd: n-1,
+    sel: {...initSel}, applied: {...initSel}, appliedSource: defaultPair ? defaultPair.id : null,
+    activePreset: defaultPair ? defaultPair.id : null,
+    dragging:null, onlyMissing:false, guideMin:false, guideNever:false,
+    expandedPresets: new Set(), compSelected: null
+  };
+
+  // ---- 通用 ----
+  let toastTimer = null;
+  function toast(msg){
+    const el = $('#toast'); el.textContent = msg; el.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(()=>el.classList.remove('on'), 2200);
+  }
+  function selDays(s, e){ return e>=s ? (e-s+1) : 0; }
+  function presetMatchesSel(p){
+    return p.isStart===dates[state.sel.isStart] && p.isEnd===dates[state.sel.isEnd]
+      && p.oosStart===dates[state.sel.oosStart] && p.oosEnd===dates[state.sel.oosEnd];
+  }
+  function usedCountFor(oosStart, oosEnd){
+    return oosUsedMap.get(`${dates[oosStart]}|${dates[oosEnd]}`) || 0;
+  }
+  function findActivePreset(){
+    const p = presets.find(presetMatchesSel);
+    state.activePreset = p ? p.id : null;
+    return p;
+  }
+  function ensureSelectionVisible(){
+    const lo = Math.min(state.sel.isStart, state.sel.oosStart);
+    const hi = Math.max(state.sel.isEnd, state.sel.oosEnd);
+    if(lo < state.viewStart || hi > state.viewEnd){
+      state.viewStart = Math.max(0, lo - 25);
+      state.viewEnd = Math.min(n-1, hi + 25);
+      updateViewButtons();
+    }
+  }
+  function updateViewButtons(){
+    const focusLo = Math.max(0, Math.min(state.sel.isStart, state.sel.oosStart)-25);
+    const focusHi = Math.min(n-1, Math.max(state.sel.isEnd, state.sel.oosEnd)+25);
+    $$('#viewActions .mini-btn').forEach(b=>{
+      const v = b.dataset.view;
+      let on = false;
+      if(v==='all') on = state.viewStart===0 && state.viewEnd===n-1;
+      else if(v==='5y') on = state.viewStart===nearestIdx('2021-12-08') && state.viewEnd===n-1;
+      else if(v==='3y') on = state.viewStart===nearestIdx('2023-12-08') && state.viewEnd===n-1;
+      else if(v==='focus') on = state.viewStart===focusLo && state.viewEnd===focusHi;
+      b.classList.toggle('on', on);
+    });
+  }
+
+  // ---- 预设列表 ----
+  const GROUP_ORDER = [
+    {key:'sideways>sideways', title:'震荡 → 震荡 · 常态', color:'var(--slate)', sub:'同样环境、不同时点，最贴近平时'},
+    {key:'up>down', title:'上涨 → 下跌 · 压力测试', color:'var(--green)', sub:'牛市里赚钱的参数，熊市还灵吗'},
+    {key:'down>up', title:'下跌 → 上涨 · 反转测试', color:'var(--red)', sub:'熊市里扛住的参数，反弹时先起来吗'}
+  ];
+  function renderPresets(){
+    const host = $('#presetList');
+    const active = findActivePreset();
+    let html = '';
+    GROUP_ORDER.forEach(g=>{
+      const all = presets.filter(p=>p.key===g.key).sort((a,b)=>b.oosEnd.localeCompare(a.oosEnd)).slice(0,10); // 每类最多 10 条
+      if(!all.length) return;
+      const expanded = state.expandedPresets.has(g.key);
+      const list = expanded ? all : all.slice(0,2);
+      html += `<div class="preset-group"><div class="preset-gtitle"><i style="background:${g.color}"></i>${g.title}<small>${g.sub}</small></div>`;
+      list.forEach(p=>{
+        const on = active && active.id===p.id ? ' on' : '';
+        const used = p.used>0 ? `<span class="used-tag">已用 ${p.used} 次</span>` : '';
+        html += `<button class="preset-item${on}" data-preset="${p.id}">
+          <div class="pl">${p.label}${used}</div>
+          <div class="pd">内 ${p.isStart} → ${p.isEnd} · 外 ${p.oosStart} → ${p.oosEnd}</div>
+        </button>`;
+      });
+      if(all.length>2){
+        const moreTxt = expanded ? '收起' : `更多…（共 ${all.length} 条）`;
+        html += `<button class="preset-more" data-more="${g.key}">${moreTxt}</button>`;
+      }
+      if(all.length>=10) html += `<div class="empty-note" style="padding:2px 7px 0;font-size:10.5px">每类最多显示最近 10 条</div>`;
+      html += `</div>`;
+    });
+    html += `<div class="empty-note">点一条 = 预览；拖动图上的手柄可自由调整。样本外若已用过会在这里提示。</div>`;
+    host.innerHTML = html;
+  }
+
+  // ---- 当前选择卡 ----
+  function renderSelection(){
+    const s = state.sel;
+    $('#selIsDates').textContent = `${dates[s.isStart]} → ${dates[s.isEnd]}`;
+    $('#selIsDays').textContent = `${selDays(s.isStart,s.isEnd)} 个交易日 · 用来调参数`;
+    $('#selOosDates').textContent = `${dates[s.oosStart]} → ${dates[s.oosEnd]}`;
+    $('#selOosDays').textContent = `${selDays(s.oosStart,s.oosEnd)} 个交易日 · 只用来验证一次`;
+    const active = findActivePreset();
+    $('#selSource').textContent = active ? `自动预设 · ${active.label.split('里调')[0]}→${active.label.split('的')[1]?.split('里验')[0]||''}` : '自定义（点选 / 拖动）';
+    if(!active) $('#selSource').textContent = '自定义（点选 / 拖动）';
+    else {
+      const keyLabel = { 'sideways>sideways':'震荡→震荡', 'up>down':'上涨→下跌', 'down>up':'下跌→上涨' }[active.key] || '自动预设';
+      $('#selSource').textContent = `自动预设 · ${keyLabel}`;
+    }
+    const used = usedCountFor(s.oosStart, s.oosEnd);
+    const warn = $('#usedWarn');
+    if(used>0){
+      warn.style.display = 'flex';
+      $('#usedWarnText').innerHTML = `这个验证区间已被使用 <b>${used} 次</b>。可以继续应用；重跑样本外时仍会二次确认。`;
+    } else {
+      warn.style.display = 'none';
+    }
+    const poolLine = $('#poolLine');
+    poolLine.style.display = state.mode==='portfolio' ? 'inline' : 'none';
+  }
+
+  // ---- 主图 ----
+  const W=920, H=470, L=66, R=24, T=76, PB=370, BAND_Y=378, BAND_H=18, AXIS_Y=430;
+  let chartGeom = null;
+  function xOfIdx(i){ return chartGeom ? chartGeom.xOf(i) : L; }
+  function yOfPrice(v){ return chartGeom ? chartGeom.yOf(v) : PB; }
+
+  function regimeColor(regime){ return COLORS[regime] || COLORS.sideways; }
+
+  function renderChart(){
+    const svg = $('#priceChart');
+    const vs = state.viewStart, ve = state.viewEnd;
+    const vis = closes.slice(vs, ve+1);
+    let lo = Math.min(...vis), hi = Math.max(...vis);
+    const pad = Math.max(1e-6, (hi-lo)*0.08); lo-=pad; hi+=pad;
+    const xOf = i => L + (i-vs)/Math.max(1,ve-vs)*(W-L-R);
+    const yOf = v => PB - (v-lo)/Math.max(1e-9,hi-lo)*(PB-T);
+    chartGeom = {xOf, yOf, vs, ve};
+
+    const parts = [];
+    // 背景
+    parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`);
+    // 横向网格 + 纵轴刻度
+    for(let k=0;k<=5;k++){
+      const v = lo + (hi-lo)*k/5; const y = yOf(v);
+      parts.push(`<line x1="${L}" y1="${y.toFixed(1)}" x2="${W-R}" y2="${y.toFixed(1)}" stroke="#eef1f5" stroke-width="1"/>`);
+      parts.push(`<text x="${L-8}" y="${(y+4).toFixed(1)}" text-anchor="end" font-size="11" fill="#93a0b0">${Math.round(v).toLocaleString()}</text>`);
+    }
+    // 竖向年份刻度
+    const y0 = +dates[vs].slice(0,4), y1 = +dates[ve].slice(0,4);
+    for(let y=y0+1; y<=y1; y++){
+      const idx = nearestIdx(`${y}-01-01`);
+      if(idx<vs || idx>ve) continue;
+      const x = xOf(idx);
+      parts.push(`<line x1="${x.toFixed(1)}" y1="${T}" x2="${x.toFixed(1)}" y2="${BAND_Y+BAND_H}" stroke="#f0f2f6" stroke-width="1"/>`);
+      parts.push(`<text x="${x.toFixed(1)}" y="${AXIS_Y}" text-anchor="middle" font-size="11" fill="#93a0b0">${y}</text>`);
+    }
+    parts.push(`<text x="${L}" y="${AXIS_Y}" font-size="11" fill="#93a0b0">${dates[vs].slice(0,4)}</text>`);
+    parts.push(`<text x="${W-R}" y="${AXIS_Y}" text-anchor="end" font-size="11" fill="#93a0b0">${dates[ve].slice(0,4)}</text>`);
+
+    // 切块背景带 + 底部色带
+    segs.forEach((seg, idx)=>{
+      if(seg.e0 < vs || seg.s0 > ve) return;
+      const x0 = xOf(Math.max(seg.s0, vs)), x1 = xOf(Math.min(seg.e0, ve));
+      const w = Math.max(1, x1-x0);
+      const c = regimeColor(seg.regime);
+      parts.push(`<rect x="${x0.toFixed(1)}" y="${T}" width="${w.toFixed(1)}" height="${PB-T}" fill="${c}" opacity="0.055"/>`);
+      parts.push(`<rect x="${x0.toFixed(1)}" y="${BAND_Y}" width="${w.toFixed(1)}" height="${BAND_H}" fill="${c}" opacity="0.88"/>`);
+      if(w>52) parts.push(`<text x="${(x0+w/2).toFixed(1)}" y="${BAND_Y+13}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${w>86?REGIME_NAMES[seg.regime]:SHORT_NAMES[seg.regime]}</text>`);
+    });
+
+    // 选择区间底色 + 顶部括号标签
+    function textW(s, size=11.5){ let w=0; for(const ch of String(s)){ w += ch.charCodeAt(0)>255 ? size : size*0.58; } return w; }
+    function drawRange(sIdx,eIdx,color,soft,border,labelText,rowY){
+      const x0 = xOf(Math.max(sIdx,vs)), x1 = xOf(Math.min(eIdx,ve));
+      if(x1 < L || x0 > W-R) return null;
+      const cx0 = Math.max(L, Math.min(W-R, x0)), cx1 = Math.max(L, Math.min(W-R, x1));
+      parts.push(`<rect x="${cx0.toFixed(1)}" y="${T}" width="${Math.max(1,cx1-cx0).toFixed(1)}" height="${(BAND_Y+BAND_H-T)}" fill="${color}" opacity="0.10"/>`);
+      // 括号线
+      const by = rowY === 0 ? 36 : 60;
+      parts.push(`<path d="M ${cx0.toFixed(1)} ${by} L ${cx0.toFixed(1)} ${by-5} L ${cx1.toFixed(1)} ${by-5} L ${cx1.toFixed(1)} ${by}" fill="none" stroke="${color}" stroke-width="1.6"/>`);
+      // 标签 pill（按中英文字宽估算，避免长文案溢出）
+      const tw = Math.min(W-R-L, textW(labelText)+22);
+      const mid = (cx0+cx1)/2;
+      let lx = mid - tw/2; lx = Math.max(L, Math.min(W-R-tw, lx));
+      const ly = rowY === 0 ? 10 : 34;
+      parts.push(`<rect x="${lx.toFixed(1)}" y="${ly}" width="${tw.toFixed(1)}" height="22" rx="7" fill="${soft}" stroke="${border}" stroke-width="1"/>`);
+      parts.push(`<text x="${(lx+tw/2).toFixed(1)}" y="${ly+15}" text-anchor="middle" font-size="11.5" font-weight="700" fill="${color}">${labelText}</text>`);
+      return {x0:cx0, x1:cx1, lx, tw, ly};
+    }
+    const isLabel = `样本内 · ${dates[state.sel.isStart]} → ${dates[state.sel.isEnd]} · ${selDays(state.sel.isStart,state.sel.isEnd)} 日`;
+    const oosLabel = `样本外 · ${dates[state.sel.oosStart]} → ${dates[state.sel.oosEnd]} · ${selDays(state.sel.oosStart,state.sel.oosEnd)} 日`;
+    // 预估两个标签的水平位置；若会重叠，样本外标签放第二行
+    const clampX = x => Math.max(L, Math.min(W-R, x));
+    const isMid = (clampX(xOf(state.sel.isStart)) + clampX(xOf(state.sel.isEnd)))/2;
+    const oosMid = (clampX(xOf(state.sel.oosStart)) + clampX(xOf(state.sel.oosEnd)))/2;
+    const isW = Math.min(W-R-L, textW(isLabel)+22), oosW = Math.min(W-R-L, textW(oosLabel)+22);
+    const isLx = Math.max(L, Math.min(W-R-isW, isMid-isW/2));
+    const oosLx = Math.max(L, Math.min(W-R-oosW, oosMid-oosW/2));
+    const overlap = !(isLx+isW+8 < oosLx || oosLx+oosW+8 < isLx);
+    drawRange(state.sel.isStart, state.sel.isEnd, '#2856d8', '#eef3ff', '#c6d6fb', isLabel, 0);
+    drawRange(state.sel.oosStart, state.sel.oosEnd, '#b46a1f', '#fff5e7', '#ecd3ae', oosLabel, overlap ? 1 : 0);
+
+    // 价格线
+    const pts = [];
+    for(let i=vs;i<=ve;i++) pts.push(`${xOf(i).toFixed(1)},${yOf(closes[i]).toFixed(1)}`);
+    parts.push(`<polyline points="${pts.join(' ')}" fill="none" stroke="#334155" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>`);
+
+    // 每段直接标注起止日期（图上直接读；不用悬停读数）
+    (function drawSegmentLabels(){
+      const items = [];
+      segs.forEach(seg=>{
+        if(seg.e0 < vs || seg.s0 > ve) return;
+        const x0 = xOf(Math.max(seg.s0, vs)), x1 = xOf(Math.min(seg.e0, ve));
+        const l1 = seg.start, l2 = '~ ' + seg.end;
+        const w = Math.max(textW(l1, 9.5), textW(l2, 9.5)) + 12;
+        items.push({seg, cx:(x0+x1)/2, w});
+      });
+      const lanes = [];   // 每条 lane 记录已占用到的最右 x；重叠就换下一行
+      const LANE_H = 29, TOP = T + 6;
+      items.forEach(it=>{
+        let lane = 0;
+        while(lane < lanes.length && lanes[lane] > it.cx - it.w/2 - 4) lane++;
+        if(lane === lanes.length) lanes.push(-Infinity);
+        lanes[lane] = it.cx + it.w/2 + 4;
+        it.lane = lane;
+      });
+      items.forEach(it=>{
+        const x = Math.max(L+2, Math.min(W-R-it.w-2, it.cx-it.w/2));
+        const y = TOP + it.lane*LANE_H;
+        const c = regimeColor(it.seg.regime);
+        parts.push(`<rect x="${x.toFixed(1)}" y="${y}" width="${it.w.toFixed(1)}" height="26" rx="5" fill="#fff" fill-opacity="0.90" stroke="${c}" stroke-opacity="0.45" stroke-width="1"/>`);
+        parts.push(`<text x="${(x+it.w/2).toFixed(1)}" y="${y+11}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${c}">${it.seg.start}</text>`);
+        parts.push(`<text x="${(x+it.w/2).toFixed(1)}" y="${y+22}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${c}">~ ${it.seg.end}</text>`);
+        if(it.lane > 0){
+          parts.push(`<line x1="${it.cx.toFixed(1)}" y1="${y+26}" x2="${it.cx.toFixed(1)}" y2="${BAND_Y}" stroke="${c}" stroke-width="1" stroke-dasharray="2 3" opacity="0.35"/>`);
+        }
+      });
+    })();
+
+    // 边界线 + 手柄
+    const bounds = [
+      {key:'isStart', idx:state.sel.isStart, color:'#2856d8', title:'拖动调整样本内起点'},
+      {key:'isEnd', idx:state.sel.isEnd, color:'#2856d8', title:'拖动调整样本内终点'},
+      {key:'oosStart', idx:state.sel.oosStart, color:'#b46a1f', title:'拖动调整样本外起点'},
+      {key:'oosEnd', idx:state.sel.oosEnd, color:'#b46a1f', title:'拖动调整样本外终点'}
+    ];
+    bounds.forEach(b=>{
+      if(b.idx < vs || b.idx > ve) return;
+      const x = xOf(b.idx);
+      parts.push(`<line x1="${x.toFixed(1)}" y1="36" x2="${x.toFixed(1)}" y2="${BAND_Y+BAND_H}" stroke="${b.color}" stroke-width="1.4" opacity="0.85"/>`);
+      const hy = T - 12;
+      parts.push(`<rect x="${(x-6).toFixed(1)}" y="${hy}" width="12" height="24" rx="6" fill="#fff" stroke="${b.color}" stroke-width="1.8"/>`);
+      parts.push(`<line x1="${(x-1.5).toFixed(1)}" y1="${hy+8}" x2="${(x-1.5).toFixed(1)}" y2="${hy+16}" stroke="${b.color}" stroke-width="1.2" opacity="0.6"/>`);
+      parts.push(`<line x1="${(x+1.5).toFixed(1)}" y1="${hy+8}" x2="${(x+1.5).toFixed(1)}" y2="${hy+16}" stroke="${b.color}" stroke-width="1.2" opacity="0.6"/>`);
+      parts.push(`<rect class="handle-hit" data-handle="${b.key}" x="${(x-13).toFixed(1)}" y="${hy-8}" width="26" height="40" fill="transparent" style="cursor:ew-resize"><title>${b.title}</title></rect>`);
+      if(state.dragging===b.key){
+        const dtxt = dates[b.idx];
+        const tw = dtxt.length*6.6+16;
+        const lx = Math.max(L, Math.min(W-R-tw, x-tw/2));
+        parts.push(`<rect x="${lx.toFixed(1)}" y="${hy-30}" width="${tw.toFixed(1)}" height="21" rx="6" fill="#26364b"/>`);
+        parts.push(`<text x="${(lx+tw/2).toFixed(1)}" y="${hy-15}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#fff">${dtxt}</text>`);
+      }
+    });
+
+    // 段点击热区（透明）
+    segs.forEach((seg, idx)=>{
+      if(seg.e0 < vs || seg.s0 > ve) return;
+      const x0 = xOf(Math.max(seg.s0, vs)), x1 = xOf(Math.min(seg.e0, ve));
+      parts.push(`<rect class="seg-hit" data-idx="${idx}" x="${x0.toFixed(1)}" y="${T}" width="${Math.max(1,x1-x0).toFixed(1)}" height="${(BAND_Y+BAND_H-T)}" fill="transparent" style="cursor:pointer"><title>${REGIME_NAMES[seg.regime]} ${seg.start} ~ ${seg.end} · ${seg.n_days} 交易日</title></rect>`);
+    });
+
+    svg.innerHTML = parts.join('');
+    updateViewButtons();
+  }
+
+  function setSelection(isS,isE,oosS,oosE, opts){
+    // 约束：样本内 >= 5 天；样本内结束 < 样本外开始；样本外 >= 5 天
+    const minLen = 5;
+    let a = Math.max(0, Math.min(n-1, isS));
+    let b = Math.max(a+minLen-1, Math.min(n-1, isE));
+    let c = Math.max(b+1, Math.min(n-1, oosS));
+    let d = Math.max(c+minLen-1, Math.min(n-1, oosE));
+    if(b >= n-1) b = n-2;
+    if(c <= b) c = b+1;
+    if(c >= n-1) c = n-2;
+    if(d <= c) d = Math.min(n-1, c+minLen-1);
+    if(d >= n){ d = n-1; c = Math.min(c, d-minLen); b = Math.min(b, c-1); a = Math.min(a, b-minLen+1); }
+    state.sel = {isStart:a, isEnd:b, oosStart:c, oosEnd:d};
+    if(!opts || opts.ensureView!==false) ensureSelectionVisible();
+    renderAll();
+  }
+
+  // ---- 主图事件（委托） ----
+  const svgEl = $('#priceChart');
+  svgEl.addEventListener('click', ev=>{
+    if(state.dragging) return;
+    const hit = ev.target.closest('.seg-hit');
+    if(!hit) return;
+    const idx = +hit.dataset.idx;
+    const seg = segs[idx];
+    if(!seg) return;
+    if(ev.shiftKey){
+      if(seg.s0 <= state.sel.isEnd){
+        toast('Shift+点只设样本外：请点样本内之后的段（样本外必须晚于样本内）');
+        return;
+      }
+      setSelection(state.sel.isStart, state.sel.isEnd, seg.s0, seg.e0, {ensureView:false});
+      toast(`已预览：只把 ${seg.start} ~ ${seg.end} 设为样本外`);
+    } else {
+      const nxt = segs[idx+1];
+      if(!nxt){ toast('这是最后一段，没有紧随段可配样本外；请拖动样本外手柄或选右侧预设'); return; }
+      setSelection(seg.s0, seg.e0, nxt.s0, nxt.e0, {ensureView:false});
+      toast(`已预览：${seg.start} ~ ${seg.end} 为样本内，紧随段为样本外`);
+    }
+  });
+  // 手柄拖动
+  svgEl.addEventListener('pointerdown', ev=>{
+    const hit = ev.target.closest('.handle-hit');
+    if(!hit) return;
+    ev.preventDefault();
+    state.dragging = hit.dataset.handle;
+    try{ svgEl.setPointerCapture(ev.pointerId); }catch(e){}
+    renderChart();
+  });
+  svgEl.addEventListener('pointermove', ev=>{
+    if(!state.dragging || !chartGeom) return;
+    const rect = svgEl.getBoundingClientRect();
+    const x = (ev.clientX - rect.left) / rect.width * W;
+    const {vs, ve} = chartGeom;
+    const ratio = Math.max(0, Math.min(1, (x-L)/Math.max(1,(W-L-R))));
+    const idx = Math.max(vs, Math.min(ve, Math.round(vs + ratio*(ve-vs))));
+    const s = {...state.sel};
+    const minLen = 5;
+    if(state.dragging==='isStart') s.isStart = Math.min(idx, s.isEnd-minLen+1);
+    if(state.dragging==='isEnd') s.isEnd = Math.max(Math.min(idx, s.oosStart-1), s.isStart+minLen-1);
+    if(state.dragging==='oosStart') s.oosStart = Math.max(Math.min(idx, s.oosEnd-minLen+1), s.isEnd+1);
+    if(state.dragging==='oosEnd') s.oosEnd = Math.max(idx, s.oosStart+minLen-1);
+    state.sel = s;
+    renderAll();
+  });
+  function endDrag(){
+    if(!state.dragging) return;
+    state.dragging = null;
+    renderAll();
+    toast('已调整区间（预览）；点「应用区间」才写回左栏');
+  }
+  svgEl.addEventListener('pointerup', endDrag);
+  svgEl.addEventListener('pointercancel', endDrag);
+  window.addEventListener('pointerup', endDrag);
+
+  // ---- 组合成分 ----
+  function idxRangeClamped(member){
+    const s = dateMap.has(member.start) ? dateMap.get(member.start) : nearestIdx(member.start);
+    const e = dateMap.has(member.end) ? dateMap.get(member.end) : lastIdxAtOrBefore(member.end);
+    return [Math.max(0, Math.min(n-1,s)), Math.max(0, Math.min(n-1,e))];
+  }
+  function memberMissingDays(member, a, b){
+    // 计算 [a,b] 中未被 member 覆盖的交易日数（含 gaps）
+    const [ms, me] = idxRangeClamped(member);
+    let missing = 0;
+    for(let i=a;i<=b;i++){
+      if(i<ms || i>me){ missing++; continue; }
+      const d = dates[i];
+      if((member.gaps||[]).some(([g0,g1])=> d>=g0 && d<=g1)) missing++;
+    }
+    return missing;
+  }
+  function coverageSegments(member){
+    const [ms, me] = idxRangeClamped(member);
+    const gaps = (member.gaps||[]).map(([a,b])=>{
+      const gs = dateMap.has(a)?dateMap.get(a):nearestIdx(a);
+      const ge = dateMap.has(b)?dateMap.get(b):lastIdxAtOrBefore(b);
+      return [gs,ge];
+    }).sort((x,y)=>x[0]-y[0]);
+    const segsOut = [];
+    let cur = ms;
+    gaps.forEach(([gs,ge])=>{
+      if(ge < cur) return;
+      if(gs > cur) segsOut.push([cur, Math.min(me, gs-1)]);
+      cur = Math.max(cur, ge+1);
+    });
+    if(cur <= me) segsOut.push([cur, me]);
+    return segsOut.filter(([a,b])=>b>=a);
+  }
+  function pctOfIdx(i, vs, ve){
+    return Math.max(0, Math.min(100, (i-vs)/Math.max(1,ve-vs)*100));
+  }
+  function missingIntervals(member, a, b){
+    const [ms, me] = idxRangeClamped(member);
+    const gaps = (member.gaps||[]).map(([ga,gb])=>{
+      const gs = dateMap.has(ga)?dateMap.get(ga):nearestIdx(ga);
+      const ge = dateMap.has(gb)?dateMap.get(gb):lastIdxAtOrBefore(gb);
+      return [gs,ge];
+    });
+    const out=[]; let start=null;
+    for(let i=a;i<=b;i++){
+      const missing = i<ms || i>me || gaps.some(([g0,g1])=>i>=g0 && i<=g1);
+      if(missing && start===null) start=i;
+      if((!missing || i===b) && start!==null){
+        const end = (missing && i===b) ? i : i-1;
+        out.push([start,end]);
+        start=null;
+      }
+    }
+    return out;
+  }
+  function renderComposition(){
+    const vs = state.viewStart, ve = state.viewEnd;
+    const sel = state.sel;
+    const sum = $('#compSummary');
+    sum.innerHTML = `
+      <span class="chip">组合 <b>${PORTFOLIO.name}</b></span>
+      <span class="chip">成分 <b>${MEMBERS.length} 只</b></span>
+      <span class="chip">现金 <b>${PORTFOLIO.cash}%</b></span>
+      <span class="chip">权重 <b>${PORTFOLIO.weightMode}</b></span>
+      <span class="chip">创建 <b>${PORTFOLIO.createdAt}</b></span>
+      <span class="chip">调仓 <b>${CHANGES.length} 条</b></span>`;
+    $('#compLegend').innerHTML = `
+      <span><i class="bar"></i>本机日线覆盖</span>
+      <span><i class="gap"></i>缺口 / 区间内缺数据</span>
+      <span><i class="is"></i>样本内</span>
+      <span><i class="oos"></i>样本外</span>
+      <span class="hint">当前：内 ${dates[sel.isStart]} → ${dates[sel.isEnd]} · 外 ${dates[sel.oosStart]} → ${dates[sel.oosEnd]}</span>`;
+
+    const host = $('#compTimeline');
+    const y0 = +dates[vs].slice(0,4), y1 = +dates[ve].slice(0,4);
+    // 年份刻度（顶部）
+    let head = `<div class="comp-headrow"><div></div><div class="comp-track-head">`;
+    const ticks = [];
+    for(let y=y0; y<=y1; y++){
+      const idx = nearestIdx(`${y}-01-01`);
+      if(idx<vs || idx>ve) continue;
+      ticks.push({y, pct:pctOfIdx(idx,vs,ve)});
+    }
+    ticks.forEach(t=>{ head += `<span class="year-tick" style="left:${t.pct}%">${t.y}</span>`; });
+    head += `</div></div>`;
+
+    let rowsHtml = '';
+    let missingRows = 0;
+    MEMBERS.slice().sort((a,b)=>b.weight-a.weight).forEach(m=>{
+      const missIs = memberMissingDays(m, sel.isStart, sel.isEnd);
+      const missOos = memberMissingDays(m, sel.oosStart, sel.oosEnd);
+      const missTotal = missIs + missOos;
+      if(missTotal>0) missingRows++;
+      if(state.onlyMissing && missTotal===0) return;
+      const [ms, me] = idxRangeClamped(m);
+      const cov = coverageSegments(m);
+      let bars = '';
+      cov.forEach(([a,b])=>{
+        const x0 = pctOfIdx(Math.max(a,vs),vs,ve), x1 = pctOfIdx(Math.min(b,ve),vs,ve);
+        if(x1<=0 || x0>=100) return;
+        const w = Math.max(0.6, x1-x0);
+        bars += `<div class="comp-bar" style="left:${x0}%;width:${w}%" title="${m.symbol} ${m.name} · 本机日线 ${dates[a]} ~ ${dates[b]}"></div>`;
+      });
+      // gaps 红色标记
+      (m.gaps||[]).forEach(([ga,gb])=>{
+        const a = dateMap.has(ga)?dateMap.get(ga):nearestIdx(ga);
+        const b = dateMap.has(gb)?dateMap.get(gb):lastIdxAtOrBefore(gb);
+        if(b<vs || a>ve) return;
+        const x0 = pctOfIdx(Math.max(a,vs),vs,ve), x1 = pctOfIdx(Math.min(b,ve),vs,ve);
+        bars += `<div class="comp-bar gap" style="left:${x0}%;width:${Math.max(0.6,x1-x0)}%" title="${m.symbol} 缺数据 ${ga} ~ ${gb}"></div>`;
+      });
+      // 选择区间背景（放在 bar 下面：先写 band 再写 bar 的话会被覆盖；用 z-index 控制即可）
+      const bandIsL = pctOfIdx(sel.isStart,vs,ve), bandIsR = pctOfIdx(sel.isEnd,vs,ve);
+      const bandOosL = pctOfIdx(sel.oosStart,vs,ve), bandOosR = pctOfIdx(sel.oosEnd,vs,ve);
+      let grid = '';
+      ticks.forEach(t=>{ grid += `<div class="comp-gridline" style="left:${t.pct}%"></div>`; });
+      const missBadge = missTotal>0
+        ? `<span class="badge-miss">${missOos>0 && missIs===0 ? '样本外缺数据' : `区间内缺 ${missTotal} 天`}</span>`
+        : '';
+      // 区间内缺失部分：红色斜纹覆盖（IS + OOS）
+      let missHtml = '';
+      missingIntervals(m, sel.isStart, sel.isEnd).concat(missingIntervals(m, sel.oosStart, sel.oosEnd)).forEach(([a,b])=>{
+        if(b<vs || a>ve) return;
+        const x0 = pctOfIdx(Math.max(a,vs),vs,ve), x1 = pctOfIdx(Math.min(b,ve),vs,ve);
+        missHtml += `<div class="comp-missing" style="left:${x0}%;width:${Math.max(0.6,x1-x0)}%" title="${m.symbol} 区间内缺数据 ${dates[a]} ~ ${dates[b]}"></div>`;
+      });
+      const selCls = state.compSelected===m.symbol ? ' sel' : '';
+      rowsHtml += `<div class="comp-row${selCls}" data-symbol="${m.symbol}" title="点击查看该成分的数据覆盖与缺失详情">
+        <div class="comp-label">
+          <span class="wt">${m.weight}%</span>
+          <div class="nm" title="${m.symbol} ${m.name}">${m.name} ${missBadge}</div>
+          <div class="cd" title="${m.symbol} · 数据 ${m.start} ~ ${m.end}">${m.symbol} · ${m.start} ~ ${m.end}</div>
+        </div>
+        <div class="comp-track">
+          ${grid}
+          <div class="comp-band is" style="left:${bandIsL}%;width:${Math.max(0.3,bandIsR-bandIsL)}%"></div>
+          <div class="comp-band oos" style="left:${bandOosL}%;width:${Math.max(0.3,bandOosR-bandOosL)}%"></div>
+          ${bars}
+          ${missHtml}
+        </div>
+      </div>`;
+    });
+
+    // 调仓事件行
+    const events = CHANGES.filter(c=>c.at_iso).map(c=>{
+      const idx = nearestIdx(c.at_iso.slice(0,10));
+      return {c, pct:pctOfIdx(idx,vs,ve), inView: idx>=vs && idx<=ve};
+    });
+    let evHtml = `<div class="comp-events"><div class="comp-label">调仓事件（有完整日期）</div><div class="ev-track">`;
+    events.forEach(e=>{
+      if(!e.inView) return;
+      evHtml += `<div class="ev-line" style="left:${e.pct}%"></div>`;
+      evHtml += `<div class="ev-mark" style="left:${e.pct}%" title="${e.c.at_iso} · ${e.c.title} · ${e.c.items.join('；')}"></div>`;
+    });
+    evHtml += `</div></div>`;
+    host.innerHTML = head + rowsHtml + evHtml;
+
+    // 记录面板
+    const rec = $('#recordsList');
+    $('#recCount').textContent = `${CHANGES.length} 条`;
+    let rhtml = '';
+    CHANGES.slice().reverse().forEach(c=>{
+      const tag = c.legacy ? `<span class="rec-tag legacy">旧记录 · 缺年份</span>` : (c.kind==='import' ? `<span class="rec-tag">导入</span>` : `<span class="rec-tag edit">编辑</span>`);
+      rhtml += `<div class="rec-item">
+        <div class="rec-top"><span class="rec-date">${c.at_iso ? c.at_iso.slice(0,16) : c.at}</span>${tag}</div>
+        <div class="rec-body"><b>${c.title}</b><br>${c.items.map(x=>`<span class="${x.includes('增持')||x.includes('新增')?'buy':x.includes('减持')||x.includes('剔除')?'sell':''}">${x}</span>`).join(' · ')}</div>
+        ${c.legacy ? `<div class="rec-note">旧版只保存月-日；未强行放到多年时间轴上（不猜年份）。</div>` : ''}
+      </div>`;
+    });
+    rec.innerHTML = rhtml;
+    // 如果筛选后无行
+    if(state.onlyMissing && missingRows===0){
+      host.innerHTML = head + `<div class="empty-note" style="padding:16px 6px">当前区间内所有成分都有完整数据。</div>` + evHtml;
+    }
+    // 选中成分的详情条
+    const detail = $('#compDetail');
+    const selMem = MEMBERS.find(m=>m.symbol===state.compSelected);
+    if(!selMem){
+      detail.style.display = 'none';
+      detail.innerHTML = '';
+    } else {
+      const missIs = memberMissingDays(selMem, sel.isStart, sel.isEnd);
+      const missOos = memberMissingDays(selMem, sel.oosStart, sel.oosEnd);
+      const gaps = (selMem.gaps||[]).map(([a,b])=>`${a} ~ ${b}`).join('、') || '无';
+      const missTxt = (missIs+missOos)>0
+        ? `<span class="miss">样本内缺 ${missIs} 天 · 样本外缺 ${missOos} 天</span>`
+        : `<span class="ok">样本内 / 样本外数据完整</span>`;
+      detail.style.display = 'flex';
+      detail.innerHTML = `<span>已选中 <b>${selMem.name}（${selMem.symbol}）</b> · 权重 ${selMem.weight}% · 本机日线 ${selMem.start} ~ ${selMem.end}</span>
+        ${missTxt}<span>缺口：${gaps}</span>
+        <button class="close-detail">取消选中</button>`;
+    }
+  }
+
+  // ---- 全量渲染 ----
+  function renderAll(){
+    // 顶栏/模式
+    $$('#modeSeg button').forEach(b=>b.classList.toggle('on', b.dataset.mode===state.mode));
+    $('#chipMode').textContent = state.mode==='portfolio' ? '组合研究 · 核心宽基' : '个股研究 · 单标的';
+    $('#tabComp').style.display = state.mode==='portfolio' ? '' : 'none';
+    if(state.mode==='single' && state.tab==='comp') state.tab = 'range';
+    $$('.tab').forEach(t=>t.classList.toggle('on', t.dataset.tab===state.tab));
+    $('#panel-range').classList.toggle('on', state.tab==='range');
+    $('#panel-comp').classList.toggle('on', state.tab==='comp');
+    // 引导条
+    const guide = $('#guide');
+    guide.style.display = (state.tab==='range' && !state.guideNever) ? 'flex' : 'none';
+    guide.classList.toggle('mini', state.guideMin);
+    guide.classList.toggle('reopened', state.guideMin);
+    $('#guideComp').style.display = (state.tab==='comp' && !state.guideNever) ? 'flex' : 'none';
+    // 主图 & 面板
+    renderChart();
+    renderSelection();
+    renderPresets();
+    if(state.tab==='comp') renderComposition();
+    // 已应用状态
+    const same = JSON.stringify(state.sel)===JSON.stringify(state.applied);
+    $('#chipApplied').textContent = same ? '已应用（示意）' : '未应用（预览中）';
+    $('#chipApplied').classList.toggle('blue', same);
+  }
+
+  // ---- 交互接线 ----
+  $$('.tab').forEach(t=>t.addEventListener('click', ()=>{
+    if(t.dataset.tab==='comp' && state.mode!=='portfolio') return;
+    state.tab = t.dataset.tab; renderAll();
+  }));
+  $('#modeSeg').addEventListener('click', ev=>{
+    const b = ev.target.closest('button[data-mode]'); if(!b) return;
+    state.mode = b.dataset.mode; renderAll();
+  });
+  $('#btnHelp').addEventListener('click', ()=>$('#helpOverlay').classList.add('on'));
+  function closeHelp(){ $('#helpOverlay').classList.remove('on'); $('#confirmOverlay').classList.remove('on'); }
+  $('#helpClose').addEventListener('click', closeHelp);
+  $('#helpCloseTop').addEventListener('click', closeHelp);
+  $('#helpOverlay').addEventListener('click', ev=>{ if(ev.target===ev.currentTarget) closeHelp(); });
+  $('#helpNever').addEventListener('click', ()=>{ $('#confirmOverlay').classList.add('on'); });
+  $('#confirmCancel').addEventListener('click', ()=>$('#confirmOverlay').classList.remove('on'));
+  $('#confirmNever').addEventListener('click', ()=>{
+    state.guideNever = true;
+    state.guideMin = true;
+    $('#confirmOverlay').classList.remove('on');
+    $('#helpOverlay').classList.remove('on');
+    renderAll();
+    toast('已设置不再自动显示引导（仍可点右上角「？怎么用」手动打开）');
+  });
+  $('#confirmOverlay').addEventListener('click', ev=>{ if(ev.target===ev.currentTarget) ev.currentTarget.classList.remove('on'); });
+  $('#guideClose').addEventListener('click', ()=>{ state.guideMin = true; renderAll(); });
+  $('#guideReopen').addEventListener('click', ()=>{ state.guideMin = false; renderAll(); });
+  $('#viewActions').addEventListener('click', ev=>{
+    const b = ev.target.closest('button[data-view]'); if(!b) return;
+    const v = b.dataset.view;
+    if(v==='all'){ state.viewStart=0; state.viewEnd=n-1; }
+    if(v==='5y'){ state.viewStart=nearestIdx('2021-12-08'); state.viewEnd=n-1; }
+    if(v==='3y'){ state.viewStart=nearestIdx('2023-12-08'); state.viewEnd=n-1; }
+    if(v==='focus'){ state.viewStart=Math.max(0, Math.min(state.sel.isStart,state.sel.oosStart)-25); state.viewEnd=Math.min(n-1, Math.max(state.sel.isEnd,state.sel.oosEnd)+25); }
+    renderAll();
+  });
+  $('#presetList').addEventListener('click', ev=>{
+    const more = ev.target.closest('.preset-more');
+    if(more){
+      const key = more.dataset.more;
+      if(state.expandedPresets.has(key)) state.expandedPresets.delete(key);
+      else state.expandedPresets.add(key);
+      renderPresets();
+      return;
+    }
+    const b = ev.target.closest('.preset-item'); if(!b) return;
+    const p = presets.find(x=>x.id===b.dataset.preset); if(!p) return;
+    setSelection(dateMap.get(p.isStart), dateMap.get(p.isEnd), dateMap.get(p.oosStart), dateMap.get(p.oosEnd));
+    toast(`已预览预设：${p.isStart} ~ ${p.isEnd} 调 → ${p.oosStart} ~ ${p.oosEnd} 验`);
+  });
+  $('#btnRecut').addEventListener('click', ()=>toast('已按本机上证指数日线重新切块（示意；实际会刷新预设与时间轴）'));
+  $('#onlyMissing').addEventListener('change', ev=>{ state.onlyMissing = ev.target.checked; renderComposition(); });
+  $('#compTimeline').addEventListener('click', ev=>{
+    const row = ev.target.closest('.comp-row[data-symbol]');
+    if(!row) return;
+    const sym = row.dataset.symbol;
+    state.compSelected = state.compSelected===sym ? null : sym;
+    renderComposition();
+  });
+  $('#compDetail').addEventListener('click', ev=>{
+    if(ev.target.closest('.close-detail')){
+      state.compSelected = null;
+      renderComposition();
+    }
+  });
+  $('#btnApply').addEventListener('click', ()=>{
+    state.applied = {...state.sel};
+    const p = findActivePreset();
+    state.appliedSource = p ? p.id : null;
+    renderAll();
+    toast(`已应用（示意）：样本内 ${dates[state.applied.isStart]} ~ ${dates[state.applied.isEnd]} → 样本外 ${dates[state.applied.oosStart]} ~ ${dates[state.applied.oosEnd]}`);
+  });
+  $('#btnCancel').addEventListener('click', ()=>{
+    state.sel = {...state.applied};
+    renderAll();
+    toast('已取消预览，恢复为已应用的区间');
+  });
+  document.addEventListener('keydown', ev=>{
+    if(ev.key==='Escape'){
+      if($('#confirmOverlay').classList.contains('on')) $('#confirmOverlay').classList.remove('on');
+      else if($('#helpOverlay').classList.contains('on')) $('#helpOverlay').classList.remove('on');
+      else { state.sel = {...state.applied}; renderAll(); toast('Esc：已恢复为已应用区间'); }
+    }
+  });
+
+  // 初始（支持 #comp / #comp-detail / #single / #help 方便截图与评审）
+  if(location.hash==='#comp') state.tab='comp';
+  if(location.hash==='#comp-detail'){ state.tab='comp'; state.compSelected='002594'; }
+  if(location.hash==='#single') state.mode='single';
+  renderAll();
+  if(location.hash==='#help') $('#helpOverlay').classList.add('on');
+})();
+</script>
+</body>
+</html>

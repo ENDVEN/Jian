@@ -1,14 +1,9 @@
-# ui/widgets/sweep_ui.py
-"""参数研究的轻量 UI 编排件（2026-12-09）。
+"""参数研究的轻量 UI 编排件（2026-12-09；2026-12-16 区间详情重做接线）。
 
 把“区间详情弹窗 / 池化模式显隐 / 候选表 Top 5”从页面薄壳移出，避免
 `ui/views/param_sweep.py` 再次越过拆件行数上限。这里不碰统计与回测口径。
 """
 from __future__ import annotations
-
-from PyQt6.QtWidgets import QDialog, QVBoxLayout
-
-from ui.widgets.sweep_regimes import build_timeline_card
 
 _PREFS_KEY = "sweep_ui"
 
@@ -25,14 +20,14 @@ def polish_result_widgets(page) -> None:
             "QTableWidget::item { padding: 3px 6px; }")
 
 
-def build_range_dialog(page) -> QDialog:
-    """区间详情弹窗：保留原 timeline 对象，不占结果区。"""
-    dlg = QDialog(page)
-    dlg.setWindowTitle("区间详情")
-    dlg.setMinimumSize(760, 360)
-    lay = QVBoxLayout(dlg)
-    lay.setContentsMargins(0, 0, 0, 0)
-    lay.addWidget(build_timeline_card(page))
+def build_range_dialog(page):
+    """建新区间详情弹窗，并把兼容属性挂到 page（timeline / lbl_recut / btn_fetch_index）。"""
+    from ui.widgets.sweep_range_dialog import RangeDetailDialog
+    dlg = RangeDetailDialog(page, parent=page)
+    page.timeline = dlg.chart
+    page.lbl_recut = dlg.recut_label
+    page.btn_fetch_index = dlg.btn_fetch_index
+    dlg.interval_applied.connect(page._apply_range_interval)
     return dlg
 
 
@@ -40,7 +35,15 @@ class SweepUiMixin:
     """宿主 = ParamSweepView；只做显示层切换。"""
 
     def _show_range_detail(self) -> None:
-        self._range_dialog.exec()
+        self._range_dialog.open_from_page()
+
+    def _apply_range_interval(self, is_start: str, is_end: str,
+                              oos_start: str, oos_end: str) -> None:
+        """区间详情「应用区间」→ 写回左栏表单（唯一状态源仍是左栏时间窗口）。"""
+        self.form.select_custom()
+        self.form.set_dates(is_start, is_end, oos_start, oos_end)
+        self.form.set_interval_receipt(
+            f"已从区间详情应用：{is_start}~{is_end} 调 → {oos_start}~{oos_end} 验")
 
     def _open_formula_hub(self) -> None:
         win = getattr(self.main_win, "window", None)

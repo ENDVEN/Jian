@@ -3,7 +3,7 @@ status: reference
 topic: 开发规范（法典）：数据契约 / 铁律 / 协作指令
 read_when: 要守纪律或查口径时
 skip_if: 只想看"现在什么状态"（去 STATUS）
-verified: 2026-11-27
+verified: 2026-12-15
 ---
 
 # Jian — 开发规范与上下文记忆 (文档 v6.88)
@@ -11,7 +11,7 @@ verified: 2026-11-27
 > 🧭 **接手先读（2026-11-02）**：**根目录** `README.md` 是**产品页**（给访客看）；**开发者 / AI 的入口 = `docs/AGENTS.md`**
 > （约 60 行：路由 + 五条硬规定 + 别做什么），再读 `docs/STATUS.md`（约 4.6k 字符：版本 / 在途 / 下一步 / 已知债）。
 > 两者合计 ≈7k，足够回答"现在什么版本 / 下一步做什么"；**本文件只留必须遵守的纪律**，别通读（≈88k）。
-> 计划书分流见 `docs/plans/README.md`（active 4 份：DATA-PLATFORM · ETF/LOF · ARCH-PERF · TEST-HARNESS）。
+> 计划书分流见 `docs/plans/README.md`（2026-12-16：active 4 份 = ETF-FLOW-TOPIC · ETF-LOF · DATA-PLATFORM · ARCH-PERF；TEST-HARNESS / FORMULA-EXPORT / SWEEP-UX 已移入 done）。
 > D2 的 6 处 RULES 漂移已于 2026-11-03 修完；当前状态以 `docs/STATUS.md` 为准，本文件只保留快照。
 
 > **本文档是"给未来的你看"的权威记忆**，但它现在**分册**了 —— 目的是让**本文件能被一次读完**
@@ -27,13 +27,13 @@ verified: 2026-11-27
 
 | 项 | 值 |
 |---|---|
-| APP 版本 | **`2.27`**（三处同步 §9-A）。**版本详情不抄在这里** —— 见 `docs/STATUS.md` §1 与 `docs/history/recent.md`。 |
-| 上一版记录（滚动） | **2.26** 文档：宽基份额专题计划 · 更早见 `docs/history/recent.md`。 |
+| APP 版本 | **`2.28`**（三处同步 §9-A）。**版本详情不抄在这里** —— 见 `docs/STATUS.md` §1 与 `docs/history/recent.md`。 |
+| 上一版记录（滚动） | **2.27** 版本脚本 索引更新 CI补依赖 · 更早见 `docs/history/recent.md`。 |
 | 文档版本 | **v6.88** 之后未再单独立版；文档纪律见 §10-14（唯一硬指标：本文件 < 100,000 字符）。 |
-| 最近三版 | **2.27** 版本脚本 索引更新 CI补依赖 · **2.26** 文档：宽基份额专题计划 · 更早见 `docs/history/recent.md`。 |
-| **当前主线** | **以 `docs/STATUS.md` §4 为准**（本快照不抄顺序）。2026-11-06 起：**P4 资产扩展**（ETF/LOF ✅ → 财报/估值 ✅ → 期货 ✅ → 港股（暂缓）/分钟）。 |
-| **断点** | **v2.27 已提交、待推送（2026-12-10）= 版本脚本 索引更新 CI补依赖。A 股审计保持只读，不落事件表/factor 表、不改 qfq。真实数据未写盘。分钟线暂缓。**下一步** = 用户实际窗口验收 + 双机实测。 |
-| ⏭ 最高优先级（并行） | **参数研究 UX 收口（P2/P3）**；用户双机实测；B17 组合/行业覆盖后续；全市场只做渐进续抓，不硬打 56 页。真实自动候选出现后再补一次受控单文件演练。 |
+| 最近三版 | **2.28** 区间详情重构 组合时间轴 文档归类 · **2.27** 版本脚本 索引更新 CI补依赖 · 更早见 `docs/history/recent.md`。 |
+| **当前主线** | **以 `docs/STATUS.md` §4 为准**（本快照不抄顺序）。2026-12-16：区间详情重构已随 2.28 提交并实机验收通过；文档归类完成；下一步 = 宽基 ETF 份额专题 P0（先答 §9 五问）+ ETF 回测/参数研究接入（P2 遗漏项）。 |
+| **断点** | **v2.28 已推送（2026-12-16）= 区间详情重构 组合时间轴 文档归类。A 股审计保持只读，不落事件表/factor 表、不改 qfq。真实数据未写盘。分钟线暂缓。**下一步** = 用户实际窗口验收 + 双机实测 + ETF-FLOW-TOPIC 待确认五问。 |
+| ⏭ 最高优先级（并行） | **宽基 ETF 份额专题 P0（待答 §9 五问）**；**ETF 回测/参数研究接入**（`kline_daily` 硬编码改 `load_daily`）；B17 组合/行业覆盖后续；全市场只做渐进续抓，不硬打 56 页。真实自动候选出现后再补一次受控单文件演练。 |
 | 已知/备忘 | 样板底部指数状态栏**不做** · 卡片右上数字角标**不做**（用户 2026-10-27）· `portfolio_view.py` 纯显示件已拆 `ui/widgets/portfolio_parts.py`，`_build` / `_render_p1` 仍待拆（行数见 CODEMAP）· **市值权重 = 编辑时快照**（不是逐日重算；改完点「确定」才落盘）。 |
 | 待决 | **用户 2026-10-28 / 2026-11-03：不许私自提交** —— 版本号与提交时机由用户拍板。 |
 | ⏸ 另拍 | 下载偏快档（放宽到 K>3 或降 interval）仍待实测后另拍 → 见 §7-B11 与 §11.6 顶部。 |
@@ -94,7 +94,7 @@ verified: 2026-11-27
 （`jian_trades.db`、`preferences.json`、`backtest_strategies.json`、`annotations.json`(v6.10 用户标注)、
 `formula_library.json`(v6.11 公式配方)、`watchlist.json`(v6.12 自选股)、`data_lake/`、`screenshots/`）。
 
-## 3. 产品全景：6 页导航 + 弹窗（已实现 UI 总览）
+## 3. 产品全景：9 页导航 + 弹窗（已实现 UI 总览；2026-12-15 核对）
 > **内部简称对照（★1.83）**：`M1` = 单股回测 · `M2` = 全市场筛选 · `M3` = 广度统计。
 > **仅限内部沟通 / 代码 / 文档**；**正式界面文案一律用页签名**（§10-18，冒烟有"0 处"扫描）。
 
@@ -108,7 +108,10 @@ verified: 2026-11-27
 | 💡 深度复盘 | `ReviewView` | [x] | 月/年双模态、月历热力图、累计盈亏/交易回放/资金K线/持仓时长四页签、孤儿手工补录、截图画廊 |
 | 📈 行情工作台 | `TradingDeskView`（`ui/views/trading_desk.py`，P8 新页；旧 `market.py` 已删） | [x] | 代码查询、数据湖优先+联网兜底、K线+MA/BOLL+量+MACD、**🧮 自定义公式叠加**(与内置指标同一图层协议；**每段可选主图/副图 1/2/3**，多副图按需创建)、**跨窗格十字光标**、**自选股**(增删/排序/双击切换)、**周期 日·周·月**(日线就地聚合)、**复权 前复权/不复权**(两份数据各存一个分区且可单独同步/删除，v6.13)、**画线 32 种**(目录 32 种/6 类全部可画：趋势·水平垂直·形态·斐波分割·时间测量·文字标记；**在图上点出来**——选类型后依次点锚点、橡皮筋预览、画完自动回浏览模式，Esc/右键取消；按 `(标的,周期)` 持久化 + **逐个独立删除**)、**公式配方库**(💾 存为配方 / 📚 配方库 / 📤 送去做回测，开机自动恢复)、**坐标轴自适应**(v6.15/§7-B4：横轴刻度随缩放重算、**逐窗格**纵轴跟随可视区间)、**周期 日·周·月 + 分钟 1/5/15/30/60**(v6.21/§7 D3：分钟独立取数、**只有真实价一种口径**、时长提示到分钟) |
 | 📐 市场回测 | `BacktestModule` | [~] | M1 单股回测完整（含 **📚 配方库 / 💾 存为配方 / 📤 送到行情页**，v6.11/P7）；M2 全市场筛选完整（v6.37/STEP 4；**v6.43：基准日先选后扫（日历自由选，默认=本地最新交易日，轴外就近落位）+ 缺数据扫描前二次确认闸门 + 无文件标的逐只诚实记「数据不足」**）；M3 广度统计完整（**v6.38/STEP 5**：广度家数（柱状/折线双视觉，默认柱状+MA5 趋势线）+ 指数副图 x 联动（**v6.43：折线/面积/K线/美国线四图形 + 按日对齐只画当前区间 + 两窗格轴对齐 + 分界把手拖动调高**）+ **⚡只补新交易日**（增量续算，历史一天不动）+ **⟳全量重算**二次确认 + 区间切片零成本；见 §7-B1/B2 主案 **B2 / B3 / D7**） |
-| 🗄 数据管理 | `DataManagerView` | [x] | 数据湖 9 分区清单(行数/日期范围/体积/更新时间)、搜索过滤、勾选删除、清空分区(隔离+键入确认)、「更新到最新」「重新全量下载」（v1.43：**提交给后台队列，不再锁整页**）、批量预下载 |
+| 📊 组合 | `PortfolioView`（`ui/views/portfolio_view.py`） | [x] | 一级页面；净值 5 档区间 + 基准（只列指数）；持仓表 7 列 + PE/PB/ROE；市场/行业环形；调仓记录（手动改成分 + 月末再平衡，永久保存）；权重（等权/市值/自定义）+ 现金；组合层级回测与池化 |
+| ƒ 函数总库 | `FormulaHubView`（`ui/views/formula_hub.py`） | [x] | 函数/方案统一资产库（H0–H7 收官）；全部/函数/方案分段；导出/导入 `.jianlib.json`（双 section、校验、备份回滚、可选密码加密）；页面内统一浮窗 |
+| ⚙ 设置 | `SettingsView`（`ui/views/settings_view.py` + `ui/settings_registry.py`） | [~] | 账号与数据源（东财登录/额度/网络自检）、下载与取数、回测与扫描默认、存储与维护、关于与更新已接；S2-3 外观/深色主题、S2-6 快捷键未动工；S2-5 数据目录迁移不做 |
+| 🗄 数据管理 | `DataManagerView` | [x] | 数据湖 11 分区清单(行数/日期范围/体积/更新时间)、搜索过滤、勾选删除、清空分区(隔离+键入确认)、「更新到最新」「重新全量下载」（v1.43：**提交给后台队列，不再锁整页**）、批量预下载、质量体检 / 修复预演 / 快照压实、财报/估值抓取 |
 
 | 弹窗 | 文件 | 完成度 | 摘要 |
 |---|---|---|---|
@@ -151,7 +154,8 @@ Jian/                    # 根目录只留"门面"（§10-13 白名单）
 
 → **要看"某个文件到底是干什么的、纪律钉在哪"**：`docs/reference/CODEMAP.md`
 
-**体积红黑榜（★1.59 全量重测）· 口径与纪律：**
+**体积红黑榜（★1.59 全量重测；2026-12-15 复核 top 8 见下）· 口径与纪律：**
+- **2026-12-15 实测 ≥800 非空行**：`ui/views/portfolio_view.py` 1651 · `ui/widgets/sweep_chart.py` 1109 · `ui/main_window.py` 1108 · `data/akshare_feed.py` 1021 · `ui/widgets/breadth_flow.py` 979 · `ui/views/data_manager.py` 973 · `data/sync_service.py` 943 · `ui/views/backtest.py` 876（其余下方条目为历史值，现测以 `scripts/gen_codemap.py` / `MODULE_INDEX.md` 为准）。
 - **只给 ≥400 行的文件标行数（v6.16 用户拍板）**：行数的唯一用途是"提醒哪个文件快膨胀到
   不该再堆功能"，逐个文件维护精确数字只会定期返工（v6.15 那批实测已有 10+ 处对不上）。
   **<400 行的文件在 §4 一律不标数字**；要看体积请现测（口径 = **非空行**）。
@@ -412,6 +416,9 @@ Jian/                    # 根目录只留"门面"（§10-13 白名单）
 | **§6.5 远期** | **组合级多标的引擎**（指数择时 → 全市场挑股 → 资金分配）—— 见归档「六」 | — |
 
 ## 7. Roadmap：未完成项（按优先级与依赖重新分类）
+
+> **2026-12-15 归类**：本节保留历史主案口径；**未完成项现状以 `docs/STATUS.md` §4 为准**（已完成 / 待做 / 暂缓 / 远期已分栏）。
+> 其中 B13 未动工 = S2-3 外观与深色主题、S2-6 快捷键；D1/D2/D4 为远期/暂缓；B17 组合 P0–P4 已落地，余行业覆盖与多组合对比（用户未提）。
 
 ### A 类 · 半成品闭环（**A1/A2/A3/A4 均已 ✅**，详情搬 `docs/archive/README.md`「一、§7-A」）
 - **A1 [x] 行情涂鸦板持久化** → 已由 §7-B3/P6 吸收升级（`data/annotations.py` + `annotation_layer.py`，三类标注按 (标的,周期) 持久化、逐个独立删除）。
@@ -1013,7 +1020,8 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
 | **公式配方库**（函数段+参数+每段目标窗格） | `~/.jian_data/formula_library.json`（v6.11；⚠ 开机自动恢复"上次用过的"配方） |
 | **自选股**（顺序 = 用户关注顺序） | `~/.jian_data/watchlist.json`（v6.12） |
 | **行情日线（两份口径）** | `~/.jian_data/data_lake/kline/daily`（前复权）+ `.../daily_raw`（不复权，v6.13）—— 两份**互不覆盖**，「数据管理」可单独删 |
-| 行情数据湖（8 个 zone，parquet） | `~/.jian_data/data_lake/` |
+| 行情数据湖（11 个 zone，parquet：A股前复权/不复权、ETF、期货、分钟、指数、宏观、财报、估值、情绪、热点） | `~/.jian_data/data_lake/` |
+| 组合 / 函数库备份 / 研究快照 / 回测存档 / 日志 | `portfolios.json` / `library_backups/` / `sweep_results/` / `backtest_results/` / `logs/` |
 | 复盘截图 | `~/.jian_data/screenshots/` |
 | **用户私有样例**（自研公式 txt / 真实交割单 xlsx） | `samples/`（**仓库内但被 `.gitignore` 整体忽略**：`samples/*` 只放行 README。⚠ 它**不是**运行数据 —— app 不读这里，删了不影响任何功能；只作"喂给 app 的输入样例"） |
 | ~~仓库根目录 `screenshots/`~~ | **v6.14 已删除**（空壳历史遗留）；正式目录永远是 `~/.jian_data/screenshots` |
@@ -1175,16 +1183,16 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
       机器护栏在 `smoke_pages_overlay` 末段（读 HEAD 的 `%s`）。
 - [ ] 同类防护（竞态守卫 / 口径 / 文案）是不是只改了一处、漏了另一处？（§11.5-11）
 - [ ] **改了公式引擎 / 图表渲染 / 图层公共件 / 控件样式（含 `SegmentedControl`）/ **工具行 chips 规则（`chip_mru`）** / 标注模型 / 配方库 / 周期重采样（含**分钟档位**）/ 自选股 / 复权口径 / 图元拖动 / 坐标轴 / 图表宿主读数条（§7-B6）/ 回测成交口径（§7-B5）/ **数据源护栏（§9-V：非正价拦下 · 兜底源单位统一）** / **K 线图元画法（§9-V-3：一字板横档）** / **画线类型规格表 / 附属图元 / 图元小件 / 绘制会话 / 画线填充配色（`chart_style.annotation_fill`）**（即 `annotation_shapes` / `annotation_decos` / `annotation_items` / `annotation_draw_session` / `chart_style` 任一文件），跑过 `py tests/smoke_chart.py` 吗？**（**1080 项**，纯组件、离屏）
-- [ ] **改了行情工作台页面（`trading_desk.py`）/ `ui/widgets/desk_*.py` 任一模块 / 回测页「成交模型」行 / 标注交互层 / **画线类型目录（新增类型、`implemented` 翻牌）**？** → 跑 `py tests/smoke_pages_overlay.py`（**1244 项**，含 **§7-B6 的「迁移护栏」+ 顶栏分段控件/分钟档位 + 工具行 chips + 图标轨/分页面板/折起（含**富余宽度归图表、折起后左侧只剩图标轨**两条不变量）+ 读数条 + **口径回执的"除权跳空定位 / 数据体检"**+ STEP 6 的"实现落在哪个 `desk_*.py`"**：公共面被改名、旧入口（`cb_period`/`cb_adjust`/`cmb_tool`）被复活、**把薄壳写成空函数**、**分栏比例退化**、**回执退回"不解释"**，都会立刻红）；
+- [ ] **改了行情工作台页面（`trading_desk.py`）/ `ui/widgets/desk_*.py` 任一模块 / 回测页「成交模型」行 / 标注交互层 / **画线类型目录（新增类型、`implemented` 翻牌）**？** → 跑 `py tests/smoke_pages_overlay.py`（**1291 项**，含 **§7-B6 的「迁移护栏」+ 顶栏分段控件/分钟档位 + 工具行 chips + 图标轨/分页面板/折起（含**富余宽度归图表、折起后左侧只剩图标轨**两条不变量）+ 读数条 + **口径回执的"除权跳空定位 / 数据体检"**+ STEP 6 的"实现落在哪个 `desk_*.py`"**：公共面被改名、旧入口（`cb_period`/`cb_adjust`/`cmb_tool`）被复活、**把薄壳写成空函数**、**分栏比例退化**、**回执退回"不解释"**，都会立刻红）；
       并在其收尾的防污染自检名单里**加上任何新写的 `~/.jian_data/*.json`**（现在有 annotations /
       formula_library / watchlist / backtest_strategies / **preferences（1.23 起）** / **backtest_results（1.37 起）** /
       **scan_strategies（1.46 P3 起）** / **industry_map（1.46 P6 起）** 八个 / **index_regimes.json + sweep_results/_index.json（B15 起，§8-18）**）
 - [ ] **改了复盘页（`ui/views/review.py`）/ `ui/widgets/review_*.py` 任一模块？** → 跑
-      `py tests/smoke_pages_overlay.py`（**1244 项**，含 **「复盘页迁移护栏」+ §9-U 分栏不变量**：
+      `py tests/smoke_pages_overlay.py`（**1291 项**，含 **「复盘页迁移护栏」+ §9-U 分栏不变量**：
       公共面被改名、**把薄壳写成空函数**、宏观/微观**分栏退化成写死的 5:4 平铺**、
       分栏高度不落 `review_ui.v_sizes`，都会立刻红）
 - [ ] **改了全市场筛选页（`ui/views/scan_view.py`）/ `ui/widgets/scan_*.py` 任一模块？** → 跑
-      `py tests/smoke_pages_overlay.py`（**1244 项**，含 **「M2 公共面护栏」+ 版式与口径不变量**）。
+      `py tests/smoke_pages_overlay.py`（**1291 项**，含 **「M2 公共面护栏」+ 版式与口径不变量**）。
       ⚠ 六条最容易顺手改坏的：① **常驻行必须 ≤3**（粗筛阈值收在抽屉里，别往结果区上方加行）；
       ② **阈值"内核 ⇄ 界面"换算只许在 `ScanFilterPane` 一处**（界面亿元/% ⇄ 内核元/小数，
       换手率/市值**关闭时必须是 None**，变成 0 = 误杀一片）；
@@ -1195,7 +1203,7 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
       ⑥ **缺数据闸门不许删**（`_confirm_scan_with_gaps`：体检有缺口/未完成 ⇒ 二次确认才能扫，
         选「否」不得启动任何线程；本地齐了不打扰）
 - [ ] **改了广度统计页（`ui/views/breadth_view.py`）/ `ui/widgets/breadth_*.py` 任一模块？** → 跑
-      `py tests/smoke_pages_overlay.py`（**1244 项**，含 **「M3 公共面护栏」+ 双窗格/区间/增量不变量**）。
+      `py tests/smoke_pages_overlay.py`（**1291 项**，含 **「M3 公共面护栏」+ 双窗格/区间/增量不变量**）。
       ⚠ 七条最容易顺手改坏的：① **常驻行必须 ≤3**（⚡/⟳ 收在摘要条，别往结果区上方加行）；
       ② **双窗格必须 x 联动**（`ChartHost` 编排，禁止页面自己 `addPlot` 拼副图，§10-12）；
       ③ **广度占比的分母 = 有效样本**（命中+未命中）—— 换成"全市场只数" = 系统性压低且看不出来；
@@ -1243,7 +1251,7 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
 - [ ] **改了 `QComboBox` / `QDateEdit` / `QDateTimeEdit` 的样式吗？**
       → 只能用 `custom_widgets` 的常量（`::drop-down` 与 `::down-arrow` 必须成对，否则箭头消失）；
       改完跑 `py tests/smoke_chart.py` 看**箭头像素断言**（§11.5-17）
-- [ ] **改了回测页/工作台/复盘页的叠层、检测、图层开关、公式对话框、窗格编排、用户标注、配方库/互送、自选股/周期/复权、成交模型行，跑过 `py tests/smoke_pages_overlay.py` 吗？**（**1244 项**，页面级；标注与配方一律用**临时库**，脚本末尾还有"用户真实库未被写"的**防污染自检**（现含 `backtest_strategies.json`）；四条离屏打桩见 §11.5-20 与 §11.5-79（★第④条 v1.42 补：**异步回测与后台下载也不许写真目录** —— 看到"只有几条真实数据类断言红"先问"有没有东西正在写"），**别删**）
+- [ ] **改了回测页/工作台/复盘页的叠层、检测、图层开关、公式对话框、窗格编排、用户标注、配方库/互送、自选股/周期/复权、成交模型行，跑过 `py tests/smoke_pages_overlay.py` 吗？**（**1291 项**，页面级；标注与配方一律用**临时库**，脚本末尾还有"用户真实库未被写"的**防污染自检**（现含 `backtest_strategies.json`）；四条离屏打桩见 §11.5-20 与 §11.5-79（★第④条 v1.42 补：**异步回测与后台下载也不许写真目录** —— 看到"只有几条真实数据类断言红"先问"有没有东西正在写"），**别删**）
 - [ ] **新加了"往用户数据目录写文件"的功能吗？** → ① 用 `tmp + os.replace` 原子写；② 给 `tests/smoke_pages_overlay.py` 的收尾自检加一行文件名（§11.7 上一条）；③ 单条坏数据必须**跳过自己**而不是拖垮整库；
       ④ ⚠ 若它会**自动落盘**（"记住上次"类偏好，如 `backtest_ui` / `desk_ui`）→ **必须在冒烟脚本里
       把偏好单例的 `path` 重定向到临时目录**（只给 `Preferences.save` 打桩**实测不够**，仍被写脏过一次），
@@ -1254,7 +1262,7 @@ AkShare →data/akshare_feed.py→ ~/.jian_data/data_lake/*.parquet (数据湖)
       ③ 关键概念有没有**示例弹窗**？④ 术语有没有换成**用户量纲**（"1 跳"→"0.01 元"、
       "当根"→"当天"）？参数是否只在**有意义的档位**才出现？
       （§10-10 追加条款 / §11.5-22；参考 `fill_mode_oneliner` + `ui/dialogs/fill_model_help.py`）
-- [ ] **改了后台下载（`ui/download_hub.py` / `ui/widgets/download_bar.py` / `download_queue_panel.py`）或四个下载入口（`bulk_download` / `data_manager` / `readiness_flow` / `main_window.downloads`）吗？** → 跑 `py tests/smoke_pages_overlay.py`（**1244 项**，含「§7-B11 后台下载」段）。⚠ 四条红线：
+- [ ] **改了后台下载（`ui/download_hub.py` / `ui/widgets/download_bar.py` / `download_queue_panel.py`）或四个下载入口（`bulk_download` / `data_manager` / `readiness_flow` / `main_window.downloads`）吗？** → 跑 `py tests/smoke_pages_overlay.py`（**1291 项**，含「§7-B11 后台下载」段）。⚠ 四条红线：
   ① **测前必须把 `download_hub.SyncWorker` 打桩为不 `start()`**（否则跑测试 = 真下载，写脏数据湖并撞 §11.5-79）；
   ② **进度真源只能在 hub**，页面/弹窗/下载条都是投影（只认自己那个 `job_id`）；
   ③ **弹窗与页面不得自己持有 `SyncWorker`**（旧版 `_try_stop_worker` 已退役，有源码级断言盯着）；

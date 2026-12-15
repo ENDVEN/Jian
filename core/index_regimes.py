@@ -159,6 +159,7 @@ PAIR_KINDS: tuple[tuple[str, str, str], ...] = (
      "同样环境、不同时点，最贴近平时"),
 )
 DEFAULT_KIND = "sideways>sideways"      # 首次打开的口径 = 常态研究（§11 决议 4）
+MAX_PRESETS_PER_KIND = 10               # 区间详情 · 预设每类最多展示 10 条（2026-12-16 用户拍板）
 
 
 def windows_of(presets, kind: str, recent_n: int | None = None) -> list[IntervalPreset]:
@@ -189,6 +190,25 @@ def kind_entries(presets) -> list[dict]:
     return [{"kind": kind, "label": label, "why": why,
              "preset": preset_for_kind(presets, kind)}
             for kind, label, why in PAIR_KINDS]
+
+
+def presets_of_kind(presets, kind: str,
+                    limit: int = MAX_PRESETS_PER_KIND) -> list[IntervalPreset]:
+    """某口径的窗口（时间倒序）；每类最多 `limit` 条（默认 10，2026-12-16 拍板）。"""
+    rows = windows_of(presets, kind)
+    return rows[:limit] if limit and limit > 0 else rows
+
+
+def match_preset(presets, iv) -> IntervalPreset | None:
+    """四日期精确匹配预设（**不按 key**：key 在同口径里重复几十条）。"""
+    want = (str(getattr(iv, "is_start", "") or ""),
+            str(getattr(iv, "is_end", "") or ""),
+            str(getattr(iv, "oos_start", "") or ""),
+            str(getattr(iv, "oos_end", "") or ""))
+    for p in presets or []:
+        if (p.is_start, p.is_end, p.oos_start, p.oos_end) == want:
+            return p
+    return None
 
 
 def close_series(df) -> pd.Series | None:

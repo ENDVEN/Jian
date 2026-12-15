@@ -1626,6 +1626,7 @@ class PortfolioView(QWidget):
         # ★1.90：整组导入也算一次"成分变更"（第一条记录 = 从组里搬进来的这批票）
         _d0 = diff_members([], 0.0, members, 0.0)
         append_change(pf, {"at": _time.strftime("%m-%d %H:%M"), "kind": "import",
+                           "at_iso": _time.strftime("%Y-%m-%d %H:%M:%S"),
                            "added": _d0["added"], "removed": [], "moved": [],
                            "cash_before": 0.0, "cash_after": 0.0})
         if self._store.save(pf):
@@ -1653,6 +1654,7 @@ class PortfolioView(QWidget):
         if _d.get("has_change"):
             append_change(updated, {
                 "at": _time.strftime("%m-%d %H:%M"),
+                "at_iso": _time.strftime("%Y-%m-%d %H:%M:%S"),
                 "kind": "edit",
                 "weight_mode": str(updated.get("weight_mode") or ""),
                 "added": _d["added"], "removed": _d["removed"], "moved": _d["moved"],

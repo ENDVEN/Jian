@@ -3,11 +3,16 @@ status: reference
 topic: 逐文件职责地图
 read_when: 找某个文件是干什么的
 skip_if: 已知文件位置
-verified: 2026-11-02
+verified: 2026-12-15
 ---
 
 # Jian 代码地图（`docs/reference/CODEMAP.md`）
 
+> ⚠ **2026-12-15 核对：本册为 v6.x 手工版，已明显过期**（仍写 `APP_VERSION=1.28`、旧目录树、旧文件名；
+> 未登记 `data/` 平台层 / ETF / 期货 / 财报 / 函数库导出 / 崩溃报告等新模块）。
+> **逐文件清单以自动生成的 [`MODULE_INDEX.md`](MODULE_INDEX.md) 为准**（`scripts/gen_codemap.py` 生成，`check_docs.py` 校验）；
+> 本文只作历史参考，不要按这里的路径/行数直接施工。
+>
 > **本册是什么**：`docs/RULES.md` §4 的**逐文件目录树**（每层每个文件干什么、纪律落在哪一行），
 > v6.50 按 §10-14「先搬走，再写新内容」从主文件搬出 —— 它是**查阅型**内容（只在"我要改 X 在哪个
 > 文件 / 这个公共件是干嘛的"时才需要），却占了主文件 ≈19% 的字符。
@@ -71,7 +76,7 @@ Jian/                    # 【v6.14 文件归置】根目录只留"门面"：入
 │   ├── docs/plans/done/SWEEP.md    # §7-B15 参数稳健性研究 · 实现级方案书（设计 v3 已定案）
 │   └── docs/plans/done/CLEANUP.md       # ★1.59 新增：§7-B14 大扫除台账（触发判据 / 清单 / 分批与证据）
 ├── config/
-│   └── settings.py      #     全局常量：APP_NAME、APP_VERSION=1.28(跟随 git，与 version.json 同步)、颜色、
+│   └── settings.py      #     全局常量：APP_NAME、APP_VERSION（跟随 git，当前见 version.json）、颜色、
 │                        #      INITIAL_CAPITAL=1e6、USER_DATA_DIR=~/.jian_data、UPDATE_CHECK_URL
 ├── models/
 │   └── trade.py         #     TradeRecord dataclass —— 全链路唯一闭环交易契约（字段见 §5.1）

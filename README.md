@@ -37,12 +37,12 @@
 |---|---|
 | **概览** | 资金曲线、年度日历热力图、账户摘要 |
 | **记录** | 交割单导入、交易流水账、按品种/方向筛选 |
-| **复盘** | 单笔交易回放、图表标注（趋势线/水平线/垂直线，按标的与周期保存） |
-| **行情** | A 股 / 期货日线与分钟线、自选股与分组、指标叠加（MA/BOLL/MACD） |
+| **复盘** | 单笔交易回放、图表标注（32 种画线类型，按标的与周期保存） |
+| **行情** | A 股 / ETF·LOF / 期货日线与分钟线、自选股与分组、指标叠加（MA/BOLL/MACD）、公式配方库 |
 | **市场回测** | 单股公式回测 · 全市场筛选 · 广度统计 · 参数研究（含 walk-forward 与池化） |
-| **组合** | 组合净值（5 档区间）、持仓表、行业/市场分布、调仓记录（手动改成分 + 月末再平衡） |
-| **函数总库** | 公式配方管理（编辑 / 复用 / 送各页） |
-| **数据管理** | 批量预下载、分区查看与清理、数据体检（缺口点名） |
+| **组合** | 组合净值（5 档区间）、持仓表（含 PE/PB/ROE）、行业/市场分布、调仓记录（手动改成分 + 月末再平衡） |
+| **函数总库** | 公式配方与方案管理、导出/导入（`.jianlib.json`，可选密码加密） |
+| **数据管理** | 批量预下载、分区查看与清理、数据体检（缺口点名）、质量体检 / 修复预演 / 快照压实、财报与估值抓取 |
 
 ---
 
@@ -101,11 +101,12 @@ Copyright (C) 2026 ENDVEN
 <details>
 <summary>🤖 开发者 / AI 协作入口（点开）</summary>
 
-- **当前状态与下一步** → [`docs/STATUS.md`](docs/STATUS.md)（唯一状态源；版本号本体在 `version.json`）
-- **在办计划 / 已完成计划** → [`docs/plans/README.md`](docs/plans/README.md)（active 只应有 1~2 份）
-- **改哪个文件** → [`docs/reference/CODEMAP.md`](docs/reference/CODEMAP.md)
+- **当前状态与下一步（含已完成/待做/暂缓归类）** → [`docs/STATUS.md`](docs/STATUS.md)（唯一状态源；版本号本体在 `version.json`）
+- **在办计划 / 已完成计划** → [`docs/plans/README.md`](docs/plans/README.md)（active 4 份：1 未开工 / 3 余尾巴或暂缓）
+- **改哪个文件** → [`docs/reference/MODULE_INDEX.md`](docs/reference/MODULE_INDEX.md)（自动生成；`CODEMAP.md` 为过期手工版）
 - **纪律与口径（必读两节，别通读）** → [`docs/RULES.md`](docs/RULES.md) §5 / §10
-- **踩过的坑** → [`docs/playbook/INDEX.md`](docs/playbook/INDEX.md)（149 条，先按关键词搜）
+- **踩过的坑** → [`docs/playbook/INDEX.md`](docs/playbook/INDEX.md)（151 条 + 早期 1–70，先按关键词搜）
+- **设计样板状态** → [`design/README.md`](design/README.md)
 
 改完代码必跑（两条都要 0 失败）：
 

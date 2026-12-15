@@ -1,7 +1,7 @@
 # 参数研究 UX 重构 · 结论台样板（2.26）
 
 > 打开的 HTML 是**交付态方向**，不是设计说明页；也不是最终 Qt 实现。
-> 计划书：`docs/plans/active/SWEEP-UX.md`
+> 计划书：`docs/plans/done/SWEEP-UX.md`
 
 ## 看哪一版
 

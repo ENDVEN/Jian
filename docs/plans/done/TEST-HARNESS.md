@@ -1,13 +1,16 @@
 ---
-status: active
+status: done
 topic: 冒烟 overlay 偶发 fastfail（0xC0000409）/ 跑完不退出 —— 根因排查与收口
 read_when: 要改 tests/smoke_pages_overlay.py 的退出路径、断言编排或线程收尾时
 skip_if: 只改业务代码（这条不影响 app 运行）
-verified: 2026-11-27
+verified: 2026-12-15
 ---
 
 # 测试基建专项：固定点 fastfail + 退出挂死
 
+> **状态（2026-12-15）：已收口（2.22）** —— fastfail 根因修复；挂死改硬退出；
+> 2 个 `ScanWorker` 来源已定位并修复；overlay/chart 退出均 QThread 0 个。已从 `active/` 移入 `done/`。
+>
 > 触发：2026-11-02 发布 2.0 时，overlay 连续两次 `0xC0000409`，第三次才 1236/0；
 > 且第三次进程打印完汇总后**不退出**，独占输出文件句柄，常规手段杀不掉。
 > **2026-11-03 更新**：fastfail 根因已定位并修复（10/10 绿）；"跑完不退出"当日**复现**

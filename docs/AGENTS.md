@@ -3,19 +3,19 @@ status: reference
 topic: 开发者 / AI 协作入口（路由 + 硬规定 + 别做什么）
 read_when: 任何 agent 或新开发者接手这个仓库的第一读
 skip_if: 只是普通用户（只看 README 就够了）
-verified: 2026-11-02
+verified: 2026-12-15
 ---
 
 # AGENTS · 接手须知（60 行内）
 
-> 读完这一页 + `docs/STATUS.md`（约 4k 字符），你就能回答"这是什么 / 现在到哪了 / 下一步干什么"，**不要**先去读 98k 的 `docs/RULES.md`。
+> 读完这一页 + `docs/STATUS.md`（约 5k 字符），你就能回答"这是什么 / 现在到哪了 / 下一步干什么"，**不要**先去读 87.7k 的 `docs/RULES.md`。
 
 ## 1. 30 秒事实
 
-- **是什么**：PyQt6 桌面单体，期货交割单复盘 + A 股行情/回测/组合。两条链路几乎不交叉。
+- **是什么**：PyQt6 桌面单体，期货交割单复盘 + A 股/ETF/期货行情、回测、组合。两条链路几乎不交叉。
 - **技术栈**：PyQt6 · pyqtgraph · pandas · SQLite · Parquet 数据湖 · AkShare（行情源）。
-- **代码分布**：`ui/` ~37k 行 · `data/` ~7.7k · `core/` ~5.7k · `models/` ~0.1k · `tests/` 两个冒烟脚本 ~16.4k。
-- **用户数据**（**不在仓库里**）：`~/.jian_data/` —— `jian_trades.db` · `preferences.json` · `portfolios.json` · `watchlist.json` · `data_lake/` · `logs/app.log` · `screenshots/`。
+- **代码分布**（2026-12-16 实测非空行）：`ui/` ~43.3k（148 文件）· `data/` ~12.5k（59）· `core/` ~6.2k（26）· `scripts/` ~1.6k（14）· `models/` ~0.1k · `tests/` ~19.1k（54，含旧冒烟 16.4k）。
+- **用户数据**（**不在仓库里**）：`~/.jian_data/` —— `jian_trades.db` · `preferences.json` · `portfolios.json` · `watchlist.json` · `formula_library.json` · `backtest_strategies.json` · `scan_strategies.json` · `data_lake/`（11 分区）· `logs/app.log` · `screenshots/` · `library_backups/`。
 
 ## 2. 数据流（记 4 跳就够）
 
@@ -27,16 +27,22 @@ AkShare → data/akshare_feed.py → ~/.jian_data/data_lake/*.parquet（Parquet 
         → core/formula（通达信 DSL）→ core/backtest.py → ui/views/backtest.py
 
 组合：data/portfolio_store.py（portfolios.json）→ core/portfolio_stats.py → ui/views/portfolio_view.py
+
+数据平台：data/{sync_service,market_store,catalog,planner,scheduler}.py
+          → data_lake/{kline_daily,kline_daily_raw,etf_daily,futures_daily,fin_report,valuation,...}
+          → 统一读门面（UI 不直接读目录）
+函数库迁移：data/library_{transfer,crypto,io}.py → ui/dialogs/library_transfer.py
 ```
 
 ## 3. 现在到哪了
 
 | 想知道 | 看 |
 |---|---|
-| 版本 / 下一步 / 已知债 | `docs/STATUS.md`（**唯一状态源**） |
-| 哪份计划还在办 | `docs/plans/README.md`（`active` 只应有 1~2 份） |
-| 逐文件职责 | `docs/reference/CODEMAP.md` |
-| 踩过的坑（149 条） | `docs/playbook/INDEX.md`（按关键词搜，别通读） |
+| 版本 / 下一步 / 已知债 / 已完成与待做归类 | `docs/STATUS.md`（**唯一状态源**） |
+| 哪份计划还在办（含剩余项） | `docs/plans/README.md`（当前 active 4 份：1 未开工 / 3 余尾巴或暂缓） |
+| 逐文件职责 | `docs/reference/MODULE_INDEX.md`（自动生成；`CODEMAP.md` 为过期手工版） |
+| 踩过的坑（151 条 + 早期 1–70） | `docs/playbook/INDEX.md`（按关键词搜，别通读） |
+| 设计样板状态 | `design/README.md` |
 
 ## 4. 五条硬规定（不可妥协）
 
@@ -49,7 +55,7 @@ AkShare → data/akshare_feed.py → ~/.jian_data/data_lake/*.parquet（Parquet 
 
 ## 5. 别做什么
 
-- ❌ **别通读 `docs/RULES.md`（98k 字符）** —— 只读 §5（数据契约）与 §10（协作指令）。
+- ❌ **别通读 `docs/RULES.md`（87.7k 字符）** —— 只读 §5（数据契约）与 §10（协作指令）。
 - ❌ 别读 `docs/archive/README.md` / `docs/history/README.md`，除非用户明确问"当年为什么这么定"（那是历史）。
 - ❌ 别改历史文档里的冻结数字（§10-14 第 2 条：历史行永不回改）。
 - ❌ 别把业务数据、截图、日志放进仓库（`~/.jian_data/` 才是它们的家）。
@@ -75,7 +81,7 @@ python -u tests/smoke_pages_overlay.py
 "缓存命中"类断言会假红（先停下载）。改了纯内核（`core/` / `data/`）先跑 unit，
 页面改动再跑 overlay；`run_smoke.py` 会打印**最慢的 5 个区段**，便于继续优化。
 
-unit 当前 **225 条**（纯数据层，不依赖 Qt），覆盖：日期批量解析 / roster 向量化 / footer LRU / 缓存键与数据版本 /
+unit 当前 **233 条**（纯数据层，不依赖 Qt），覆盖：日期批量解析 / roster 向量化 / footer LRU / 缓存键与数据版本 /
 批量耗时文案 / ETF 与财报估值 / 期货主连与合约 / 惰性导入与数据湖单例 / 下载中断状态 / 质量审计 / 修复计划与备份闸门 / 组合统计与权重 / 横截面 `merge_tail` / 指标与净额 / 成分 diff / 风险文案与格式化。纯内核改动**不必等两份冒烟**。
 
 按改动选测试，别每次都等全量：

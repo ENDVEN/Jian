@@ -1,26 +1,23 @@
 # ui/widgets/sweep_chart.py
 """
-参数稳健性研究（§7-B15）· 图表区四件（SW-6）。
+参数稳健性研究（§7-B15）· 图表区（SW-6）。
 
-- `RegimeTimeline`：上证切块时间轴（图①，右栏顶部全宽）。**纯 QWidget 手绘**
-  （收盘线 + 段色带 + 年份刻度 + 悬停读数 + 点段配对）—— 不走 pyqtgraph：它没有 y 轴、
-  没有缩放需求，自绘最短且不会踩 §11.5-64 的轴口径坑。交互 = 方案书 §4 图①：点段 = 设
-  样本内、**紧随其后的段**设样本外；**Shift+点 = 只设样本外**（★R3 补）。
 - `TradesDistribution`：交易次数分布（图②，左栏滑块正下方紧凑版）——
   回答"我该填多少"：直方图 + 中位数标记 + 当前门槛线（pyqtgraph，只读）。
 - `ScatterIso`：IS×OOS 散点（冠军崩塌的主图）+ y=x 参考线。
 - `HeatmapGrid`：参数平面热力图（OOS 年化；平台 vs 尖峰一眼可见）。
 
+（旧 `RegimeTimeline` 已于 2026-12-16 移出，区间详情大图改住
+`ui/widgets/sweep_range_chart.py`。）
+
 样式纪律：不就地 setStyleSheet（§10-9），文字用 styles.ui_font / ui_painter_font（§10-15）。
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
-
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, Qt, pyqtSignal
-from PyQt6.QtGui import (QBrush, QColor, QPainter, QPen, QPolygonF,
+from PyQt6.QtGui import (QBrush, QColor, QPainter, QPen,
                            QTextOption)  # noqa: F401
 from PyQt6.QtCore import QRectF
 from PyQt6.QtWidgets import (QComboBox, QFrame, QGraphicsRectItem, QGridLayout,
@@ -32,37 +29,9 @@ from ui.widgets.styles import (SEC_HINT_QSS, SEC_TITLE_QSS, apply_ui_font,
                                ui_font, ui_painter_font)
 from ui.widgets.summary_chip import build_chip, set_chip_state  # ★R4：全站同一张 chip 脸
 
-#: 状态配色（与全站"绿=正/红=负"语言一致：涨=绿、跌=红、震荡=灰蓝）
-REGIME_COLORS = {"up": "#2E7D32", "down": "#C62828", "sideways": "#546E7A"}
-_REGIME_QCOLOR = {k: QColor(v) for k, v in REGIME_COLORS.items()}
-_REGIME_NAMES = {"up": "涨", "down": "跌", "sideways": "震荡"}
-
-
-def regime_legend_row() -> QWidget:
-    """时间轴图例 = 彩色 chip 行（**QLabel 底色**，不靠字形 ■ —— 免字体回退乱码）。"""
-    row = QWidget()
-    lay = QHBoxLayout(row)
-    lay.setContentsMargins(12, 0, 12, 4)
-    lay.setSpacing(10)
-    for regime, name in _REGIME_NAMES.items():
-        chip = QLabel(name)
-        chip.setStyleSheet(
-            f"QLabel {{ background: {REGIME_COLORS[regime]}; color: white;"
-            f" border-radius: 4px; padding: 1px 7px; font-size: 11px; }}")
-        lay.addWidget(chip)
-    tip = QLabel("点一段 = 设样本内，紧随其后的段 = 样本外 · Shift+点 = 只设样本外")
-    tip.setStyleSheet(SEC_HINT_QSS)
-    lay.addWidget(tip)
-    lay.addStretch(1)
-    apply_ui_font(row)
-    return row
-
 
 class _NoWheelPlot(pg.PlotWidget):
-    """默认让页面滚动；需要缩放的图（散点）单独打开滚轮缩放。
-
-    ★2.26：四图独立卡片后，“全部参数”恢复滚轮缩放；其余图仍穿透给页面滚动。
-    """
+    """默认让页面滚动；需要缩放的图（散点）单独打开滚轮缩放。"""
 
     ALLOW_WHEEL_ZOOM = False
 
@@ -71,193 +40,6 @@ class _NoWheelPlot(pg.PlotWidget):
             super().wheelEvent(ev)
             return
         ev.ignore()
-
-
-class RegimeTimeline(QWidget):
-    """上证指数切块时间轴（图① · ★R3 重做）。
-
-    【为什么重做】旧版 = 一条纯色彩带：**没有价格参照、没有年份刻度、没有"我选了哪对"的标注**
-    ⇒ 用户实测"莫名其妙、根本看不懂"。本版补齐三个"看懂要素"：
-      ① **价格** —— 上证收盘线（归一化到控件高度）；
-      ② **时间** —— 年份刻度（每 2 年 + 首末）；
-      ③ **当前选择** —— 样本内蓝框 / 样本外橙框 + 顶部区间条。
-    色义按**全站口径**（绿=涨 / 红=跌 / 灰蓝=震荡）—— 用户 2026-10-01 拍板（设计稿那句
-    "红=上涨段"按笔误处理）。
-
-    【交互】点段 = 该段设样本内 + **紧随其后的段**设样本外；**Shift+点** = 只把该段设为样本外；
-    悬停 = 右上角常驻读数（段型 / 起止 / 交易日数 / 该段指数涨跌幅），**不弹 tooltip**（弹窗会挡图）。
-    """
-
-    segment_picked = pyqtSignal(str, str, str, str)   # 点段：(is_start, is_end, oos_start, oos_end)
-    segment_oos_picked = pyqtSignal(str, str)         # Shift+点：(oos_start, oos_end)
-
-    BAND_H = 11        # 段色带高度
-    STRIP_H = 4        # 顶部"当前配对"条高度
-    AXIS_H = 15        # 底部年份刻度行高
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._segments: list[dict] = []
-        self._closes: list[tuple[str, float]] = []
-        self._window = 60     # 切块的滚动窗口（判定值要它；set_payload 用 payload.params 覆盖）
-        self._marks: tuple[str, str, str, str] | None = None   # (内起, 内止, 外起, 外止)
-        self._hover: str = ""
-        self._hint = "暂无切块数据 —— 点右上角「⟳ 重新切块」生成"
-        self.setMinimumHeight(104)
-        self.setMouseTracking(True)
-        self.setFont(ui_font())
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    # ---------------- 数据 ----------------
-    def set_payload(self, payload, closes=None) -> None:
-        """`payload` = `core.index_regimes` 缓存；`closes` = 上证收盘 Series（None ⇒ 只画色带）。"""
-        segs = (payload or {}).get("segments") or []
-        self._segments = [s for s in segs
-                          if isinstance(s, dict) and s.get("start") and s.get("end")]
-        try:      # 判定窗口（悬停读数要用它解释"为什么这段标成跌/涨"）
-            self._window = int(((payload or {}).get("params") or {}).get("window") or 60)
-        except (TypeError, ValueError):
-            self._window = 60
-        self._closes = []
-        if closes is not None and len(closes):
-            self._closes = [(str(idx)[:10], float(v))
-                            for idx, v in zip(closes.index, closes.to_numpy(dtype=float))
-                            if v == v]
-        if not (self._segments or self._closes):
-            self._hint = "暂无切块数据 —— 点右上角「⟳ 重新切块」生成"
-        self.update()
-
-    def set_marks(self, is_start: str, is_end: str, oos_start: str, oos_end: str) -> None:
-        """当前研究的样本内 / 样本外窗口（★R3：分开给 ⇒ 图上能分辨哪段是内、哪段是外）。"""
-        self._marks = (str(is_start or ""), str(is_end or ""),
-                       str(oos_start or ""), str(oos_end or ""))
-        self.update()
-
-    # ---------------- 坐标与命中 ----------------
-    def _bounds(self) -> tuple[date, date]:
-        iso = [*(s["start"] for s in self._segments), *(s["end"] for s in self._segments),
-               *(p[0] for p in self._closes)]
-        return date.fromisoformat(min(iso)), date.fromisoformat(max(iso))
-
-    def _x_of(self, iso: str, lo: date, hi: date, w: float) -> float:
-        return (date.fromisoformat(str(iso)) - lo).days / max(1, (hi - lo).days) * w
-
-    def _seg_at(self, x: float) -> dict | None:
-        if not self._segments:
-            return None
-        lo, hi = self._bounds()
-        # ⚠ `hi - lo` 是 timedelta（date 相减），取 `.days` 才是天数 —— 直接乘会 TypeError
-        pick = lo + timedelta(days=(hi - lo).days * (x / max(1, self.width())))
-        return next((s for s in self._segments
-                     if date.fromisoformat(s["start"]) <= pick <= date.fromisoformat(s["end"])), None)
-
-    def _seg_change(self, seg: dict) -> str:
-        """段内首末涨跌幅 + **判定值**（末日往前 window 个交易日的涨跌幅 —— 段型就是这么判的）。
-
-        ⚠ 只给"段内首末"会自相矛盾：段型按**滚动 window 日窗口**判定（`core.index_regimes`），
-          所以一个"单边下跌"段的段内首末完全可能是正的（窗口看的是前 window 天）。
-          把两个数一起给，用户才看得懂"为什么这段标成跌"（§11.5-112 族：口径要同屏）。
-        """
-        idx = [i for i, (d, _v) in enumerate(self._closes) if seg["start"] <= d <= seg["end"]]
-        if not idx:
-            return ""
-        first, last = idx[0], idx[-1]
-        parts = []
-        if last > first:
-            parts.append(f"段内 {(self._closes[last][1] / self._closes[first][1] - 1) * 100:+.1f}%")
-        w = max(2, int(self._window))
-        if last - w >= 0:
-            parts.append(f"判定 {w} 日窗口 "
-                         f"{(self._closes[last][1] / self._closes[last - w][1] - 1) * 100:+.1f}%")
-        return " · ".join(parts)
-
-    def _hover_text(self, seg: dict) -> str:
-        name = _REGIME_NAMES.get(seg.get("regime"), str(seg.get("regime") or ""))
-        chg = self._seg_change(seg)
-        return (f"{name} {seg['start']} ~ {seg['end']} · {seg['n_days']} 交易日"
-                + (f" · {chg}" if chg else ""))
-
-    # ---------------- 绘制 ----------------
-    def paintEvent(self, event) -> None:  # noqa: N802 —— Qt 命名
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        w, h = self.width(), self.height()
-        p.fillRect(0, 0, w, h, QColor("#FBFCFE"))
-        if not (self._segments or self._closes):
-            p.setPen(QPen(QColor("#8A94A6")))
-            p.setFont(ui_font())
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._hint)
-            p.end()
-            return
-        lo, hi = self._bounds()
-        band_top = max(20, h - self.AXIS_H - self.BAND_H - 2)
-        # ① 当前配对：整列淡色底（内=蓝 / 外=橙）+ 顶部区间条
-        if self._marks:
-            a, b, c, d = self._marks
-            for s0, s1, stripe in ((a, b, "#1976D2"), (c, d, "#E67E22")):
-                if not (s0 and s1):
-                    continue
-                x0, x1 = self._x_of(s0, lo, hi, w), self._x_of(s1, lo, hi, w)
-                tint = QColor(stripe)
-                tint.setAlpha(30)
-                p.fillRect(int(x0), self.STRIP_H, max(1, int(x1 - x0)),
-                           band_top - self.STRIP_H, tint)
-                p.fillRect(int(x0), 1, max(1, int(x1 - x0)), self.STRIP_H - 1, QColor(stripe))
-        # ② 上证收盘线
-        if len(self._closes) > 1:
-            ys = [v for _d, v in self._closes]
-            y0, y1 = min(ys), max(ys)
-            span = max(1e-9, y1 - y0)
-            top, bot = 8.0, float(max(12, band_top - 8))
-            pts = [QPointF(self._x_of(d, lo, hi, w), bot - (v - y0) / span * (bot - top))
-                   for d, v in self._closes]
-            p.setPen(QPen(QColor("#5B6472"), 1.2))
-            p.drawPolyline(QPolygonF(pts))
-        # ③ 段色带
-        for seg in self._segments:
-            x0, x1 = self._x_of(seg["start"], lo, hi, w), self._x_of(seg["end"], lo, hi, w)
-            p.fillRect(int(x0), band_top, max(1, int(x1 - x0)), self.BAND_H,
-                       _REGIME_QCOLOR.get(seg.get("regime"), QColor("#90A4AE")))
-        # ④ 年份刻度（每 2 年 + 首末）
-        p.setPen(QPen(QColor("#8A94A6")))
-        p.setFont(ui_painter_font(8))
-        y = h - 3
-        for yr in range(lo.year + (lo.year % 2), hi.year, 2):
-            x = self._x_of(f"{yr + 1}-01-01", lo, hi, w)
-            if 4 <= x <= w - 30:
-                p.drawText(int(x), y, str(yr + 1))
-        p.drawText(2, y, str(lo.year))
-        p.drawText(w - 30, y, str(hi.year))
-        # ⑤ 悬停读数（右上角常驻一行，绝不弹 tooltip 挡图）
-        if self._hover:
-            p.setPen(QPen(QColor("#3A4250")))
-            p.setFont(ui_painter_font(8, bold=True))
-            p.drawText(min(6, max(0, w - 470)), 11, self._hover)
-        p.end()
-
-    # ---------------- 交互 ----------------
-    def mouseMoveEvent(self, ev) -> None:  # noqa: N802
-        seg = self._seg_at(ev.position().x())
-        text = self._hover_text(seg) if seg is not None else ""
-        if text != self._hover:
-            self._hover = text
-            self.setToolTip(text)      # 键盘/触控板用户也能拿到（不靠弹窗）
-            self.update()
-
-    def mousePressEvent(self, ev) -> None:  # noqa: N802
-        if ev.button() != Qt.MouseButton.LeftButton:
-            return
-        seg = self._seg_at(ev.position().x())
-        if seg is None:
-            return
-        shift = bool(ev.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        if shift:
-            # Shift+点 = **只设样本外**（设计稿 p2 口径）—— 样本内保持不动
-            self.segment_oos_picked.emit(seg["start"], seg["end"])
-            return
-        nxt = next((s for s in self._segments if s["start"] > seg["end"]), None)
-        if nxt is not None:      # 末段没有"紧随段"⇒ 不发（诚实：配不成对）
-            self.segment_picked.emit(seg["start"], seg["end"], nxt["start"], nxt["end"])
 
 
 class TradesDistribution(_NoWheelPlot):

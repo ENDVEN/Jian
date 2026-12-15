@@ -1,0 +1,38 @@
+---
+status: reference
+topic: 设计样板索引（已落地 / 历史参考 / 待做）
+read_when: 想查某个设计目录对应哪个功能、是否已实现
+skip_if: 已知具体样板文件
+verified: 2026-12-15
+---
+
+# design/ 设计样板索引
+
+> 本目录是 HTML 交互样板（"先方案后动手"的方案件），**不参与 app 运行**。
+> 历史样板正文保持原样（其中"待办/讨论稿"是当时状态）；**当前是否已落地以本索引与 `docs/STATUS.md` 为准**。
+
+| 目录 | 主题 | 状态 | 说明 |
+|---|---|---|---|
+| [`1.22-backtest-ui/`](1.22-backtest-ui/) | 回测页四套交互模型（摘要条 + 遮罩抽屉） | ✅ 已落地（1.22） | 长期设计参考；§10-14 版式分层样板 |
+| [`1.23-trading-desk-ui/`](1.23-trading-desk-ui/) | 行情工作台版式（顶栏两行 + 图标轨 + 可折左栏 + chips） | ✅ 已落地（1.23） | 现状见 `ui/widgets/desk_*` |
+| [`1.24-desk-sidebar-ui/`](1.24-desk-sidebar-ui/) | 侧边栏重设计 + ROADMAP R1–R16 | ✅ 主体已落地（1.24 / 1.25 / 1.34 / 1.84） | `ROADMAP.md` 是历史讨论稿；R4 组合配置已在 1.84–1.91 落地 |
+| [`1.27-scan-breadth-ui/`](1.27-scan-breadth-ui/) | M2 全市场筛选 / M3 广度统计 | ✅ 已落地（1.28–1.35） | README 为立项讨论稿，已被实测改写；现状以 `docs/RULES.md` §7-B1/B2 与代码为准 |
+| [`1.37-backtest-history/`](1.37-backtest-history/) | 回测历史存档 | ✅ 已落地（1.37） | 运行历史子页 |
+| [`1.43-bg-download/`](1.43-bg-download/) | 后台下载队列 / 底部下载条 / 队列面板 | ✅ 已落地（1.43） | `ui/download_hub.py` + `ui/download_jobs.py` |
+| [`1.46-run-history-ui/`](1.46-run-history-ui/) | 运行历史重做（M1/M2/M3 分型） | ✅ 已落地（1.46） | `ui/views/backtest_history.py` + `ui/widgets/backtest_history_ui.py` |
+| [`1.54-settings-page/`](1.54-settings-page/) | 设置页样板 | ✅ 基础已落地（1.54 / 1.73）；⏳ S2-3 / S2-6 未动工 | 账号/下载/默认/存储/关于已接；外观与深色主题、快捷键仍待做 |
+| [`1.58-param-sweep/`](1.58-param-sweep/) | 参数研究初版样板 | ✅ 已落地（1.58–1.67）；🔄 视觉方向已被 2.26 取代 | 统计口径仍以 `docs/plans/done/SWEEP.md` 为准 |
+| [`1.60-formula-hub/`](1.60-formula-hub/) | 函数总库 A 管理台 + 统一浮窗 | ✅ 已落地（1.60–1.63） | 模型说明见 `docs/plans/done/HUB.md` |
+| [`1.64-m2m3-restyle/`](1.64-m2m3-restyle/) | M2/M3 视觉统一 | ✅ 已落地（1.64） | — |
+| [`1.72-m3-multi-plan-ui/`](1.72-m3-multi-plan-ui/) | M3 多方案 / 事件对齐 / 关系量化卡 | ✅ 已落地（1.72–1.77） | 期 0–4 全部交付；见 `docs/plans/done/M3-MULTI.md` |
+| [`1.84-portfolio/`](1.84-portfolio/) | 组合页样板（一级页面） | ✅ 已落地（1.84–1.91） | README §4 仍写"待办"为历史正文；口径真源 `docs/plans/done/PORTFOLIO.md` |
+| [`2.23-library-export/`](2.23-library-export/) | 函数总库导出/导入重设计 | ✅ 已落地（2.23 / 2.24）· 用户已验收 | 最终方向 V3 视觉 + V2 居中窗口；见 `docs/plans/done/FORMULA-EXPORT.md` |
+| [`2.26-param-sweep-redesign/`](2.26-param-sweep-redesign/) | 参数研究 UX 重构（研究结论台 V1） | ✅ 已落地（2.26）· 用户已验收 | 见 `docs/plans/done/SWEEP-UX.md`；V2 向导明确不做 |
+| [`2.28-range-detail/`](2.28-range-detail/) | 区间详情重做（大图 + 拖动选区手柄 + 自动预设 + 组合成分时间轴 + 教学） | ✅ 已落地（2.28）· 用户实机验收通过 | 样式稿按反馈更新；见 `docs/plans/done/SWEEP-UX.md` §11 |
+
+## 未完成的设计相关事项
+
+- 设置页 **S2-3 外观与个性化 / 深色主题**：需先定范围并做 `ui/theme.py` 令牌化（`design/1.54-settings-page/` 有样板）。
+- 设置页 **S2-6 快捷键与交互**：目前只读列出，未做编辑。
+- 宽基 ETF 份额专题（`docs/plans/active/ETF-FLOW-TOPIC.md`）：尚无 `design/` 样板，P0 开工时再出。
+- `1.24-desk-sidebar-ui/ROADMAP.md` **第七节「我提议的后续改进」P1–P9**（今天涨跌的数据日期、口径变更提示、配方 MRU、删除分级、分组净值曲线、主图最小高、rail 缺失提示、参数范围、组合再平衡第二阶段）：当时明确“不挡开工、待用户挑”，**尚未逐条纳入计划**，建议开工前逐条确认取舍。

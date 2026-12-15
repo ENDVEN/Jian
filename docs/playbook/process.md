@@ -402,4 +402,4 @@ verified: 2026-11-02
   只建 `pg.PlotWidget` 即可复现）—— 正常收尾前 `faulthandler.disable()` 静音，别当失败。
   【挂死（2026-11-03 复现）】退出时仍有 2 个 `ScanWorker` ⇒ `os._exit()` 卡在 `ExitProcess`，
   主线程持 GIL ⇒ 30s watchdog 也跑不起来。**修法**：冒烟脚本用 `TerminateProcess` 硬退出
-  （不跑 DLL detach），带 2 个存活线程也能 57s 正常返回。线程来源另立。详见 `docs/plans/active/TEST-HARNESS.md`。
+  （不跑 DLL detach），带 2 个存活线程也能 57s 正常返回。线程来源另立。详见 `docs/plans/done/TEST-HARNESS.md`。

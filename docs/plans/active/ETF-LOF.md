@@ -3,11 +3,16 @@ status: active
 topic: 场内基金（ETF/LOF）接入
 read_when: 要动下载入口 / 数据分区 / 组合成分类型时
 skip_if: 只是改 UI 文案或样式
-verified: 2026-11-27
+verified: 2026-12-15
 ---
 
 # 场内基金（ETF / LOF）接入方案 · ★1.92（2026-10-29 拍板；P1-1~P1-8 已完成）
 
+> **现状（2026-12-15 核对）**：**P1-1~P1-8 已全部完成（2.13）**；行情工作台已支持 ETF（`desk_data` 走 `etf_daily`）。
+> **未完成（P2 延申，本次核对列为遗漏项）**：回测/参数研究仍硬编码 `load_data("kline_daily", ...)`
+> （`ui/widgets/backtest_flow.py`、`sweep_input.py`、`sweep_cost.py`、`sweep_pool.py`、`ui/views/param_sweep.py`），
+> ETF 尚不能用于单股回测/参数研究；ETF→跟踪指数基准映射未做。因此本计划保留在 `active/`。
+>
 > **范围（用户 2026-10-29 明确）**：**只做场内 ETF / LOF**。
 > **不做**：港股通（币种 / 港历 / 汇率三件前置未解）· 场外 QDII 基金（无日线，只有 T+1 净值）。
 > **货币 ETF 保留**（用户 2026-11-03 拍板：先保留、不默认排除）。

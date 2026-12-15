@@ -5811,11 +5811,15 @@ try:
           (len(_psw.timeline._closes) > 1) if _has_idx3
           else (list(_psw.timeline._closes) == [] and bool(_psw.timeline._hint)))
     _segs3 = list(_psw.timeline._segments)
-    check("★R3：段信息 + 悬停读数可算（段型 / 起止 / 交易日数 / 段内涨跌 **+ 判定窗口涨跌**）"
-          "—— 后者是「为什么这段标成跌」的答案，缺了它就自相矛盾",
-          bool(_segs3) and all(("交易日" in _psw.timeline._hover_text(s)
-                                and "判定" in _psw.timeline._hover_text(s))
-                               for s in _segs3[:3]))
+    # ★2.28：区间详情重做 —— 图上直接标每段起止日期（不再用悬停读数）
+    _chart3 = _psw.timeline
+    _chart3.resize(760, 380)
+    _chart3.grab()
+    _labels3 = list(getattr(_chart3, "_label_boxes", []))
+    check("★2.28：主图直接标每段起止日期（图上标签；旧悬停读数已移除）",
+          bool(_segs3) and bool(_labels3)
+          and all(("start" in b["seg"] and "end" in b["seg"]) for b in _labels3)
+          and not hasattr(_chart3, "_hover_text"))
     # ---- ★用户 2026-10-01 反馈：③④ 重设计 + "闸门要看得见"（诊断他"怎么点都没反应"的根因）----
     _d3 = _f2._dim_rows[0]
     check("★UI：参数网格 = 标签**进框**（前缀 起/止/步）+ 三框等分且 ≥78px（旧版 72px 被挤扁）",
@@ -6023,11 +6027,20 @@ try:
                                           "2025-11-11", "2026-09-24"))
     if _segs3:
         _iv_before3 = _f2.interval()
-        _seg3 = _segs3[0]
+        _seg3 = next((s for s in _segs3 if s["start"] > _iv_before3.is_end), _segs3[-1])
         _psw.timeline.segment_oos_picked.emit(_seg3["start"], _seg3["end"])
         app.processEvents()
+        _dlg3 = _psw._range_dialog
+        check("★R3/2.28：Shift+点 = **只设样本外**（先预览；左栏不动，点应用才写回）",
+              _f2.interval() == _iv_before3
+              and _dlg3._preview[0] == _iv_before3.is_start
+              and _dlg3._preview[1] == _iv_before3.is_end
+              and _dlg3._preview[2] == _seg3["start"]
+              and _dlg3._preview[3] == _seg3["end"])
+        _dlg3._apply()
+        app.processEvents()
         _iv_after3 = _f2.interval()
-        check("★R3：Shift+点 = **只设样本外**（样本内一字不动）",
+        check("★2.28：点「应用区间」才写回左栏（样本内不变，样本外取所选段）",
               _iv_after3.is_start == _iv_before3.is_start
               and _iv_after3.is_end == _iv_before3.is_end
               and _iv_after3.oos_start == _seg3["start"]

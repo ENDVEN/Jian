@@ -37,8 +37,7 @@ from ui.widgets.styles import (EMPTY_STATE_QSS, SEC_META_QSS,
 from ui.widgets.sweep_chart import (ChartSwitcher,  # ★R4：四视图唯一渲染器
                                     HeatmapGrid, ScatterIso)  # noqa: F401 （公共面锚引用）
 from ui.widgets.sweep_input import SweepInputMixin      # ★1.66 拆件：输入侧
-from ui.widgets.sweep_regimes import (SweepRegimesMixin,  # ★R3 拆件：切块与区间
-                                      build_timeline_card)
+from ui.widgets.sweep_regimes import SweepRegimesMixin  # ★R3 拆件：切块与区间
 from ui.widgets.sweep_snap_card import (SweepSnapshotsMixin,  # ★R5b：研究快照卡
                                         build_snapshot_card)
 from ui.widgets.sweep_form import SweepForm
@@ -257,6 +256,7 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
 
         polish_result_widgets(self)
         self._load_regimes()
+        self._range_dialog.sync_from_page()
         self._refresh_strategies()
         self._restore_collapse()
         self._refresh_run_enabled()          # 首屏就按闸门显示"能不能跑"
