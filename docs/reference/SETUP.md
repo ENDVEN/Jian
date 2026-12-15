@@ -76,7 +76,7 @@ Copy-on-Write 默认开启（链式赋值静默失效）、默认 `str` dtype（
 | 文件/目录 | 是什么 |
 |---|---|
 | `jian_trades.db` | 交割单业务库（流水 / 持仓腿 / 覆盖度 / 花名册） |
-| `data_lake/` | 行情数据湖（parquet **11 分区**：A 股前复权/不复权、ETF、期货、分钟、指数、宏观、财报、估值、情绪、热点；**体积大头**） |
+| `data_lake/` | 行情数据湖（parquet **12 分区**：A 股前复权/不复权、ETF 日线、ETF 份额、期货、分钟、指数、宏观、财报、估值、情绪、热点；**体积大头**） |
 | `formula_library.json` / `backtest_strategies.json` / `scan_strategies.json` | 函数配方 / M1 策略 / M2·M3 筛选方案 |
 | `portfolios.json` / `preferences.json` / `watchlist.json` / `annotations.json` | 组合 / 偏好 / 自选股 / 画线标注 |
 | `sweep_results/` + `index_regimes.json` | 参数研究快照 + 上证切块缓存 |

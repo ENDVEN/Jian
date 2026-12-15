@@ -102,7 +102,7 @@ Copyright (C) 2026 ENDVEN
 <summary>🤖 开发者 / AI 协作入口（点开）</summary>
 
 - **当前状态与下一步（含已完成/待做/暂缓归类）** → [`docs/STATUS.md`](docs/STATUS.md)（唯一状态源；版本号本体在 `version.json`）
-- **在办计划 / 已完成计划** → [`docs/plans/README.md`](docs/plans/README.md)（active 5 份：2 未开工 / 3 余尾巴或暂缓）
+- **在办计划 / 已完成计划** → [`docs/plans/README.md`](docs/plans/README.md)（active 6 份：3 未开工/待排期 / 3 余尾巴或暂缓）
 - **改哪个文件** → [`docs/reference/MODULE_INDEX.md`](docs/reference/MODULE_INDEX.md)（自动生成；`CODEMAP.md` 为过期手工版）
 - **纪律与口径（必读两节，别通读）** → [`docs/RULES.md`](docs/RULES.md) §5 / §10
 - **踩过的坑** → [`docs/playbook/INDEX.md`](docs/playbook/INDEX.md)（151 条 + 早期 1–70，先按关键词搜）

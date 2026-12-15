@@ -3,7 +3,7 @@ status: reference
 topic: 设计样板索引（已落地 / 历史参考 / 待做）
 read_when: 想查某个设计目录对应哪个功能、是否已实现
 skip_if: 已知具体样板文件
-verified: 2026-12-15
+verified: 2026-12-16
 ---
 
 # design/ 设计样板索引
@@ -29,10 +29,11 @@ verified: 2026-12-15
 | [`2.23-library-export/`](2.23-library-export/) | 函数总库导出/导入重设计 | ✅ 已落地（2.23 / 2.24）· 用户已验收 | 最终方向 V3 视觉 + V2 居中窗口；见 `docs/plans/done/FORMULA-EXPORT.md` |
 | [`2.26-param-sweep-redesign/`](2.26-param-sweep-redesign/) | 参数研究 UX 重构（研究结论台 V1） | ✅ 已落地（2.26）· 用户已验收 | 见 `docs/plans/done/SWEEP-UX.md`；V2 向导明确不做 |
 | [`2.28-range-detail/`](2.28-range-detail/) | 区间详情重做（大图 + 拖动选区手柄 + 自动预设 + 组合成分时间轴 + 教学） | ✅ 已落地（2.28）· 用户实机验收通过 | 样式稿按反馈更新；见 `docs/plans/done/SWEEP-UX.md` §11 |
+| [`2.30-etf-flow-ui/`](2.30-etf-flow-ui/) | 国家队跟踪界面重设计（浅/深色 token · 仪表 · 满宽榜 · 专业明细表） | 🎨 设计语言已确认（2026-12-16）· 按样式稿重做 Qt 中 | 用户 2026-12-16 确认 6 项取舍；见本目录 README；全局深色 S2-3 见 `docs/plans/active/THEME-DARK.md` |
 
 ## 未完成的设计相关事项
 
-- 设置页 **S2-3 外观与个性化 / 深色主题**：需先定范围并做 `ui/theme.py` 令牌化（`design/1.54-settings-page/` 有样板）。
+- 设置页 **S2-3 外观与个性化 / 深色主题**：已立项（`docs/plans/active/THEME-DARK.md`，排在 DATA-PACK 之后）；现阶段通过 `design/2.30-etf-flow-ui/` 预留浅/深 token 与 `ui/theme.py` 设计空间。
 - 设置页 **S2-6 快捷键与交互**：目前只读列出，未做编辑。
-- 宽基 ETF 份额专题（`docs/plans/active/ETF-FLOW-TOPIC.md`）：尚无 `design/` 样板，P0 开工时再出。
+- 宽基 ETF 份额专题（`docs/plans/active/ETF-FLOW-TOPIC.md`）：样式稿见 [`2.30-etf-flow-ui/`](2.30-etf-flow-ui/)，设计语言已确认，正按样式稿重做 M1 页面。
 - `1.24-desk-sidebar-ui/ROADMAP.md` **第七节「我提议的后续改进」P1–P9**（今天涨跌的数据日期、口径变更提示、配方 MRU、删除分级、分组净值曲线、主图最小高、rail 缺失提示、参数范围、组合再平衡第二阶段）：当时明确“不挡开工、待用户挑”，**尚未逐条纳入计划**，建议开工前逐条确认取舍。

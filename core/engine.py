@@ -139,7 +139,13 @@ class DataEngine:
         else:
             name = pd.Series('', index=df.index, dtype='string')
         mask = sym.notna() & sym.ne('')
-        return dict(zip(sym[mask].tolist(), name[mask].tolist()))
+        # ★2.30：花名册重复行时**非空名称优先**（空名称不再覆盖已有名字）
+        tmp = pd.DataFrame({"symbol": sym[mask].to_numpy(),
+                            "name": name[mask].to_numpy()})
+        tmp["_empty"] = tmp["name"].eq("").astype(int)
+        tmp = tmp.sort_values("_empty", kind="stable").drop_duplicates(
+            "symbol", keep="first")
+        return dict(zip(tmp["symbol"].tolist(), tmp["name"].tolist()))
 
     def list_fund_symbols(self) -> list[str]:
         """全量场内基金代码（6 位），供批量下载/组合入口使用。"""
@@ -168,7 +174,12 @@ class DataEngine:
         else:
             name = pd.Series('', index=df.index, dtype='string')
         mask = sym.notna() & sym.ne('')
-        return dict(zip(sym[mask].tolist(), name[mask].tolist()))
+        tmp = pd.DataFrame({"symbol": sym[mask].to_numpy(),
+                            "name": name[mask].to_numpy()})
+        tmp["_empty"] = tmp["name"].eq("").astype(int)
+        tmp = tmp.sort_values("_empty", kind="stable").drop_duplicates(
+            "symbol", keep="first")
+        return dict(zip(tmp["symbol"].tolist(), tmp["name"].tolist()))
 
     def search_fund_symbol(self, keyword: str) -> pd.DataFrame:
         """基金代码/名称检索；与股票检索分离，避免混入全 A 名单。"""

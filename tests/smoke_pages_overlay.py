@@ -376,9 +376,9 @@ win = JianMainWindow()
 # ★2.03 / ARCH-PERF P0-1：惰性建页（**必须**在任何 page_* 访问之前断言）
 check("★ 2.03 惰性建页：构造后只建首屏（overview），内容栈只有 1 页",
       set(win._built_pages) == {"overview"} and win.content_area.count() == 1)
-check("★ 2.03 惰性建页：`list(win._PAGES)` 只出键、不建页（遍历不会把 9 页全建回来）",
+check("★ 2.03/2.30 惰性建页：`list(win._PAGES)` 只出键、不建页（遍历不会把 10 页全建回来）",
       list(win._PAGES) == ["overview", "records", "review", "market", "backtest",
-                           "portfolio", "hub", "data", "settings"]
+                           "trading_system", "portfolio", "hub", "data", "settings"]
       and set(win._built_pages) == {"overview"})
 _pf = win.page_portfolio
 check("★ 2.03 惰性建页：访问 `page_portfolio` 才建（内容栈 +1，且与路由表同一对象）",

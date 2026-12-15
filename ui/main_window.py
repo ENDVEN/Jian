@@ -29,6 +29,7 @@ from ui.views.records import RecordsView
 from ui.views.review import ReviewView
 from ui.views.trading_desk import TradingDeskView
 from ui.views.backtest_module import BacktestModule
+from ui.views.trading_system import TradingSystemView  # ★2.30 / ETF-FLOW-TOPIC：交易系统（一级）
 from ui.views.portfolio_view import PortfolioView   # ★1.85 / §7-B17 P0：组合页（一级）
 from ui.views.data_manager import DataManagerView
 from ui.views.formula_hub import FormulaHubView   # ★1.61 / §7-B16：函数总库（左轨第 6 项）
@@ -59,7 +60,7 @@ HUB_UI_KEY = 'hub_ui'
 #   构造期只建首屏（overview）；其余页首次切到/首次被访问才建。
 #   顺序 = 旧版 `content_area.addWidget(...)` 的顺序（保持索引语义不变）。
 _PAGE_ORDER = ("overview", "records", "review", "market", "backtest",
-               "portfolio", "hub", "data", "settings")
+               "trading_system", "portfolio", "hub", "data", "settings")
 
 _PAGE_FACTORIES = {
     "overview": lambda win: DashboardView(win),
@@ -68,6 +69,8 @@ _PAGE_FACTORIES = {
     # ⚠ 属性/键仍叫 market（导航第 4 页的历史名字），实现是 P8 行情工作台
     "market": lambda win: TradingDeskView(win),
     "backtest": lambda win: BacktestModule(win),
+    # ★2.30 / ETF-FLOW-TOPIC：交易系统（一级大类；子分类可排序）
+    "trading_system": lambda win: TradingSystemView(win),
     "portfolio": lambda win: PortfolioView(win),
     "hub": lambda win: FormulaHubView(win),
     "data": lambda win: DataManagerView(win),
@@ -77,8 +80,8 @@ _PAGE_FACTORIES = {
 # 页面 → 人话名（`_page_label` 用；只在页面**已建**时查，不因取名而建页）
 _PAGE_LABELS = {
     "overview": "资金与表现", "records": "交易流水", "review": "深度复盘",
-    "market": "市场行情", "backtest": "市场回测", "portfolio": "组合",
-    "hub": "ƒ 函数库", "data": "数据管理", "settings": "设置",
+    "market": "市场行情", "backtest": "市场回测", "trading_system": "交易系统",
+    "portfolio": "组合", "hub": "ƒ 函数库", "data": "数据管理", "settings": "设置",
 }
 
 
@@ -192,6 +195,8 @@ class JianMainWindow(QMainWindow):
         self.btn_review = QPushButton("💡 深度复盘")
         self.btn_market = QPushButton("📈 市场行情")
         self.btn_backtest = QPushButton("📐 市场回测")
+        # ★2.30 / ETF-FLOW-TOPIC：**🧭 交易系统**（一级大类，与交易流水/深度复盘/市场回测同级）
+        self.btn_trading_system = QPushButton("🧭 交易系统")
         # ★1.85 / §7-B17：**🧺 组合**（一级页面 —— 用户 2026-10-25："与市场回测/行情同级"）
         self.btn_portfolio = QPushButton("🧺 组合")
         # ★1.61 / §7-B16：「ƒ 函数库」插队（用户拍板的落位 = 回测与数据管理之间）——
@@ -204,7 +209,8 @@ class JianMainWindow(QMainWindow):
         self.btn_data = QPushButton("🗄 数据管理")
         
         for btn in [self.btn_overview, self.btn_records, self.btn_review, self.btn_market,
-                    self.btn_backtest, self.btn_portfolio, self.btn_hub, self.btn_data]:
+                    self.btn_backtest, self.btn_trading_system, self.btn_portfolio,
+                    self.btn_hub, self.btn_data]:
             btn.setProperty("class", "NavBtn")
             btn.setCheckable(True)
             btn.setAutoExclusive(True)
@@ -271,6 +277,7 @@ class JianMainWindow(QMainWindow):
         self.btn_review.clicked.connect(lambda: self.switch_to("review"))
         self.btn_market.clicked.connect(lambda: self.switch_to("market"))
         self.btn_backtest.clicked.connect(lambda: self.switch_to("backtest"))
+        self.btn_trading_system.clicked.connect(lambda: self.switch_to("trading_system"))
         self.btn_portfolio.clicked.connect(lambda: self.switch_to("portfolio"))
         self.btn_hub.clicked.connect(lambda: self.switch_to("hub"))
         # ★1.61 / §7-B16：统一浮窗的「📚 本页方案」区跟着**当前页 / 当前子页签**走
@@ -525,6 +532,10 @@ class JianMainWindow(QMainWindow):
     @property
     def page_backtest(self):
         return self._ensure_page("backtest")
+
+    @property
+    def page_trading_system(self):
+        return self._ensure_page("trading_system")
 
     @property
     def page_portfolio(self):
@@ -989,6 +1000,9 @@ class JianMainWindow(QMainWindow):
             data_page = self._built_pages.get("data")
             if data_page is not None and hasattr(data_page, "shutdown"):
                 data_page.shutdown()          # 先清 pending，再统一取消/等待
+            ts_page = self._built_pages.get("trading_system")
+            if ts_page is not None and hasattr(ts_page, "shutdown"):
+                ts_page.shutdown()            # 取消/等待 ETF 份额刷新线程
             self._shutdown_background_threads(on_wait=self._paint_stopping)
             super().closeEvent(event)
         finally:

@@ -37,6 +37,8 @@ class DataLakeManager:
             "kline_daily_raw": os.path.join(self.lake_root, "kline", "daily_raw"),
             # ★2.12 / ETF-LOF P1-1：场内 ETF/LOF 独立分区（不复用股票日线）。
             "etf_daily": os.path.join(self.lake_root, "etf", "daily"),
+            # ★2.30 / ETF-FLOW-TOPIC P0：ETF 份额与净值事实（与价格口径分开）。
+            "etf_share_daily": os.path.join(self.lake_root, "etf", "share_daily"),
             # ★2.15 / P4-4：期货主连/具体合约独立分区，无复权，不混 A 股。
             "futures_daily": os.path.join(self.lake_root, "futures", "daily"),
             "kline_min": os.path.join(self.lake_root, "kline", "minute"),        # 未来预留：高频分时

@@ -60,9 +60,17 @@ FUTURES_DAILY = ZoneSchema(
     optional=('amount', 'open_interest'),
 )
 
+# ★2.30 / ETF-FLOW-TOPIC P0：ETF 份额 + 净值事实（与 etf_daily 价格/成交额分区分开）
+ETF_SHARE_DAILY = ZoneSchema(
+    zone='etf_share_daily',
+    required=('date', 'shares'),
+    optional=('nav', 'nav_source', 'shares_source', 'fetched_at'),
+)
+
 SCHEMA = {
     'kline_daily': DAILY,
     'etf_daily': ETF_DAILY,
+    'etf_share_daily': ETF_SHARE_DAILY,
     'futures_daily': FUTURES_DAILY,
     # 指数日线：无 `amount`（实测 29 个文件都没有）⇒ 显式登记为 optional，不许当 required
     'index_daily': ZoneSchema('index_daily', DAILY.required, ('amount',)),

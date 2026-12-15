@@ -14,8 +14,8 @@ verified: 2026-12-15
 
 - **是什么**：PyQt6 桌面单体，期货交割单复盘 + A 股/ETF/期货行情、回测、组合。两条链路几乎不交叉。
 - **技术栈**：PyQt6 · pyqtgraph · pandas · SQLite · Parquet 数据湖 · AkShare（行情源）。
-- **代码分布**（2026-12-16 实测非空行）：`ui/` ~43.3k（148 文件）· `data/` ~12.5k（59）· `core/` ~6.2k（26）· `scripts/` ~1.6k（14）· `models/` ~0.1k · `tests/` ~19.1k（54，含旧冒烟 16.4k）。
-- **用户数据**（**不在仓库里**）：`~/.jian_data/` —— `jian_trades.db` · `preferences.json` · `portfolios.json` · `watchlist.json` · `formula_library.json` · `backtest_strategies.json` · `scan_strategies.json` · `data_lake/`（11 分区）· `logs/app.log` · `screenshots/` · `library_backups/`。
+- **代码分布**（2026-12-16 实测非空行）：`ui/` ~44.6k（154 文件）· `data/` ~13.2k（63）· `core/` ~6.8k（28）· `scripts/` ~1.6k（14）· `models/` ~0.1k · `tests/` ~19.6k（56，含旧冒烟 16.4k）。
+- **用户数据**（**不在仓库里**）：`~/.jian_data/` —— `jian_trades.db` · `preferences.json` · `portfolios.json` · `watchlist.json` · `formula_library.json` · `backtest_strategies.json` · `scan_strategies.json` · `data_lake/`（12 分区）· `etf_flow_*.json` · `logs/app.log` · `screenshots/` · `library_backups/`。
 
 ## 2. 数据流（记 4 跳就够）
 
@@ -39,7 +39,7 @@ AkShare → data/akshare_feed.py → ~/.jian_data/data_lake/*.parquet（Parquet 
 | 想知道 | 看 |
 |---|---|
 | 版本 / 下一步 / 已知债 / 已完成与待做归类 | `docs/STATUS.md`（**唯一状态源**） |
-| 哪份计划还在办（含剩余项） | `docs/plans/README.md`（当前 active 5 份：2 未开工 / 3 余尾巴或暂缓） |
+| 哪份计划还在办（含剩余项） | `docs/plans/README.md`（当前 active 6 份：3 未开工/待排期 / 3 余尾巴或暂缓） |
 | 逐文件职责 | `docs/reference/MODULE_INDEX.md`（自动生成；`CODEMAP.md` 为过期手工版） |
 | 踩过的坑（151 条 + 早期 1–70） | `docs/playbook/INDEX.md`（按关键词搜，别通读） |
 | 设计样板状态 | `design/README.md` |

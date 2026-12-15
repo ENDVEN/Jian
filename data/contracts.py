@@ -105,6 +105,11 @@ DATASETS = {
         "valuation_daily", partition="date", adjust="raw",
         required=("symbol", "date"),
         optional=("pe", "pb", "total_mktcap", "source", "fetched_at")),
+    # ★2.30 / ETF-FLOW-TOPIC P0：宽基 ETF 份额与净值事实（与 etf_daily 价格口径分开）
+    "etf_share_daily": DatasetSpec(
+        "etf_share_daily", asset_type="etf", partition="symbol", adjust="none",
+        required=("date", "shares"),
+        optional=("nav", "nav_source", "shares_source", "fetched_at")),
 }
 
 

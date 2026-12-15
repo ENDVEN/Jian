@@ -105,6 +105,12 @@ DEFAULTS = {
     #   ⚠ 口径 = 命中**天数**占比（不是家数占比）；判据唯一实现 = `core.relation_stats.gate_decision`
     #   ⚠ 合法域与交叉约束（频密闸 > 稀疏闸）在 `clamp_thresholds` 里夹，**修正必须如实回报**
     "sweep3dense": {"sparse_max": 5.0, "freq_min": 30.0, "indep_gap": 5},
+    # ★2.30 / ETF-FLOW-TOPIC：交易系统子分类顺序 + 国家队跟踪界面态
+    #   {"order": ["etf_flow", ...]}；用户可拖拽/管理排序
+    "trading_system_ui": None,
+    #   {"start_date": "", "end_date": "", "codes": [], "flow_caliber": "share_subscription",
+    #    "signal_version": "signal_v1", "lookback_days": 45}
+    "etf_flow_ui": None,
 }
 
 

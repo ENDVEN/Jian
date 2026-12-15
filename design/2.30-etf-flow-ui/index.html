@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>国家队跟踪 · 设计样式稿（2.30）</title>
+<style>
+/* ============================================================
+   Design Tokens · Light / Dark（CSS 变量）
+   - 页面/组件只消费语义 token，不直接写死 hex；
+   - Qt 落地时映射为 ui/theme.py 的 ThemeTokens + QSS 生成器。
+   ============================================================ */
+:root{
+  --bg:#F4F6FA;
+  --surface:#FFFFFF;
+  --surface-2:#F8FAFD;
+  --surface-3:#EEF3FA;
+  --border:#E2E8F1;
+  --border-strong:#CBD5E3;
+  --text:#172033;
+  --text-2:#445066;
+  --muted:#5E6B7E;
+  --faint:#647185;
+  --accent:#2457D6;
+  --accent-hover:#1D48B8;
+  --accent-soft:#EAF1FF;
+  --accent-border:#C8D8FB;
+  --positive:#167A5B;
+  --positive-soft:#E8F5EF;
+  --positive-border:#B9E0D0;
+  --negative:#C0392B;
+  --negative-soft:#FCECEA;
+  --negative-border:#F2C4BF;
+  --warning:#965A00;
+  --warning-soft:#FFF5E0;
+  --warning-border:#F0D7A6;
+  --heat:#E8590C;
+  --heat-text:#B8420A;
+  --heat-soft:#FFF1E8;
+  --heat-border:#F6CDB6;
+  --track:#EDF1F7;
+  --table-head:#F7F9FC;
+  --row-hover:#F4F8FF;
+  --row-selected:#ECF3FF;
+  --group-bg:#F1F5FB;
+  --shadow:0 8px 24px rgba(24,38,64,.06);
+  --shadow-sm:0 2px 8px rgba(24,38,64,.04);
+  --hero-grad:linear-gradient(135deg,#FFFFFF 0%,#F6F9FF 100%);
+  --tone-idle:#8B96A8;
+  --tone-quiet:#4F78C7;
+  --tone-mild:#C9861A;
+  --tone-strong:#D9651A;
+  --tone-very:#C0392B;
+  --chart-1:#2457D6;
+  --chart-2:#0E9F8A;
+  --chart-3:#7C5CFC;
+  --chart-4:#E8590C;
+}
+[data-theme="dark"]{
+  --bg:#0D1117;
+  --surface:#151C26;
+  --surface-2:#1A2330;
+  --surface-3:#212D3E;
+  --border:#273446;
+  --border-strong:#3A4A61;
+  --text:#E8EEF7;
+  --text-2:#B9C6D8;
+  --muted:#8D9BB0;
+  --faint:#7F8EA4;
+  --accent:#6EA8FF;
+  --accent-hover:#8DBBFF;
+  --accent-soft:rgba(110,168,255,.14);
+  --accent-border:rgba(110,168,255,.36);
+  --positive:#3DDC97;
+  --positive-soft:rgba(61,220,151,.12);
+  --positive-border:rgba(61,220,151,.34);
+  --negative:#FF7A7A;
+  --negative-soft:rgba(255,122,122,.12);
+  --negative-border:rgba(255,122,122,.34);
+  --warning:#F5B942;
+  --warning-soft:rgba(245,185,66,.12);
+  --warning-border:rgba(245,185,66,.34);
+  --heat:#FF9A5C;
+  --heat-text:#FF9A5C;
+  --heat-soft:rgba(255,154,92,.14);
+  --heat-border:rgba(255,154,92,.36);
+  --track:#263345;
+  --table-head:#182230;
+  --row-hover:#1B2737;
+  --row-selected:#1D3050;
+  --group-bg:#182331;
+  --shadow:0 8px 24px rgba(0,0,0,.30);
+  --shadow-sm:0 2px 8px rgba(0,0,0,.20);
+  --hero-grad:linear-gradient(135deg,#161F2B 0%,#131B26 100%);
+  --tone-idle:#8D9BB0;
+  --tone-quiet:#6EA8FF;
+  --tone-mild:#F5B942;
+  --tone-strong:#FF9A5C;
+  --tone-very:#FF7A7A;
+  --chart-1:#6EA8FF;
+  --chart-2:#3DD6C0;
+  --chart-3:#A78BFA;
+  --chart-4:#FF9A5C;
+}
+
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+  font-size:13px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  transition:background .18s ease,color .18s ease;
+}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.pos{color:var(--positive)}
+.neg{color:var(--negative)}
+.mut{color:var(--muted)}
+.dash{color:var(--faint)}
+
+/* ===== 原型预览条（不属于 Qt 页面本身） ===== */
+.proto-bar{
+  height:38px; display:flex; align-items:center; justify-content:space-between;
+  padding:0 22px; background:var(--surface-2); border-bottom:1px solid var(--border);
+  color:var(--muted); font-size:11.5px;
+}
+.proto-bar b{color:var(--text-2);font-weight:600}
+.proto-actions{display:flex;align-items:center;gap:8px}
+.proto-btn{
+  border:1px solid var(--border); background:var(--surface); color:var(--text-2);
+  border-radius:7px; padding:4px 10px; font-size:11.5px;
+}
+.proto-btn:hover{border-color:var(--accent-border);color:var(--accent)}
+
+/* ===== 页面骨架 ===== */
+.page{max-width:1420px;margin:0 auto;padding:18px 24px 26px}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:8px}
+.title-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+h1{margin:0;font-size:22px;line-height:1.25;letter-spacing:-.02em;font-weight:700}
+.subtitle{margin:5px 0 0;color:var(--muted);font-size:12.5px}
+.head-right{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.status-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.actions{display:flex;gap:8px}
+
+.pill,.chip{
+  display:inline-flex;align-items:center;gap:5px;border-radius:999px;
+  border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);
+  padding:3px 9px;font-size:11px;line-height:1.35;white-space:nowrap;
+}
+.chip.blue{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.pill.speculative{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning);font-weight:600}
+
+.btn{
+  display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:7px 12px;
+  font-size:12.5px;font-weight:600;border:1px solid var(--border);
+  background:var(--surface);color:var(--text-2);transition:all .15s ease;
+}
+.btn:hover{border-color:var(--accent-border);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+.btn svg{width:13px;height:13px;flex:0 0 auto}
+
+/* ===== 页签 ===== */
+.tabs-row{
+  display:flex;align-items:flex-end;gap:12px;border-bottom:1px solid var(--border);
+  margin:2px 0 14px;
+}
+.tabs{display:flex;align-items:center;gap:4px}
+.tab{
+  border:0;background:transparent;color:var(--muted);font-size:13px;font-weight:600;
+  padding:10px 14px 11px;border-bottom:2px solid transparent;margin-bottom:-1px;
+}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.tabs-meta{margin-left:auto;padding-bottom:9px;color:var(--faint);font-size:11px;white-space:nowrap}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+/* ===== 卡片 ===== */
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  box-shadow:var(--shadow-sm);
+}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px 9px}
+.card-title{font-size:13.5px;font-weight:700;letter-spacing:-.01em}
+.card-meta{font-size:11px;color:var(--faint);white-space:nowrap}
+
+/* ===== Hero / 评分 ===== */
+.hero{
+  display:flex;gap:20px;align-items:center;
+  background:var(--hero-grad);border:1px solid var(--border);border-radius:14px;
+  padding:16px 20px;margin-bottom:12px;box-shadow:var(--shadow-sm);
+  position:relative;overflow:hidden;
+}
+.hero::before{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
+  background:linear-gradient(180deg,var(--tone-mild),var(--heat));
+  opacity:.85;
+}
+.gauge-col{flex:0 0 148px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.gauge-label{font-size:11px;color:var(--muted);letter-spacing:.08em;font-weight:600}
+.gauge{position:relative;width:136px;height:136px;display:grid;place-items:center}
+.gauge svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.gauge .ring-bg{fill:none;stroke:var(--track);stroke-width:10;stroke-linecap:round}
+.gauge .ring-fg{fill:none;stroke:var(--gauge-color,var(--tone-mild));stroke-width:10;stroke-linecap:round;transition:stroke-dasharray .4s ease}
+.gauge-center{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;line-height:1}
+.gauge-score{font-size:36px;font-weight:750;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--text)}
+.gauge-max{margin-top:5px;font-size:11px;color:var(--faint);letter-spacing:.03em}
+.gauge-foot{font-size:10.5px;color:var(--faint)}
+.hero-body{flex:1;min-width:0}
+.verdict-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.verdict-title{font-size:24px;font-weight:750;letter-spacing:-.02em;color:var(--tone-mild);line-height:1.15}
+.hero-summary{margin:6px 0 11px;color:var(--text-2);font-size:13px;line-height:1.6;max-width:980px}
+.hero-summary b{font-weight:700;font-variant-numeric:tabular-nums}
+.components{display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:9px;max-width:760px}
+.comp{background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:7px 9px}
+.comp-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.comp-name{font-size:11px;color:var(--muted);font-weight:600}
+.comp-val{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.comp-track{height:4px;border-radius:99px;background:var(--track);margin:5px 0 4px;overflow:hidden}
+.comp-track i{display:block;height:100%;border-radius:99px}
+.comp-sub{font-size:10px;color:var(--faint)}
+.hero-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}
+.cap-chip{
+  display:inline-flex;align-items:center;border-radius:6px;padding:2px 7px;
+  font-size:10.5px;font-weight:600;background:var(--warning-soft);
+  border:1px solid var(--warning-border);color:var(--warning);
+}
+
+/* ===== 指标卡 ===== */
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.metric{padding:13px 15px 12px;min-width:0}
+.metric-label{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--muted);font-size:11.5px;font-weight:600}
+.metric-label .hint{color:var(--faint);font-weight:400;font-size:10.5px}
+.metric-value{margin-top:5px;display:flex;align-items:baseline;gap:4px;font-size:25px;font-weight:750;letter-spacing:-.03em;line-height:1.2;font-variant-numeric:tabular-nums}
+.metric-value .unit{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:0}
+.metric-foot{margin-top:4px;color:var(--faint);font-size:11px;min-height:16px}
+.metric-track{height:5px;border-radius:99px;background:var(--track);margin-top:9px;overflow:hidden}
+.metric-track i{display:block;height:100%;border-radius:99px}
+
+/* ===== 双榜 ===== */
+.rank-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.rank-list{padding:0 10px 8px}
+.rank-row{
+  display:grid;grid-template-columns:24px minmax(118px,168px) 1fr 62px;
+  align-items:center;gap:8px;padding:5px 6px;border-radius:7px;
+  border-bottom:1px solid var(--border);
+}
+.rank-row:last-child{border-bottom:0}
+.rank-row:hover{background:var(--row-hover)}
+.rank-no{font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums;text-align:right}
+.rank-name{min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.rank-name .nm{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rank-name .code{font-size:10px;color:var(--faint);font-variant-numeric:tabular-nums}
+.bar-track{height:10px;border-radius:99px;background:var(--track);overflow:hidden;min-width:60px}
+.bar-fill{height:100%;border-radius:99px;min-width:4px}
+.bar-fill.accent{background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 70%, white))}
+.bar-fill.heat{background:linear-gradient(90deg,var(--heat),color-mix(in srgb,var(--heat) 68%, white))}
+.bar-fill.pos{background:linear-gradient(90deg,var(--positive),color-mix(in srgb,var(--positive) 72%, white))}
+.bar-fill.neg{background:linear-gradient(90deg,var(--negative),color-mix(in srgb,var(--negative) 72%, white))}
+.rank-val{text-align:right;font-size:13px;font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.rank-val.accent{color:var(--accent)}
+.rank-val.heat{color:var(--heat-text)}
+.rank-val.pos{color:var(--positive)}
+.rank-val.neg{color:var(--negative)}
+.rank-legend{display:inline-flex;align-items:center;gap:5px;color:var(--faint);font-size:10.5px}
+.legend-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+
+/* ===== 表格（概览速览 + 明细共用语言） ===== */
+.table-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px 11px;flex-wrap:wrap}
+.toolbar-left{display:flex;align-items:center;gap:9px;min-width:0}
+.toolbar-left .count{font-size:11px;color:var(--faint);font-weight:500}
+.toolbar-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.search{
+  display:flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--surface-2);
+  border-radius:8px;padding:5px 9px;min-width:190px;color:var(--faint);
+}
+.search input{border:0;outline:0;background:transparent;color:var(--text);font-size:12px;width:100%}
+.search input::placeholder{color:var(--faint)}
+.search svg{width:13px;height:13px;flex:0 0 auto}
+.seg{display:inline-flex;align-items:center;gap:2px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:2px}
+.seg button{border:0;background:transparent;color:var(--muted);font-size:11.5px;padding:4px 9px;border-radius:6px;white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--surface);color:var(--accent);font-weight:700;box-shadow:var(--shadow-sm)}
+.table-wrap{border-top:1px solid var(--border);overflow:auto}
+.table-wrap.overview-scroll{max-height:none}
+.table-wrap.detail-scroll{max-height:640px}
+table.data{width:100%;border-collapse:separate;border-spacing:0;min-width:1080px;table-layout:fixed}
+table.data thead th{
+  position:sticky;top:0;z-index:2;background:var(--table-head);
+  border-bottom:1px solid var(--border);padding:8px 10px;text-align:left;
+  color:var(--muted);font-size:11px;font-weight:650;white-space:nowrap;
+  letter-spacing:.01em;
+}
+table.data thead th.num, table.data td.num{text-align:right}
+table.data td{padding:0 10px;height:44px;border-bottom:1px solid var(--border);vertical-align:middle;font-size:12px}
+table.data tbody tr:last-child td{border-bottom:0}
+table.data tbody tr.data-row:hover td{background:var(--row-hover)}
+table.data tbody tr.data-row.selected td{background:var(--row-selected)}
+table.data tbody tr.data-row.selected td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+table.data tbody tr.group-row td{
+  height:34px;background:var(--group-bg);color:var(--text-2);font-size:11.5px;font-weight:700;
+  padding:0 12px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);
+}
+.group-toggle{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font-weight:700;font-size:11.5px;padding:0}
+.group-toggle .chev{display:inline-block;width:12px;color:var(--muted);transition:transform .15s ease}
+.group-row.collapsed .chev{transform:rotate(-90deg)}
+.group-count{font-weight:500;color:var(--faint);margin-left:2px}
+.group-sum{float:right;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+.etf-cell{display:flex;align-items:center;gap:7px;min-width:0}
+.etf-name{font-size:12.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.etf-code{
+  flex:0 0 auto;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;
+  background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:1px 5px;
+}
+.cell-muted{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell-num{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.cell-num .unit{font-size:10.5px;font-weight:500;color:var(--faint);margin-left:2px}
+.ratio-cell,.flow-cell{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.micro-track{width:46px;height:5px;border-radius:99px;background:var(--track);overflow:hidden;flex:0 0 auto}
+.micro-track i{display:block;height:100%;border-radius:99px}
+.micro-track i.accent{background:var(--accent)}
+.micro-track i.heat{background:var(--heat)}
+.micro-track i.pos{background:var(--positive)}
+.micro-track i.neg{background:var(--negative)}
+.date-badge{
+  display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--muted);
+  background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:1px 6px;
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.date-badge.stale{color:var(--warning);background:var(--warning-soft);border-color:var(--warning-border);font-weight:600}
+.missing-pill{
+  display:inline-flex;align-items:center;font-size:10px;font-weight:600;border-radius:5px;
+  padding:1px 6px;color:var(--warning);background:var(--warning-soft);border:1px solid var(--warning-border);
+}
+.link-btn{border:0;background:transparent;color:var(--accent);font-size:12px;font-weight:600;padding:4px 2px}
+.link-btn:hover{text-decoration:underline}
+.table-foot{padding:9px 16px 11px;color:var(--faint);font-size:10.5px;border-top:1px solid var(--border);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+
+/* ===== 来源页 ===== */
+.source-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.source-card{padding:13px 14px}
+.source-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.source-name{font-size:12.5px;font-weight:650}
+.source-status{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:600;border-radius:999px;padding:2px 7px;background:var(--positive-soft);color:var(--positive);border:1px solid var(--positive-border)}
+.source-status.warn{background:var(--warning-soft);color:var(--warning);border-color:var(--warning-border)}
+.source-meta{font-size:11px;color:var(--muted);line-height:1.55}
+.source-meta b{color:var(--text-2);font-weight:600;font-variant-numeric:tabular-nums}
+.callout{padding:14px 16px}
+.callout h3{margin:0 0 8px;font-size:12.5px}
+.callout ul{margin:0;padding-left:18px;color:var(--text-2);font-size:12px;line-height:1.8}
+.callout code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;background:var(--surface-2);border:1px solid var(--border);border-radius:4px;padding:1px 4px;color:var(--text-2)}
+
+.page-foot{margin-top:11px;color:var(--faint);font-size:10.5px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.empty-note{padding:24px 16px;text-align:center;color:var(--muted);font-size:12px}
+
+@media (max-width:1100px){
+  .page{padding:14px 16px 22px}
+  .page-head{flex-direction:column}
+  .head-right{align-items:flex-start}
+  .status-row{justify-content:flex-start}
+  .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rank-grid{grid-template-columns:1fr}
+  .components{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .source-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <div><b>设计样式稿 · 2.30</b>　国家队跟踪（交易系统子分类）· 浅色 / 深色 token 同步</div>
+  <div class="proto-actions">
+    <button class="proto-btn" id="themeBtn">切换深色</button>
+  </div>
+</div>
+
+<main class="page">
+  <header class="page-head">
+    <div class="title-block">
+      <div class="title-line">
+        <h1>国家队跟踪</h1>
+        <span class="pill speculative">推测 · 非官方持仓</span>
+      </div>
+      <p class="subtitle">用宽基 ETF 的成交放量与真实份额净申购，推测「国家队」的承接强度；不构成投资建议。</p>
+    </div>
+    <div class="head-right">
+      <div class="status-row">
+        <span class="chip blue"><span class="dot"></span>数据截至 2026-12-15</span>
+        <span class="chip">核心覆盖 20/20</span>
+        <span class="chip">来源更新 12-16 02:26</span>
+      </div>
+      <div class="actions">
+        <button class="btn">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10.8 2.7l2.5 2.5L5.6 12.9l-3.1.6.6-3.1 7.7-7.7z"/></svg>
+          编辑池
+        </button>
+        <button class="btn primary">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.2 8a5.2 5.2 0 11-1.5-3.7M13.2 2.8v2.9h-2.9"/></svg>
+          刷新数据
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="tabs-row">
+    <nav class="tabs" aria-label="国家队跟踪页签">
+      <button class="tab on" data-tab="overview">概览</button>
+      <button class="tab" data-tab="detail">成分明细</button>
+      <button class="tab" data-tab="source">数据来源</button>
+    </nav>
+    <div class="tabs-meta">规则 signal_v1 · 0–100 · 推测标签</div>
+  </div>
+
+  <!-- ==================== 概览 ==================== -->
+  <section class="tab-panel active" id="panel-overview">
+    <section class="hero tone-mild" id="hero">
+      <div class="gauge-col">
+        <div class="gauge-label">信号强度</div>
+        <div class="gauge tone-mild" id="gauge">
+          <svg viewBox="0 0 136 136" aria-hidden="true">
+            <circle class="ring-bg" cx="68" cy="68" r="56" pathLength="100"
+                    stroke-dasharray="75 25" transform="rotate(135 68 68)"/>
+            <circle class="ring-fg" id="ringFg" cx="68" cy="68" r="56" pathLength="100"
+                    stroke-dasharray="33.75 66.25" transform="rotate(135 68 68)"/>
+          </svg>
+          <div class="gauge-center">
+            <div class="gauge-score" id="gaugeScore">45.0</div>
+            <div class="gauge-max">/ 100</div>
+          </div>
+        </div>
+        <div class="gauge-foot">规则 signal_v1</div>
+      </div>
+      <div class="hero-body">
+        <div class="verdict-line">
+          <div class="verdict-title" id="verdictTitle">小幅异动</div>
+          <span class="pill">推测标签 · 非官方持仓</span>
+        </div>
+        <p class="hero-summary" id="heroSummary"></p>
+        <div class="components" id="components"></div>
+        <div class="hero-meta">
+          <span class="cap-chip" id="capChip">封顶：放量不足 ≤ 45</span>
+          <span class="muted" style="font-size:10.5px">权重 20 / 30 / 30 / 20 · 分项贡献可解释</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics" id="metrics"></section>
+
+    <section class="rank-grid">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">放量排行榜</div>
+          <div class="card-meta">
+            <span class="rank-legend"><i class="legend-dot" style="background:var(--heat)"></i>≥1.8× 热区</span>
+            <span style="margin-left:8px">成交额 / 前 20 日均额</span>
+          </div>
+        </div>
+        <div class="rank-list" id="rankVolume"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">资金流向排行榜</div>
+          <div class="card-meta">份额净申购（亿元）· 正值 = 净申购</div>
+        </div>
+        <div class="rank-list" id="rankFlow"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">核心池速览</div>
+          <div class="card-meta" style="margin-top:2px">按成交额前 6 · 共 20 只核心成分</div>
+        </div>
+        <button class="link-btn" id="toDetailBtn">查看全部明细 →</button>
+      </div>
+      <div class="table-wrap overview-scroll">
+        <table class="data" id="snapshotTable">
+          <colgroup>
+            <col style="width:22%"><col style="width:14%"><col style="width:13%">
+            <col style="width:15%"><col style="width:11%"><col style="width:11%"><col style="width:14%">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>成分</th><th class="num">成交额(亿)</th><th class="num">较20日均</th>
+              <th class="num">份额净申购(亿)</th><th class="num">涨跌</th>
+              <th class="num">份额(亿份)</th><th class="num">数据日期</th>
+            </tr>
+          </thead>
+          <tbody id="snapshotBody"></tbody>
+        </table>
+      </div>
+      <div class="table-foot">
+        <span>份额净申购 = Δ份额 × 净值；缺净值时退回收盘价并标注。</span>
+        <span>主动净买入仅最新交易日可得，作为可选确认项，不进主评分。</span>
+      </div>
+    </section>
+
+    <div class="page-foot">
+      <span>口径：上交所份额按交易日查询；深交所份额按 90 天分块，存在 T+1 发布时滞，概览使用共同可得日。</span>
+      <span>所有判断由公开量价与份额数据推算，不构成投资建议。</span>
+    </div>
+  </section>
+
+  <!-- ==================== 成分明细 ==================== -->
+  <section class="tab-panel" id="panel-detail">
+    <section class="card">
+      <div class="table-toolbar">
+        <div class="toolbar-left">
+          <div class="card-title">成分明细</div>
+          <span class="count" id="detailCount">24 只</span>
+          <span class="pill">只读</span>
+        </div>
+        <div class="toolbar-right">
+          <label class="search">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4L14 14"/></svg>
+            <input id="searchInput" type="search" placeholder="搜索代码 / 名称 / 指数">
+          </label>
+          <div class="seg" id="groupSeg">
+            <button class="on" data-group="all">全部 24</button>
+            <button data-group="core">核心 20</button>
+            <button data-group="extended">扩展 4</button>
+            <button data-group="user">自选 0</button>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap detail-scroll">
+        <table class="data" id="detailTable">
+          <colgroup>
+            <col style="width:17%"><col style="width:9%"><col style="width:8%">
+            <col style="width:8%"><col style="width:11%"><col style="width:9%">
+            <col style="width:8%"><col style="width:9%"><col style="width:11%"><col style="width:10%">
+          </colgroup>
+          <thead>
+            <tr>
+              <th>成分</th>
+              <th>跟踪指数</th>
+              <th class="num">规模(亿)</th>
+              <th class="num">成交额(亿)</th>
+              <th class="num">较20日均</th>
+              <th class="num">主动净买入(亿)</th>
+              <th class="num">涨跌</th>
+              <th class="num">份额(亿份)</th>
+              <th class="num">份额净申购(亿)</th>
+              <th class="num">数据日期</th>
+            </tr>
+          </thead>
+          <tbody id="detailBody"></tbody>
+        </table>
+      </div>
+      <div class="table-foot">
+        <span>缺失字段显示 —，不补 0；深交所份额未更新时标「旧」。</span>
+        <span>点击行可选中；表头可排序 / 筛选 / 导出在后续版本接入。</span>
+      </div>
+    </section>
+  </section>
+
+  <!-- ==================== 数据来源 ==================== -->
+  <section class="tab-panel" id="panel-source">
+    <div class="source-grid" id="sourceGrid"></div>
+    <section class="card callout">
+      <h3>口径与诚实边界</h3>
+      <ul>
+        <li><b>份额净申购（主口径）</b>：<code>(期末份额 − 期初份额) × 净值</code>；净值缺失时退回收盘价并在明细中标注。</li>
+        <li><b>主动净买入（可选确认）</b>：<code>(外盘 − 内盘) × 100份 × 现价</code>；仅最新交易日可得，无源显示 <code>—</code>，不进入主评分。</li>
+        <li><b>共同可得日</b>：上交所份额按交易日查询；深交所份额按 90 天分块，存在 T+1 发布时滞；若深交所尚未更新，概览使用双方共同可得日，不补 0、不混日期。</li>
+        <li><b>推测标签</b>：评分衡量“疑似国家队 / 宽基异动”的护盘承接强度，不是官方持仓，也不预测涨跌。</li>
+      </ul>
+    </section>
+  </section>
+</main>
+
+<script>
+/* ==================== 演示数据（与截图/真实字段同构；非真实投资建议） ==================== */
+const SUMMARY = {
+  score: 45.0, verdict: "小幅异动", tone: "mild",
+  totalAmount: 359.5, avg20Amount: 590.0, volumeRatio: 0.61,
+  activeNetBuy: 47.2, weightedPct: 0.10,
+  netSub: 83.8, netSubRatio: 23.3, netSub20: 28.9, persistence: 5,
+  components: [
+    {key:"V", name:"V 放量", value:8, weight:"20%", color:"var(--accent)"},
+    {key:"F", name:"F 当日净申购", value:100, weight:"30%", color:"var(--positive)"},
+    {key:"P", name:"P 持续广度", value:100, weight:"30%", color:"var(--positive)"},
+    {key:"C", name:"C 逆势承接", value:0, weight:"20%", color:"var(--faint)"}
+  ],
+  caps: ["放量不足 ≤ 45"],
+  heroSummary: "放量 0.61×、份额净申购 +83.8 亿（占成交额 +23.3%），20 日 +28.9%，近 5 日 5/5 天净申购；但成交额未放大，暂未形成强信号。"
+};
+
+const POOL = [
+  {code:"510300",name:"沪深300ETF华泰柏瑞",index:"沪深300",group:"core",shares:599.32,mktcap:2435.6,amount:71.6,avg20:137.7,ratio:0.52,active:9.80,pct:0.26,netSub:4.94,date:"2026-12-15"},
+  {code:"588080",name:"科创50ETF易方达",index:"科创50",group:"core",shares:588.40,mktcap:882.6,amount:60.9,avg20:55.9,ratio:1.09,active:16.90,pct:0.73,netSub:27.17,date:"2026-12-15"},
+  {code:"560010",name:"中证1000ETF广发",index:"中证1000",group:"core",shares:152.30,mktcap:265.4,amount:35.4,avg20:17.8,ratio:1.99,active:8.60,pct:0.47,netSub:21.34,date:"2026-12-15"},
+  {code:"159922",name:"中证500ETF嘉实",index:"中证500",group:"core",shares:128.60,mktcap:337.7,amount:33.7,avg20:13.9,ratio:2.43,active:6.20,pct:0.61,netSub:15.29,date:"2026-12-15"},
+  {code:"510500",name:"中证500ETF南方",index:"中证500",group:"core",shares:196.80,mktcap:590.4,amount:30.2,avg20:48.7,ratio:0.62,active:4.10,pct:0.18,netSub:7.24,date:"2026-12-15"},
+  {code:"510310",name:"沪深300ETF易方达",index:"沪深300",group:"core",shares:312.50,mktcap:1260.4,amount:15.2,avg20:23.8,ratio:0.64,active:1.80,pct:0.21,netSub:0.64,date:"2026-12-15"},
+  {code:"159915",name:"创业板ETF易方达",index:"创业板指",group:"core",shares:627.47,mktcap:1472.4,amount:10.9,avg20:22.2,ratio:0.49,active:-3.39,pct:-0.12,netSub:0.87,date:"2026-12-14",stale:true},
+  {code:"512100",name:"中证1000ETF南方",index:"中证1000",group:"core",shares:96.40,mktcap:142.6,amount:9.8,avg20:13.8,ratio:0.71,active:0.20,pct:0.32,netSub:0.68,date:"2026-12-15"},
+  {code:"159845",name:"中证1000ETF华夏",index:"中证1000",group:"core",shares:74.20,mktcap:112.5,amount:9.6,avg20:12.5,ratio:0.77,active:0.10,pct:0.35,netSub:2.26,date:"2026-12-15"},
+  {code:"159629",name:"中证1000ETF富国",index:"中证1000",group:"core",shares:68.90,mktcap:103.8,amount:9.2,avg20:9.8,ratio:0.94,active:0.05,pct:0.29,netSub:0.76,date:"2026-12-15"},
+  {code:"159901",name:"深证100ETF易方达",index:"深证100",group:"core",shares:52.60,mktcap:148.2,amount:8.6,avg20:11.5,ratio:0.75,active:-0.30,pct:0.15,netSub:0.52,date:"2026-12-15"},
+  {code:"510230",name:"金融ETF国泰",index:"上证180金融",group:"core",shares:41.80,mktcap:63.7,amount:8.2,avg20:11.4,ratio:0.72,active:-0.50,pct:-0.08,netSub:0.41,date:"2026-12-15"},
+  {code:"515800",name:"中证800ETF汇添富",index:"中证800",group:"core",shares:38.50,mktcap:49.3,amount:7.8,avg20:12.6,ratio:0.62,active:-0.20,pct:0.12,netSub:0.33,date:"2026-12-15"},
+  {code:"588050",name:"科创50ETF工银",index:"科创50",group:"core",shares:72.60,mktcap:88.9,amount:7.6,avg20:12.3,ratio:0.62,active:0.30,pct:0.65,netSub:0.28,date:"2026-12-15"},
+  {code:"510050",name:"上证50ETF华夏",index:"上证50",group:"core",shares:318.40,mktcap:997.6,amount:7.4,avg20:12.8,ratio:0.58,active:1.50,pct:0.05,netSub:0.22,date:"2026-12-15"},
+  {code:"510330",name:"沪深300ETF华夏",index:"沪深300",group:"core",shares:246.20,mktcap:971.5,amount:7.2,avg20:12.6,ratio:0.57,active:0.80,pct:0.19,netSub:0.19,date:"2026-12-15"},
+  {code:"159919",name:"沪深300ETF嘉实",index:"沪深300",group:"core",shares:218.70,mktcap:861.3,amount:7.0,avg20:12.7,ratio:0.55,active:0.70,pct:0.22,netSub:0.15,date:"2026-12-15"},
+  {code:"512500",name:"中证500ETF华夏",index:"中证500",group:"core",shares:84.30,mktcap:251.7,amount:6.8,avg20:8.3,ratio:0.82,active:0.60,pct:0.24,netSub:0.31,date:"2026-12-15"},
+  {code:"510180",name:"上证180ETF华安",index:"上证180",group:"core",shares:42.50,mktcap:163.2,amount:6.4,avg20:12.5,ratio:0.51,active:0.40,pct:0.03,netSub:0.11,date:"2026-12-15"},
+  {code:"159952",name:"创业板ETF广发",index:"创业板指",group:"core",shares:98.60,mktcap:231.5,amount:6.0,avg20:12.5,ratio:0.48,active:-0.45,pct:-0.15,netSub:0.09,date:"2026-12-15"},
+  {code:"588000",name:"科创50ETF华夏",index:"科创50",group:"extended",shares:684.20,mktcap:1026.3,amount:18.2,avg20:31.4,ratio:0.58,active:null,pct:0.68,netSub:0.21,date:"2026-12-15"},
+  {code:"512050",name:"A500ETF华夏",index:"中证A500",group:"extended",shares:142.80,mktcap:160.4,amount:8.6,avg20:18.7,ratio:0.46,active:null,pct:0.11,netSub:0.12,date:"2026-12-15"},
+  {code:"159338",name:"中证A500ETF国泰",index:"中证A500",group:"extended",shares:96.50,mktcap:108.4,amount:7.9,avg20:17.9,ratio:0.44,active:null,pct:0.09,netSub:0.08,date:"2026-12-14",stale:true},
+  {code:"159339",name:"A500ETF银华",index:"中证A500",group:"extended",shares:78.30,mktcap:87.9,amount:6.8,avg20:16.2,ratio:0.42,active:null,pct:0.07,netSub:0.05,date:"2026-12-15"}
+];
+
+const SOURCES = [
+  {name:"上交所 ETF 份额", status:"正常", statusCls:"", date:"2026-12-15", rows:"21 个交易日", note:"按交易日查询；只保留池内代码"},
+  {name:"深交所 ETF 份额", status:"正常", statusCls:"", date:"2026-12-14", rows:"21 个交易日", note:"90 天分块；存在 T+1 发布时滞"},
+  {name:"东财历史净值", status:"正常", statusCls:"", date:"2026-12-15", rows:"24/24 只", note:"每页 20 行；缺净值退回收盘价"},
+  {name:"新浪 ETF 日线", status:"正常", statusCls:"", date:"2026-12-15", rows:"24/24 只", note:"含成交额；本地前复权"},
+  {name:"腾讯行情快照", status:"可选", statusCls:"warn", date:"2026-12-15", rows:"24 只", note:"外盘/内盘推算；仅最新交易日"},
+  {name:"ETF 池", status:"正常", statusCls:"", date:"2026-12-15", rows:"24 只（核心 20 · 扩展 4）", note:"可编辑：添加 / 删除 / 改分组"}
+];
+
+const state = {theme:"light", tab:"overview", group:"all", query:"", collapsed:new Set()};
+const $ = (s, root=document) => root.querySelector(s);
+const $$ = (s, root=document) => Array.from(root.querySelectorAll(s));
+
+function fmt(v, digits=1, signed=false){
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+  const n = Number(v);
+  const sign = signed && n > 0 ? "+" : "";
+  return sign + n.toFixed(digits);
+}
+function fmtSigned(v, digits=1){ return v === null || v === undefined ? "—" : (v > 0 ? "+" : (v < 0 ? "−" : "")) + Math.abs(Number(v)).toFixed(digits); }
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c])); }
+function toneClass(tone){ return "tone-" + tone; }
+
+function renderHero(){
+  const s = SUMMARY;
+  $("#gaugeScore").textContent = s.score.toFixed(1);
+  const arc = (s.score * 0.75).toFixed(2);
+  $("#ringFg").setAttribute("stroke-dasharray", arc + " " + (100 - Number(arc)).toFixed(2));
+  $("#verdictTitle").textContent = s.verdict;
+  $("#hero").className = "hero " + toneClass(s.tone);
+  $("#gauge").className = "gauge " + toneClass(s.tone);
+  $("#heroSummary").innerHTML = s.heroSummary
+    .replace("+83.8 亿", '<b class="pos">+83.8 亿</b>')
+    .replace("+23.3%", '<b class="pos">+23.3%</b>')
+    .replace("+28.9%", '<b class="pos">+28.9%</b>');
+  $("#capChip").textContent = "封顶：" + s.caps.join(" / ");
+  $("#components").innerHTML = s.components.map(c => `
+    <div class="comp" title="分项贡献 ${c.value}/100，权重 ${c.weight}">
+      <div class="comp-head"><span class="comp-name">${esc(c.name)}</span><span class="comp-val">${c.value}</span></div>
+      <div class="comp-track"><i style="width:${Math.max(2,c.value)}%;background:${c.color}"></i></div>
+      <div class="comp-sub">权重 ${c.weight}</div>
+    </div>`).join("");
+}
+
+function renderMetrics(){
+  const s = SUMMARY;
+  const cards = [
+    {label:"合计成交额", hint:"核心 20 只", value:`${fmt(s.totalAmount,1)}`, unit:"亿", foot:`20 日均 ${fmt(s.avg20Amount,0)} 亿`, pct:Math.min(100, s.totalAmount/(s.avg20Amount*2)*100), color:"var(--accent)", cls:""},
+    {label:"放量倍数", hint:"阈值 1.8×", value:fmt(s.volumeRatio,2), unit:"×", foot:"1.8× 以上视为强信号", pct:Math.min(100, s.volumeRatio/3*100), color:"var(--accent)", cls:""},
+    {label:"主动净买入", hint:"可选 · 最新日", value:fmtSigned(s.activeNetBuy,1), unit:"亿", foot:"外盘−内盘推算 · 不进主评分", pct:Math.min(100, Math.abs(s.activeNetBuy)/80*100), color:"var(--positive)", cls:"pos"},
+    {label:"池内加权涨跌", hint:"规模加权", value:fmtSigned(s.weightedPct,2), unit:"%", foot:"按份额 × 收盘价加权", pct:Math.min(100, Math.abs(s.weightedPct)/5*100), color:"var(--positive)", cls:"pos"}
+  ];
+  $("#metrics").innerHTML = cards.map(c => `
+    <div class="card metric">
+      <div class="metric-label"><span>${esc(c.label)}</span><span class="hint">${esc(c.hint)}</span></div>
+      <div class="metric-value ${c.cls}">${c.value}<span class="unit">${c.unit}</span></div>
+      <div class="metric-foot">${esc(c.foot)}</div>
+      <div class="metric-track"><i style="width:${c.pct.toFixed(1)}%;background:${c.color}"></i></div>
+    </div>`).join("");
+}
+
+function renderRanks(){
+  const core = POOL.filter(x => x.group === "core");
+  const vol = [...core].sort((a,b) => b.ratio - a.ratio).slice(0,10);
+  const flow = [...core].sort((a,b) => Math.abs(b.netSub) - Math.abs(a.netSub)).slice(0,10);
+  const volMax = Math.max(2.5, ...vol.map(x => x.ratio));
+  $("#rankVolume").innerHTML = vol.map((x,i) => {
+    const hot = x.ratio >= 1.8;
+    const cls = hot ? "heat" : "accent";
+    return `<div class="rank-row" title="${esc(x.name)}（${x.code}）· 成交额 ${fmt(x.amount,1)} 亿 / 前20日均 ${fmt(x.avg20,1)} 亿">
+      <span class="rank-no">${String(i+1).padStart(2,"0")}</span>
+      <div class="rank-name"><span class="nm">${esc(x.name)}</span><span class="code">${x.code}</span></div>
+      <div class="bar-track"><div class="bar-fill ${cls}" style="width:${Math.max(2,x.ratio/volMax*100).toFixed(1)}%"></div></div>
+      <span class="rank-val ${cls}">${x.ratio.toFixed(2)}×</span>
+    </div>`;
+  }).join("");
+  const flowMax = Math.max(...flow.map(x => Math.abs(x.netSub)), 1);
+  $("#rankFlow").innerHTML = flow.map((x,i) => {
+    const cls = x.netSub >= 0 ? "pos" : "neg";
+    return `<div class="rank-row" title="${esc(x.name)}（${x.code}）· 份额净申购 ${fmtSigned(x.netSub,2)} 亿">
+      <span class="rank-no">${String(i+1).padStart(2,"0")}</span>
+      <div class="rank-name"><span class="nm">${esc(x.name)}</span><span class="code">${x.code}</span></div>
+      <div class="bar-track"><div class="bar-fill ${cls}" style="width:${Math.max(2,Math.abs(x.netSub)/flowMax*100).toFixed(1)}%"></div></div>
+      <span class="rank-val ${cls}">${fmtSigned(x.netSub,2)}亿</span>
+    </div>`;
+  }).join("");
+}
+
+function ratioCell(x){
+  if (x.ratio === null || x.ratio === undefined) return `<span class="dash">—</span>`;
+  const hot = x.ratio >= 1.8;
+  const cls = hot ? "heat" : "accent";
+  const w = Math.min(100, x.ratio/2.5*100);
+  return `<div class="ratio-cell"><span class="cell-num ${hot ? "pos" : ""}" style="${hot ? "color:var(--heat-text)" : ""}">${x.ratio.toFixed(2)}×</span><span class="micro-track"><i class="${cls}" style="width:${Math.max(4,w).toFixed(1)}%"></i></span></div>`;
+}
+function flowCell(x, maxAbs){
+  if (x.netSub === null || x.netSub === undefined) return `<span class="dash">—</span>`;
+  const cls = x.netSub >= 0 ? "pos" : "neg";
+  const w = Math.min(100, Math.abs(x.netSub)/(maxAbs || 1)*100);
+  return `<div class="flow-cell"><span class="cell-num ${cls}">${fmtSigned(x.netSub,2)}</span><span class="micro-track"><i class="${cls}" style="width:${Math.max(4,w).toFixed(1)}%"></i></span></div>`;
+}
+function etfCell(x){
+  return `<div class="etf-cell"><span class="etf-name">${esc(x.name)}</span><span class="etf-code">${x.code}</span></div>`;
+}
+function dateCell(x){
+  const short = x.date.slice(5);
+  return x.stale
+    ? `<span class="date-badge stale" title="深交所份额尚未更新，使用最近可得日">${short} · 旧</span>`
+    : `<span class="date-badge">${short}</span>`;
+}
+
+function renderSnapshot(){
+  const core = POOL.filter(x => x.group === "core").sort((a,b) => b.amount - a.amount).slice(0,6);
+  const maxFlow = Math.max(...POOL.map(x => Math.abs(x.netSub || 0)), 1);
+  $("#snapshotBody").innerHTML = core.map(x => {
+    const pctCls = x.pct > 0 ? "pos" : (x.pct < 0 ? "neg" : "mut");
+    return `<tr class="data-row">
+      <td>${etfCell(x)}</td>
+      <td class="num"><span class="cell-num">${fmt(x.amount,1)}</span></td>
+      <td>${ratioCell(x)}</td>
+      <td>${flowCell(x, maxFlow)}</td>
+      <td class="num"><span class="cell-num ${pctCls}">${fmtSigned(x.pct,2)}%</span></td>
+      <td class="num"><span class="cell-num">${fmt(x.shares,2)}</span></td>
+      <td class="num">${dateCell(x)}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderDetail(){
+  const groups = [
+    {key:"core", label:"核心关注"},
+    {key:"extended", label:"扩展观察"},
+    {key:"user", label:"用户自选"}
+  ];
+  const q = state.query.trim().toLowerCase();
+  const rows = POOL.filter(x => {
+    if (state.group !== "all" && x.group !== state.group) return false;
+    if (!q) return true;
+    return (x.name + " " + x.code + " " + x.index).toLowerCase().includes(q);
+  });
+  const maxFlow = Math.max(...POOL.map(x => Math.abs(x.netSub || 0)), 1);
+  const visible = rows.length;
+  const allVisible = POOL.filter(x => state.group === "all" || x.group === state.group).length;
+  $("#detailCount").textContent = visible === allVisible ? `${visible} 只` : `${visible} / ${allVisible} 只`;
+  let html = "";
+  for (const g of groups){
+    const grows = rows.filter(x => x.group === g.key);
+    if (g.key === "user" && grows.length === 0 && state.group !== "user") continue;
+    const collapsed = state.collapsed.has(g.key);
+    const sumAmt = grows.reduce((s,x) => s + (x.amount || 0), 0);
+    const sumFlow = grows.reduce((s,x) => s + (x.netSub || 0), 0);
+    html += `<tr class="group-row ${collapsed ? "collapsed" : ""}" data-group-row="${g.key}">
+      <td colspan="10">
+        <button class="group-toggle" data-group-toggle="${g.key}">
+          <span class="chev">▾</span>${g.label}<span class="group-count">${grows.length} 只</span>
+        </button>
+        <span class="group-sum">成交额 ${fmt(sumAmt,1)} 亿 · 份额净申购 ${fmtSigned(sumFlow,1)} 亿</span>
+      </td>
+    </tr>`;
+    if (collapsed) continue;
+    if (grows.length === 0){
+      html += `<tr class="data-row"><td colspan="10"><div class="empty-note">暂无成分；可在「编辑池」中添加。</div></td></tr>`;
+      continue;
+    }
+    for (const x of grows){
+      const pctCls = x.pct > 0 ? "pos" : (x.pct < 0 ? "neg" : "mut");
+      const active = x.active === null || x.active === undefined
+        ? `<span class="dash">—</span>`
+        : `<span class="cell-num ${x.active >= 0 ? "pos" : "neg"}">${fmtSigned(x.active,2)}</span>`;
+      const selected = x.code === "510300" ? " selected" : "";
+      const ratioTextCls = x.ratio >= 1.8 ? "pos" : "";
+      html += `<tr class="data-row${selected}" data-code="${x.code}">
+        <td>${etfCell(x)}</td>
+        <td><span class="cell-muted">${esc(x.index)}</span></td>
+        <td class="num"><span class="cell-num">${fmt(x.mktcap,1)}</span></td>
+        <td class="num"><span class="cell-num">${fmt(x.amount,1)}</span></td>
+        <td>${ratioCell(x)}</td>
+        <td class="num">${active}</td>
+        <td class="num"><span class="cell-num ${pctCls}">${fmtSigned(x.pct,2)}%</span></td>
+        <td class="num"><span class="cell-num">${fmt(x.shares,2)}</span></td>
+        <td>${flowCell(x, maxFlow)}</td>
+        <td class="num">${dateCell(x)}</td>
+      </tr>`;
+    }
+  }
+  $("#detailBody").innerHTML = html || `<tr><td colspan="10"><div class="empty-note">没有匹配的成分，试试其他关键词或分组。</div></td></tr>`;
+  bindDetailEvents();
+}
+
+function bindDetailEvents(){
+  $$("#detailBody tr.data-row").forEach(tr => {
+    tr.addEventListener("click", () => {
+      $$("#detailBody tr.data-row.selected").forEach(r => r.classList.remove("selected"));
+      tr.classList.add("selected");
+    });
+  });
+  $$("#detailBody [data-group-toggle]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      const key = btn.getAttribute("data-group-toggle");
+      if (state.collapsed.has(key)) state.collapsed.delete(key);
+      else state.collapsed.add(key);
+      renderDetail();
+    });
+  });
+}
+
+function renderSources(){
+  $("#sourceGrid").innerHTML = SOURCES.map(s => `
+    <div class="card source-card">
+      <div class="source-top">
+        <span class="source-name">${esc(s.name)}</span>
+        <span class="source-status ${s.statusCls}">${esc(s.status)}</span>
+      </div>
+      <div class="source-meta">
+        数据截至 <b>${esc(s.date)}</b><br>
+        ${esc(s.rows)}<br>
+        ${esc(s.note)}
+      </div>
+    </div>`).join("");
+}
+
+function switchTab(tab){
+  state.tab = tab;
+  $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  $$(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + tab));
+}
+
+function setTheme(theme){
+  state.theme = theme;
+  document.documentElement.setAttribute("data-theme", theme);
+  $("#themeBtn").textContent = theme === "dark" ? "切换浅色" : "切换深色";
+}
+
+function init(){
+  renderHero();
+  renderMetrics();
+  renderRanks();
+  renderSnapshot();
+  renderDetail();
+  renderSources();
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("theme") === "dark") setTheme("dark");
+  if (params.get("tab")) switchTab(params.get("tab"));
+
+  $$(".tab").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  $("#toDetailBtn").addEventListener("click", () => switchTab("detail"));
+  $("#themeBtn").addEventListener("click", () => setTheme(state.theme === "dark" ? "light" : "dark"));
+  $$("#groupSeg button").forEach(b => b.addEventListener("click", () => {
+    state.group = b.dataset.group;
+    $$("#groupSeg button").forEach(x => x.classList.toggle("on", x === b));
+    renderDetail();
+  }));
+  $("#searchInput").addEventListener("input", e => {
+    state.query = e.target.value || "";
+    renderDetail();
+  });
+}
+init();
+</script>
+</body>
+</html>

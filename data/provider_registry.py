@@ -35,6 +35,15 @@ PROVIDERS = (
                  "unavailable", "2026-11-04 实测 502 Bad Gateway"),
     ProviderSpec("baostock", ("bar_daily",), "anon", "per_symbol",
                  "not_installed", "未安装；候选源，待引入后实测"),
+    # ★2.30 / ETF-FLOW-TOPIC P1：实测可用（2026-12-16）
+    ProviderSpec("sse_official", ("etf_share_daily",), "anon", "date", "measured",
+                 "上交所 ETF 份额按日期查询；实测 2020+ 历史可查"),
+    ProviderSpec("szse_official", ("etf_share_daily",), "anon", "range", "measured",
+                 "深交所 ETF 份额报表；单次约 120 天上限，按 90 天分块"),
+    ProviderSpec("eastmoney_fund", ("etf_nav_daily",), "anon", "per_symbol", "measured",
+                 "天天基金历史净值（每页 20 行，直连可用）"),
+    ProviderSpec("tencent_quote", ("etf_flow_quote",), "anon", "batch", "measured",
+                 "外盘/内盘 + 最新价；仅最新交易日，作可选确认项"),
 )
 
 
