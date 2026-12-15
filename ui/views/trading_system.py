@@ -13,28 +13,33 @@ from PyQt6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QListWidget,
                              QVBoxLayout, QWidget)
 
 from core.preferences import preferences
+from ui.theme import theme_tokens
 from ui.views.etf_flow import EtfFlowView
+from ui.widgets.etf_flow_parts import qss_color
 
 __all__ = ["TradingSystemView", "PREF_KEY"]
 
 PREF_KEY = "trading_system_ui"
 
-_TAB_QSS = """
-QTabWidget::pane { border: none; background: transparent; top: -1px; }
-QTabBar { background: transparent; }
-QTabBar::tab { background: transparent; color: #8A94A6; font-size: 14px;
-               font-weight: bold; padding: 10px 22px; border: none;
-               border-bottom: 2px solid transparent; margin-right: 4px; }
-QTabBar::tab:hover { color: #1976D2; }
-QTabBar::tab:selected { color: #1976D2; border-bottom: 2px solid #1976D2; }
-QLabel#TsTitle { font-size: 18px; font-weight: 700; color: #1F2A3A; }
-QLabel#TsSub { font-size: 12px; color: #7D8795; }
-QPushButton#TsGhost { background: #FFFFFF; color: #334052; border: 1px solid #D9E0EA;
-    border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600; }
-QPushButton#TsGhost:hover { border-color: #A9C7EA; color: #1976D2; }
-QDialog#TsOrderDlg { background: #F7F9FC; }
-QListWidget { background: #FFFFFF; border: 1px solid #E7EAF0; border-radius: 8px;
-    padding: 4px; }
+
+def _build_qss() -> str:
+    t = theme_tokens()
+    c = {k: qss_color(v) for k, v in t.as_dict().items() if isinstance(v, str)}
+    return f"""
+QTabWidget::pane {{ border: none; background: transparent; top: -1px; }}
+QTabBar {{ background: transparent; }}
+QTabBar::tab {{ background: transparent; color: {c['muted']}; font-size: 13px;
+               font-weight: 600; padding: 10px 14px 11px; border: none;
+               border-bottom: 2px solid transparent; margin-right: 2px; }}
+QTabBar::tab:hover {{ color: {c['text']}; }}
+QTabBar::tab:selected {{ color: {c['accent']}; border-bottom: 2px solid {c['accent']}; }}
+QPushButton#TsGhost {{ background: {c['surface']}; color: {c['text_secondary']};
+    border: 1px solid {c['border']}; border-radius: 8px; padding: 5px 10px;
+    font-size: 11.5px; font-weight: 600; }}
+QPushButton#TsGhost:hover {{ border-color: {c['accent_border']}; color: {c['accent']}; }}
+QDialog#TsOrderDlg {{ background: {c['bg']}; }}
+QListWidget {{ background: {c['surface']}; border: 1px solid {c['border']};
+    border-radius: 8px; padding: 4px; }}
 """
 
 
@@ -50,7 +55,7 @@ class _OrderDialog(QDialog):
         self.setObjectName("TsOrderDlg")
         self.setWindowTitle("管理交易系统子分类")
         self.setMinimumSize(380, 360)
-        self.setStyleSheet(_TAB_QSS)
+        self.setStyleSheet(_build_qss())
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
@@ -116,7 +121,7 @@ class TradingSystemView(QWidget):
     def __init__(self, main_win=None, subpages=None):
         super().__init__()
         self.main_win = main_win
-        self.setStyleSheet(_TAB_QSS)
+        self.setStyleSheet(_build_qss())
         raw_specs = list(subpages) if subpages is not None else _default_specs(main_win)
         self._specs = [(str(sid), str(title), builder)
                        for sid, title, builder in raw_specs]
@@ -130,24 +135,7 @@ class TradingSystemView(QWidget):
 
         root = QVBoxLayout(self)
         root.setContentsMargins(2, 2, 6, 0)
-        root.setSpacing(6)
-        head = QHBoxLayout()
-        hv = QVBoxLayout()
-        hv.setSpacing(1)
-        title = QLabel("交易系统")
-        title.setObjectName("TsTitle")
-        hv.addWidget(title)
-        sub = QLabel("可扩展的交易系统工作台；子分类顺序可拖拽或管理弹窗调整。")
-        sub.setObjectName("TsSub")
-        hv.addWidget(sub)
-        head.addLayout(hv, 1)
-        self.btn_manage = QPushButton("管理排序")
-        self.btn_manage.setObjectName("TsGhost")
-        self.btn_manage.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_manage.setToolTip("调整交易系统子分类先后顺序（也支持拖拽页签）")
-        self.btn_manage.clicked.connect(self.manage_order)
-        head.addWidget(self.btn_manage, 0, Qt.AlignmentFlag.AlignTop)
-        root.addLayout(head)
+        root.setSpacing(4)
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
@@ -155,6 +143,13 @@ class TradingSystemView(QWidget):
         self.tabs.tabBar().setExpanding(False)
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.tabs.tabBar().tabMoved.connect(self._on_tab_moved)
+        # 子分类管理入口：移到页签栏右侧（子分类 >1 才显示），不再占页面头部
+        self.btn_manage = QPushButton("管理排序")
+        self.btn_manage.setObjectName("TsGhost")
+        self.btn_manage.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_manage.setToolTip("调整交易系统子分类先后顺序（也支持拖拽页签）")
+        self.btn_manage.clicked.connect(self.manage_order)
+        self.tabs.setCornerWidget(self.btn_manage, Qt.Corner.TopRightCorner)
         root.addWidget(self.tabs, 1)
         self._rebuild_tabs(self._order)
 
@@ -200,6 +195,13 @@ class TradingSystemView(QWidget):
             self.tabs.setCurrentIndex(self._order.index(current_id))
         elif self._order:
             self.tabs.setCurrentIndex(0)
+        self._update_chrome()
+
+    def _update_chrome(self) -> None:
+        """只有一个子分类时隐藏页签栏与管理排序，让「国家队跟踪」直接置顶。"""
+        multi = self.tabs.count() > 1
+        self.tabs.tabBar().setVisible(multi)
+        self.btn_manage.setVisible(multi)
 
     def _current_id_from_tabs(self) -> list[str]:
         out = []
@@ -252,6 +254,17 @@ class TradingSystemView(QWidget):
                 w.refresh_page()
             except Exception:  # noqa: BLE001
                 pass
+
+    def apply_theme(self) -> None:
+        """主题切换预留：刷新容器与子页 token 化样式。"""
+        self.setStyleSheet(_build_qss())
+        for page in self._pages.values():
+            fn = getattr(page, "apply_theme", None)
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def shutdown(self) -> None:
         for page in self._pages.values():

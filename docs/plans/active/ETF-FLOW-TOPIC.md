@@ -9,7 +9,7 @@ verified: 2026-12-16
 # 宽基 ETF 份额专题 · 后续更新计划
 
 > **现状（2026-12-16 核对）**：**M1 首期已实现（工作区，待用户实机验收）**；用户已拍板入口/数据口径/自研评分 v1/默认池/首期范围（§9、§13）；数据源验证 spike 已完成（§12）；实施记录见 §14。M2（②-⑤）待验收后推进。
-> **2026-12-16 UI 追加**：用户反馈国家队跟踪子页面设计需重做（仪表重叠/排行榜条弱/顶部交易系统占版面/明细表像 Excel），样式稿见 `design/2.30-etf-flow-ui/`（浅/深色截图 + README）。**用户 2026-12-16 已确认设计语言**：① 放量热区用暖橙；② 概览保留核心池速览前 6 行 + 查看全部链接；③ 页签改为「概览 / 成分明细 / 数据来源」；④ 明细表用 `QTableView + model + delegate` 重做；⑤ 全局深色 S2-3 另立项（`THEME-DARK.md`，排在 DATA-PACK 之后），本期只做 token 层与页面 token 化；⑥ 管理排序移到页签栏右侧（子分类 >1 时显示）。
+> **2026-12-16 UI 追加**：用户反馈国家队跟踪子页面设计需重做（仪表重叠/排行榜条弱/顶部交易系统占版面/明细表像 Excel），样式稿见 `design/2.30-etf-flow-ui/`（浅/深色截图 + README）。**用户 2026-12-16 已确认设计语言**：① 放量热区用暖橙；② 概览保留核心池速览前 6 行 + 查看全部链接；③ 页签改为「概览 / 成分明细 / 数据来源」；④ 明细表用 `QTableView + model + delegate` 重做；⑤ 全局深色 S2-3 另立项（`THEME-DARK.md`，排在 DATA-PACK 之后），本期只做 token 层与页面 token 化；⑥ 管理排序移到页签栏右侧（子分类 >1 时显示）。**已按确认样式落地（工作区，待实机验收），见 §15。**
 > 2026-12-16 新增参考站 **stockmap.net「国家队 ETF 跟踪器」** 分析并整合进本计划（见 §11）；用户决定：**入口 = 侧边栏一级「交易系统」→ 子分类「国家队跟踪」（子分类顺序用户可调）**；评分用**自研算法**（参考思路、不照搬）；默认种子池沿用参考站 20 核心 + 4 扩展观察但**可编辑/可添加**；**汇金年报参考份额列删除**（十大持有人不再公布，无意义）；评分有效性回溯**后置**；涨跌配色沿用本软件现有约定。
 > 数据源：先用外部 provider（不靠本地手工导入）；“离线数据包（SD卡/换电）”构想另立 `docs/plans/active/DATA-PACK.md`，未来可把 ETF 份额/估值等数据纳入数据包。
 >
@@ -595,3 +595,68 @@ cum_log_return_t      = ln(close_t / close_start)
 - ui_smoke：`tests/ui_smoke/test_etf_flow_ui.py`（3 条）覆盖国家队跟踪页渲染、交易系统子分类排序持久化、ETF 池编辑保存；
 - 旧冒烟迁移：`tests/smoke_pages_overlay.py` 主窗口导航断言改为 10 页（含 `trading_system`）；
 - 2026-12-16 实测：unit 250 / integration 3 / ui_smoke 31 / smoke_boot 8 / chart 1080 / overlay 1291 全绿。
+
+---
+
+## 15. UI 重设计实施记录（2026-12-16 工作区，待实机验收）
+
+> 用户确认 `design/2.30-etf-flow-ui/` 设计语言（6 项取舍见 §14 顶部 / 设计 README）；已按样式稿重做 Qt。
+
+### 15.1 交付文件
+
+| 文件 | 内容 |
+|---|---|
+| `ui/theme.py` | `ThemeTokens` + `LIGHT` / `DARK` 两套 token（与设计稿对齐）；`theme_tokens()` / `set_theme()` / `contrast_ratio()`；纯 Python，供后续 S2-3 全局深色复用 |
+| `ui/widgets/etf_flow_parts.py` | `build_etf_flow_qss(tokens)` token 化 QSS；`SignalGauge`（外置标题、环内仅分数 + `/100`，消除重叠）；`MiniBar` 满宽条；`MetricCard`（标签+提示/大数字+单位/脚注/细条）；`CompCard` 分项小卡；`RankList`（满宽 10px 条 + 对齐数值列 + 热区图例）；`make_chip`；`ElidedLabel` |
+| `ui/widgets/etf_flow_table.py` | `EtfFlowTableModel`（分组/折叠/搜索/分组筛选/空态/汇总）+ `EtfFlowDelegate`（名称+代码徽标、内联微条、正负语义色、时滞「旧」徽标、hover/选中/左指示条）+ `EtfHeaderView`（数字列右对齐）+ `EtfFlowTableView`（`QTableView`，支持 `select_symbol`） |
+| `ui/views/etf_flow.py` | 新页头（仅「国家队跟踪」+ 推测 pill + 状态 chips + 操作）；页签「概览 / 成分明细 / 数据来源」；概览（Hero + 四指标卡 + 满宽双榜 + 核心池速览前 6 + 查看全部链接）；明细（工具栏搜索/分组筛选/计数 + QTableView）；来源（卡片网格 + 口径说明）；`apply_theme()` 预留 |
+| `ui/views/trading_system.py` | 删除外层「交易系统」大标题/副标题；单一子分类隐藏页签栏（让「国家队跟踪」直接置顶）；管理排序移到页签栏右侧（仅 >1 子分类显示）；QSS token 化；`apply_theme()` |
+| `ui/dialogs/etf_flow_pool.py` | 池编辑弹窗 QSS token 化 |
+| `tests/unit/test_theme_tokens.py` | 浅/深 token 字段齐全 + 关键文字对比度 ≥4.5 + 暖橙填充/文字分离 |
+| `tests/ui_smoke/test_etf_flow_ui.py` | 更新为 5 条：页面渲染/新页签/仪表外置/速览前 6/来源卡片/跳明细；搜索/分组筛选/折叠/深色 token 预留；交易系统多子分类排序 + 单子分类隐藏页签栏；池编辑 |
+
+### 15.2 口径/交互说明
+
+- 放量热区用暖橙 `--heat`（文字用 `--heat-text` 满足对比度），涨跌仍绿正/红负，互不混用。
+- 明细表已支持搜索、分组筛选、分组折叠、点击选中、点击榜单跳明细并选中；表头排序/导出仍留后续。
+- 深色：`ui/theme.py` 两套 token + 页面 `apply_theme()` 已预留；全局切换 UI 与旧页面迁移按 `THEME-DARK.md` 排在 DATA-PACK 之后。
+- 概览速览保留前 6 行 + 查看全部明细链接。
+
+### 15.3 测试（2026-12-16 工作区实测）
+
+- unit **254 / 0**（新增 `test_theme_tokens.py` 4 条）
+- integration **3 / 0**
+- ui_smoke **33 / 0**（ETF 专题 5 条）
+- smoke_boot **8 / 0**
+- smoke_chart **1080 / 0**
+- smoke_pages_overlay **1291 / 0**
+- `check_docs.py` 通过；`MODULE_INDEX.md` 已重新生成。
+
+---
+
+## 16. 历史回看功能（2026-12-16 用户拍板，待实现）
+
+> 用户反馈：在「编辑池 / 刷新数据」左侧加「历史」按钮；点击弹出日历框，选择日期回溯当天数据。
+
+### 16.1 已拍板口径
+
+1. **历史范围：先 B 后 C**
+   - **B（首期）**：首次刷新把份额/净值历史拉长到约 **6 个月（≈120 个交易日）**，改善初始体验；刷新仍支持进度/取消。
+   - **C（后续必须做）**：日历选到本地没有的更早日期时，支持按需后台回补历史；数据全部补齐必须依赖 C。
+   - 不采用 A（只支持当前 45 个交易日缓存）。
+2. **日期选择：只向前回退**
+   - 选到非交易日或无数据日期，自动跳到**往前最近有数据的交易日**（`max(date <= selected)`），**绝不往后跳**；若该日期之前没有任何可用数据，给出明确提示。
+3. **交互**
+   - 「历史」按钮放在「编辑池」左边；进入历史模式后按钮文案变为 `历史 · MM-DD`（如 `历史 · 12-10`），页头不额外加历史标签。
+   - 日历框：可用交易日高亮；底部「回到最新」；选择日期后进入历史回看。
+   - 历史回看时：概览/双榜/速览/明细全部按所选日期重算（只用截至该日的数据，防未来数据泄漏）；主动净买入仅最新交易日可得，历史日显示 `—`；来源回执仍显示最新。
+   - 点击「刷新数据」直接退出历史回看并刷新最新；「编辑池」允许，保存后按当前池重算历史并提示（池不保存历史快照）。
+
+### 16.2 实现拆分
+
+| 层 | 内容 |
+|---|---|
+| core | `compute_overview(..., as_of_date=)`：按所选日回溯；`latest_share_date` 只取 ≤ target；新增 `available_overview_dates()` / `resolve_history_date()`（只向前）；历史备注 |
+| service | `load_cached_overview(..., as_of_date=)`；`load_pool_overview_and_meta(..., as_of_date=)` 返回 `history_dates`；默认 lookback 45→120（B） |
+| UI | 新 `HistoryDateDialog`（QCalendarWidget + token QSS + 可用日期高亮 + 回到最新）；`EtfFlowView` 历史按钮/状态/重算；刷新退出历史；编辑池提示 |
+| tests | unit：历史回溯无未来数据泄漏、只向前回退、可用日期；ui_smoke：日历弹窗、选择/回退、回到最新、按钮文案、刷新退出历史 |

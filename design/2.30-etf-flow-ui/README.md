@@ -152,5 +152,7 @@
 
 ## 当前状态
 
-- 设计语言已确认（2026-12-16）；**按样式稿重做 Qt 页面中**（工作区）。
-- 全局深色主题计划见 `docs/plans/active/THEME-DARK.md`；本期 token 层与页面 token 化先落地。
+- 设计语言已确认（2026-12-16）；**已按样式稿重做 Qt 页面（工作区，未提交，待实机验收）**。
+- Qt 落点：`ui/theme.py`（浅/深 token）；`ui/widgets/etf_flow_parts.py`（token QSS/仪表/满宽榜/指标卡/分项卡）；`ui/widgets/etf_flow_table.py`（`QTableView + EtfFlowTableModel + EtfFlowDelegate + EtfHeaderView`）；`ui/views/etf_flow.py`（新页头/概览/成分明细/来源卡片）；`ui/views/trading_system.py`（删外层大标题，单子分类隐藏页签栏，管理排序移到页签栏右侧且 >1 才显示）；`ui/dialogs/etf_flow_pool.py`（token 化）。
+- 深色：已预留 `ui/theme.py` 两套 token 与 `apply_theme()`；全局切换与旧页面迁移按 `docs/plans/active/THEME-DARK.md` 排在 DATA-PACK 之后。
+- 测试：unit 254 / integration 3 / ui_smoke 33 / smoke_boot 8 / chart 1080 / overlay 1291 全绿；`check_docs.py` 通过。

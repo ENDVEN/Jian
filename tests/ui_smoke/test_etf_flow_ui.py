@@ -15,6 +15,7 @@ from data.etf_flow_store import (load_pool, save_pool, save_quotes,
                                  save_source_receipts)
 from data.market_db import get_lake
 from ui.dialogs.etf_flow_pool import PoolEditDialog
+from ui.theme import set_theme
 from ui.views.etf_flow import EtfFlowView
 from ui.views.trading_system import PREF_KEY, TradingSystemView
 
@@ -86,6 +87,7 @@ class TestEtfFlowUI(unittest.TestCase):
         _seed_flow_data(self._tmp.name)
 
     def tearDown(self):
+        set_theme("light")
         settings.USER_DATA_DIR = self._old_dir
         preferences.path = self._old_path
         preferences._data = self._old_data
@@ -93,27 +95,68 @@ class TestEtfFlowUI(unittest.TestCase):
 
     def test_etf_flow_view_renders_overview_detail_source(self):
         view = EtfFlowView(None)
-        self.assertEqual(view.tabs.count(), 3)
+        self.assertEqual([view.tabs.tabText(i) for i in range(3)],
+                         ["概览", "成分明细", "数据来源"])
         self.assertTrue(view._overview.get("ok"))
         self.assertEqual(view._overview.get("target_date"), "2026-11-30")
-        self.assertIn("信号强度", view.lbl_verdict.text())
+        # 仪表分数在环内，标题外置；不再把标签画进圆环
+        self.assertIsNotNone(view.gauge._score)
+        self.assertEqual(view.lbl_gauge.text(), "信号强度")
+        # 分数与 /100 明确上下排布，不重叠（防回归）
+        score_rect, sub_rect = view.gauge._text_rects()
+        self.assertFalse(score_rect.intersects(sub_rect))
+        self.assertLessEqual(score_rect.bottom(), sub_rect.top())
+        self.assertGreater(score_rect.top(), 0)
+        self.assertLess(sub_rect.bottom(), view.gauge.height())
+        self.assertEqual(view.lbl_verdict.text(), "小幅异动")
         self.assertNotEqual(view.card_amount.lbl_value.text(), "—")
         self.assertGreater(view.rank_volume._body.count(), 0)
         self.assertGreater(view.rank_flow._body.count(), 0)
-        self.assertGreaterEqual(view.tree.topLevelItemCount(), 2)
-        # 明细包含 3 只（核心 2 + 扩展 1）
-        rows = 0
-        for i in range(view.tree.topLevelItemCount()):
-            rows += view.tree.topLevelItem(i).childCount()
-        self.assertEqual(rows, 3)
-        # 切到来源页并刷新渲染
+        # 概览速览：核心 2 只；明细：核心 2 + 扩展 1 = 3 只
+        self.assertEqual(view.snapshot_model.data_row_count(), 2)
+        self.assertEqual(view.detail_model.data_row_count(), 3)
+        # 切到来源页：来源卡片渲染
         view.tabs.setCurrentIndex(2)
         app.processEvents()
-        self.assertGreaterEqual(view.src_table.rowCount(), 5)
-        # 点击榜单跳明细
+        self.assertGreaterEqual(len(view._source_cards), 5)
+        # 点击榜单跳明细并选中
         view.tabs.setCurrentIndex(0)
         view._jump_to_detail("510300")
         self.assertEqual(view.tabs.currentIndex(), 1)
+        self.assertEqual(view.detail_table.selected_symbol(), "510300")
+        view.close()
+        view.deleteLater()
+
+    def test_detail_search_filter_collapse_and_dark_tokens(self):
+        view = EtfFlowView(None)
+        self.assertEqual(view.detail_model.data_row_count(), 3)
+        # 搜索
+        view.edit_search.setText("159915")
+        app.processEvents()
+        self.assertEqual(view.detail_model.data_row_count(), 1)
+        self.assertEqual(view.detail_model.visible_items()[0]["symbol"], "159915")
+        view.edit_search.clear()
+        app.processEvents()
+        self.assertEqual(view.detail_model.data_row_count(), 3)
+        # 分组筛选
+        view._on_group_filter("extended")
+        self.assertEqual(view.detail_model.data_row_count(), 1)
+        view._seg_buttons["all"].setChecked(True)
+        view._on_group_filter("all")
+        self.assertEqual(view.detail_model.data_row_count(), 3)
+        # 分组折叠
+        view.detail_model.toggle_group("core")
+        self.assertEqual(view.detail_model.data_row_count(), 1)
+        view.detail_model.toggle_group("core")
+        self.assertEqual(view.detail_model.data_row_count(), 3)
+        # 深色 token 预留：切换后可重刷 QSS 并绘制不报错
+        set_theme("dark")
+        view.apply_theme()
+        self.assertIn("#0D1117", view.styleSheet())
+        view.gauge.grab()
+        self.assertEqual(view.detail_model.data_row_count(), 3)
+        set_theme("light")
+        view.apply_theme()
         view.close()
         view.deleteLater()
 
@@ -126,6 +169,8 @@ class TestEtfFlowUI(unittest.TestCase):
                  ("b", "B 子页", lambda: make("b")),
                  ("c", "C 子页", lambda: make("c"))]
         v = TradingSystemView(None, subpages=specs)
+        self.assertFalse(v.tabs.tabBar().isHidden())
+        self.assertFalse(v.btn_manage.isHidden())
         self.assertEqual([v.tabs.tabText(i) for i in range(3)],
                          ["A 子页", "B 子页", "C 子页"])
         v.set_order(["c", "a", "b"])
@@ -144,6 +189,15 @@ class TestEtfFlowUI(unittest.TestCase):
                          ["A 子页", "B 子页", "C 子页"])
         v2.close()
         v2.deleteLater()
+
+    def test_trading_system_single_subpage_hides_tabbar(self):
+        v = TradingSystemView(None)
+        self.assertEqual(v.tabs.count(), 1)
+        self.assertEqual(v.current_subpage_id(), "etf_flow")
+        self.assertTrue(v.tabs.tabBar().isHidden())
+        self.assertTrue(v.btn_manage.isHidden())
+        v.close()
+        v.deleteLater()
 
     def test_pool_dialog_default_and_save(self):
         dlg = PoolEditDialog(default_pool())

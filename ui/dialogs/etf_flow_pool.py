@@ -15,22 +15,30 @@ from data.etf_flow_contracts import (GROUP_LABELS, POOL_GROUPS,
                                      default_pool, is_fund_symbol,
                                      normalize_pool)
 from data.etf_flow_store import save_pool
+from ui.theme import theme_tokens
+from ui.widgets.etf_flow_parts import qss_color
 
 __all__ = ["PoolEditDialog"]
 
-_QSS = """
-QDialog { background: #F7F9FC; }
-QLabel#DlgTitle { font-size: 16px; font-weight: 700; color: #1F2A3A; }
-QLabel#DlgHint { font-size: 11.5px; color: #7D8795; }
-QTableWidget { background: #FFFFFF; border: 1px solid #E7EAF0; border-radius: 8px;
-    gridline-color: #EEF1F5; }
-QHeaderView::section { background: #F7F9FC; border: none; border-bottom: 1px solid #E7EAF0;
-    padding: 5px 8px; color: #5D6878; font-weight: bold; font-size: 11.5px; }
-QPushButton#DlgPrimary { background: #1976D2; color: #FFFFFF; border: 1px solid #1976D2;
-    border-radius: 8px; padding: 7px 16px; font-size: 12.5px; font-weight: 600; }
-QPushButton#DlgGhost { background: #FFFFFF; color: #334052; border: 1px solid #D9E0EA;
-    border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; }
-QPushButton#DlgGhost:hover { border-color: #A9C7EA; color: #1976D2; }
+
+def _build_qss() -> str:
+    t = theme_tokens()
+    c = {k: qss_color(v) for k, v in t.as_dict().items() if isinstance(v, str)}
+    return f"""
+QDialog {{ background: {c['bg']}; }}
+QLabel#DlgTitle {{ font-size: 16px; font-weight: 700; color: {c['text']}; }}
+QLabel#DlgHint {{ font-size: 11.5px; color: {c['muted']}; }}
+QTableWidget {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 8px;
+    gridline-color: {c['border']}; color: {c['text']}; }}
+QHeaderView::section {{ background: {c['table_head']}; border: none;
+    border-bottom: 1px solid {c['border']}; padding: 5px 8px; color: {c['muted']};
+    font-weight: bold; font-size: 11.5px; }}
+QPushButton#DlgPrimary {{ background: {c['accent']}; color: #FFFFFF; border: 1px solid {c['accent']};
+    border-radius: 8px; padding: 7px 16px; font-size: 12.5px; font-weight: 600; }}
+QPushButton#DlgGhost {{ background: {c['surface']}; color: {c['text_secondary']};
+    border: 1px solid {c['border']}; border-radius: 8px; padding: 7px 12px;
+    font-size: 12.5px; font-weight: 600; }}
+QPushButton#DlgGhost:hover {{ border-color: {c['accent_border']}; color: {c['accent']}; }}
 """
 
 
@@ -39,7 +47,7 @@ class PoolEditDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("编辑 ETF 池")
         self.setMinimumSize(760, 540)
-        self.setStyleSheet(_QSS)
+        self.setStyleSheet(_build_qss())
         self._saved: list[dict] = []
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)

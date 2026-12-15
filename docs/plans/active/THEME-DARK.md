@@ -18,10 +18,10 @@ verified: 2026-12-16
 
 ## 2. 范围
 
-### 本期（已授权，随国家队跟踪 UI 重做落地）
+### 本期（已授权，随国家队跟踪 UI 重做落地）✅ 2026-12-16 已实现（工作区）
 - 新增 `ui/theme.py`：`ThemeTokens` dataclass、`LIGHT` / `DARK` 两套完整 token、`theme_tokens()` / `set_theme()`（内存态，默认 light）。
-- 国家队跟踪页与相关组件全部 token 化：QSS 由 token 生成、自定义绘制（仪表/条/表格 delegate）从 token 取色，不再写死 hex。
-- 深色 token 同步定义并测试关键对比度；**不做**全局切换按钮、不做偏好持久化、不强制迁移其他页面。
+- 国家队跟踪页与相关组件全部 token 化：`ui/widgets/etf_flow_parts.py`（QSS 生成/仪表/条/卡片）、`ui/widgets/etf_flow_table.py`（model/delegate/header）、`ui/views/etf_flow.py`、`ui/views/trading_system.py`、`ui/dialogs/etf_flow_pool.py`；不再写死 hex（仅强调色上白字/兜底黑）。
+- 深色 token 同步定义并通过 `tests/unit/test_theme_tokens.py` 关键对比度断言（≥4.5）；页面提供 `apply_theme()` 预留接口；**不做**全局切换按钮、不做偏好持久化、不强制迁移其他页面。
 - 设计 token 命名与 `design/2.30-etf-flow-ui/README.md` 保持一致，后续页面直接复用。
 
 ### 后续（DATA-PACK 之后）

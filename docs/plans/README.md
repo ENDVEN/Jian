@@ -22,9 +22,9 @@ verified: 2026-12-15
 
 | 计划 | 一句话 | 状态 / 已完成 | 剩余 / 待做 |
 |---|---|---|---|
-| [`active/ETF-FLOW-TOPIC.md`](active/ETF-FLOW-TOPIC.md) | 宽基 ETF 份额专题：内部使用 · 布局重构 · 可扩展地基 · 国家队跟踪（交易系统子分类） | **M1 已实现（2026-12-16 工作区，待用户实机验收）** | 交易系统一级导航 + 可排序子分类；国家队跟踪（① 概览 / ⑥ 只读明细 / ⑦ 数据来源）；P0/P1 + 自研评分 v1；数据源见 §12、评分见 §13、实施记录见 §14；M2 ②-⑤（含评分回溯）待验收后推进 |
+| [`active/ETF-FLOW-TOPIC.md`](active/ETF-FLOW-TOPIC.md) | 宽基 ETF 份额专题：内部使用 · 布局重构 · 可扩展地基 · 国家队跟踪（交易系统子分类） | **M1 + UI 重设计已实现（2026-12-16）；历史回看已拍板待实现** | 交易系统一级导航 + 可排序子分类；国家队跟踪（概览 / 成分明细 / 数据来源）；QTableView+model+delegate；token 化浅/深；P0/P1 + 自研评分 v1；**历史回看**（§16：先 B 拉长 6 个月、后 C 按需回补；只向前回退；历史按钮在编辑池左侧、文案 `历史 · MM-DD`）；数据源 §12、评分 §13、实施 §14/§15 |
 | [`active/DATA-PACK.md`](active/DATA-PACK.md) | 离线数据包 / 数据底座（SD卡 · 换电式预置数据）：预置历史数据包 + 导入/校验/隔离 | **2026-12-16 立项并完成拍板（用户提出）· 尚未开工 · 排在 ETF-FLOW-TOPIC 之后** | DP0 spike → DP1 核心工具 + 发布策略/来源标注 → DP2 数据管理页导入 UI（默认合并 + 覆盖所选分区 + 首次启动二选一）→ DP3 GitHub Releases 发布与文档；约 6~10 人日；§5.2 仅余发布标注粒度/覆盖前备份等小项 |
-| [`active/THEME-DARK.md`](active/THEME-DARK.md) | 全局深色主题 / S2-3 外观与个性化（设计令牌化） | **2026-12-16 立项 · 排在 DATA-PACK 之后 · 本期仅预留 token 设计空间** | T0 token 层（`ui/theme.py`）随国家队跟踪 UI 重做落地；T2–T4 设置页外观切换与旧页面迁移待 DATA-PACK 后约 6~10 人日 |
+| [`active/THEME-DARK.md`](active/THEME-DARK.md) | 全局深色主题 / S2-3 外观与个性化（设计令牌化） | **2026-12-16 立项 · T0 token 层已落地（工作区）· 排在 DATA-PACK 之后** | `ui/theme.py` 浅/深 token + 对比度测试 + 国家队跟踪页 token 化完成；T2–T4 设置页外观切换与旧页面迁移待 DATA-PACK 后约 6~10 人日 |
 | [`active/ETF-LOF.md`](active/ETF-LOF.md) | 场内 ETF/LOF 接入：`etf_daily` 独立分区 · 基金代码路由 · 名册分表 · 本地等比前复权补跳空 · 不进 A 股扫描/广度 | **P1-1~P1-8 全部落地（2.13）**；行情工作台 ETF 已支持 | **P2 延申未做（本次核对遗漏项）**：回测/参数研究仍硬编码 `kline_daily`（`backtest_flow` / `sweep_input` / `sweep_cost` / `sweep_pool` / `param_sweep`），ETF 尚不能回测/参数研究；ETF→跟踪指数基准映射未做 |
 | [`active/DATA-PLATFORM.md`](active/DATA-PLATFORM.md) | 数据底层平台与下载提速：provider 抽象 / 日更批量快照 / 目录与调度 / 存储 benchmark / 资产扩展 | **主体完成**：P1/P2/P3、P4-1 ETF、P4-2 财报估值、P4-4 期货、P5 质量体检/修复/压实/只读审计 | P3-5 planner 启动灰度（用户拍板暂缓）；P4-3 港股（暂缓）；P4-5 分钟线（口径已定、待定保留期限/复权/范围）；P5 冷热分层（不做）；受控实机修复演练（等真实自动候选） |
 | [`active/ARCH-PERF.md`](active/ARCH-PERF.md) | 架构与启动性能：P0 四件 + P1 惰性导入 + P2 测试分层 + 文档分卷 | **P0（2.03）/ P1（2.16）/ P2 测试分层（2.21）完成** | P2-3 目录归置（`models/`→`core/models/`、`samples/` 迁移、`widgets/` 按页分组）；P3 全市场扫描耗时（先计时再动） |

@@ -1,108 +1,224 @@
-"""宽基 ETF 份额专题 · 视觉小组件（★2.30 / ETF-FLOW-TOPIC）。
+"""宽基 ETF 份额专题 · 视觉组件与 token 化 QSS（★2.30 / ETF-FLOW-TOPIC + THEME-DARK T0）。
 
-- 圆环信号仪表、指标卡、双榜（放量 / 份额净申购）、状态 chip；
-- QSS 集中在 `ETF_FLOW_QSS`（不写字体族，字体由主窗口统一注入）。
+- 所有颜色从 `ui.theme.theme_tokens()` 取；浅/深 token 均已定义；
+- 信号仪表：外置标题由页面放；环内只放分数 + `/100`，避免与圆弧重叠；
+- 排行榜：满宽圆角条 + 对齐数值列；暖橙 = 放量热区（与红=跌语义分离）；
+- 样式稿见 `design/2.30-etf-flow-ui/`。
 """
 from __future__ import annotations
 
+import re
+
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen
+from PyQt6.QtGui import QColor, QFontMetrics, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy,
                              QVBoxLayout, QWidget)
 
+from ui.theme import ThemeTokens, theme_tokens
 from ui.widgets.styles import ui_font
 
-__all__ = ["ETF_FLOW_QSS", "SignalGauge", "MetricCard", "MiniBar",
-           "RankList", "make_chip", "TONE_COLORS"]
+__all__ = [
+    "build_etf_flow_qss", "qss_color", "to_qcolor", "tone_color",
+    "SignalGauge", "MiniBar", "MetricCard", "CompCard", "RankList",
+    "ElidedLabel", "make_chip",
+]
 
-TONE_COLORS = {
-    "idle": "#8A94A6",
-    "quiet": "#5B7FB5",
-    "mild": "#C9971A",
-    "strong": "#D97706",
-    "very_strong": "#C62828",
-}
-_UP_GREEN = "#2E7D32"
-_DOWN_RED = "#C62828"
-_BLUE = "#1976D2"
+_RGBA_RE = re.compile(r"^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$")
 
-ETF_FLOW_QSS = """
-QWidget#EtfFlowPage { background: #F7F9FC; }
-QFrame#EtfCard { background: #FFFFFF; border: 1px solid #E7EAF0; border-radius: 10px; }
-QFrame#EtfHero { background: #FFFFFF; border: 1px solid #DCE6F7; border-radius: 12px; }
-QLabel#EtfTitle { font-size: 20px; font-weight: 700; color: #1F2A3A; }
-QLabel#EtfSub { font-size: 12px; color: #7D8795; }
-QLabel#EtfChip { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px;
-    padding: 3px 9px; font-size: 11px; color: #5D6878; }
-QLabel#EtfChipBlue { background: #EDF3FF; border: 1px solid #C9D8FB; border-radius: 10px;
-    padding: 3px 9px; font-size: 11px; color: #2856D8; }
-QLabel#EtfChipWarn { background: #FFF8E1; border: 1px solid #FFE082; border-radius: 10px;
-    padding: 3px 9px; font-size: 11px; color: #8A5A16; }
-QLabel#EtfCardTitle { font-size: 13.5px; font-weight: 700; color: #1F2A3A; }
-QLabel#EtfCardMeta { font-size: 11.5px; color: #8A94A6; }
-QLabel#EtfMetricLabel { font-size: 11.5px; color: #7D8795; }
-QLabel#EtfMetricValue { font-size: 22px; font-weight: 700; color: #1F2A3A; }
-QLabel#EtfMetricFoot { font-size: 11px; color: #8A94A6; }
-QLabel#EtfVerdict { font-size: 20px; font-weight: 700; color: #1F2A3A; }
-QLabel#EtfVerdictTag { border-radius: 10px; padding: 3px 10px; font-size: 12px; font-weight: 700; }
-QLabel#EtfDesc { font-size: 12.5px; color: #4C5868; }
-QLabel#EtfNote { font-size: 11px; color: #8A94A6; }
-QLabel#EtfEmpty { font-size: 12.5px; color: #8A94A6; padding: 24px; }
-QPushButton#EtfPrimaryBtn { background: #1976D2; color: #FFFFFF; border: 1px solid #1976D2;
-    border-radius: 8px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; }
-QPushButton#EtfPrimaryBtn:hover { background: #1E88E5; }
-QPushButton#EtfPrimaryBtn:disabled { background: #A8C6E8; border-color: #A8C6E8; }
-QPushButton#EtfGhostBtn { background: #FFFFFF; color: #334052; border: 1px solid #D9E0EA;
-    border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; }
-QPushButton#EtfGhostBtn:hover { border-color: #A9C7EA; color: #1976D2; }
-QTabWidget#EtfTabs::pane { border: none; background: transparent; top: -1px; }
-QTabWidget#EtfTabs QTabBar { background: transparent; }
-QTabWidget#EtfTabs QTabBar::tab { background: transparent; color: #8A94A6; font-size: 13.5px;
-    font-weight: bold; padding: 9px 18px; border: none; border-bottom: 2px solid transparent; }
-QTabWidget#EtfTabs QTabBar::tab:hover { color: #1976D2; }
-QTabWidget#EtfTabs QTabBar::tab:selected { color: #1976D2; border-bottom: 2px solid #1976D2; }
-QTreeWidget#EtfTree { background: #FFFFFF; border: 1px solid #E7EAF0; border-radius: 10px;
-    alternate-background-color: #FAFBFD; }
-QTreeWidget#EtfTree::item { padding: 4px 2px; }
-QHeaderView::section { background: #F7F9FC; border: none; border-bottom: 1px solid #E7EAF0;
-    padding: 6px 8px; color: #5D6878; font-weight: bold; font-size: 11.5px; }
-QTableWidget#EtfTable { background: #FFFFFF; border: 1px solid #E7EAF0; border-radius: 10px;
-    gridline-color: #EEF1F5; }
-QScrollArea#EtfScroll { background: transparent; border: none; }
-QWidget#EtfScrollBody { background: transparent; }
+
+def _parse_rgba(value: str):
+    m = _RGBA_RE.match(str(value or "").strip())
+    if not m:
+        return None
+    r, g, b = (int(round(float(m.group(i)))) for i in (1, 2, 3))
+    a = float(m.group(4))
+    if a <= 1.0:
+        a = a * 255.0
+    return r, g, b, max(0, min(255, int(round(a))))
+
+
+def qss_color(value: str) -> str:
+    """把 token 值转成 Qt QSS 可解析颜色（rgba 小数 alpha → 0–255 整数）。"""
+    s = str(value or "").strip()
+    parsed = _parse_rgba(s)
+    if parsed:
+        r, g, b, a = parsed
+        return f"rgba({r},{g},{b},{a})"
+    return s
+
+
+def to_qcolor(value: str, fallback: str = "#000000") -> QColor:
+    s = str(value or "").strip()
+    parsed = _parse_rgba(s)
+    if parsed:
+        return QColor(*parsed)
+    c = QColor(s)
+    return c if c.isValid() else QColor(fallback)
+
+
+def tone_color(tone: str, tokens: ThemeTokens | None = None) -> str:
+    t = tokens or theme_tokens()
+    return {
+        "idle": t.tone_idle,
+        "quiet": t.tone_quiet,
+        "mild": t.tone_mild,
+        "strong": t.tone_strong,
+        "very_strong": t.tone_very,
+    }.get(str(tone or "idle"), t.tone_idle)
+
+
+def build_etf_flow_qss(tokens: ThemeTokens | None = None) -> str:
+    t = tokens or theme_tokens()
+    c = {k: qss_color(v) for k, v in t.as_dict().items() if isinstance(v, str)}
+    return f"""
+QWidget#EtfFlowPage {{ background: {c['bg']}; }}
+QFrame#EtfCard {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 12px; }}
+QFrame#EtfHero {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 14px; }}
+QFrame#EtfComp {{ background: {c['surface_alt']}; border: 1px solid {c['border']}; border-radius: 9px; }}
+QFrame#EtfSourceCard {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+QFrame#EtfCallout {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 12px; }}
+QFrame#EtfRankRow {{ background: transparent; border: none; border-bottom: 1px solid {c['border']}; }}
+QFrame#EtfRankRow:hover {{ background: {c['row_hover']}; }}
+QLabel#EtfTitle {{ font-size: 22px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfSub {{ font-size: 12px; color: {c['muted']}; }}
+QLabel#EtfCardTitle {{ font-size: 13.5px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfCardMeta {{ font-size: 11px; color: {c['faint']}; }}
+QLabel#EtfChip {{ background: {c['surface_alt']}; border: 1px solid {c['border']}; border-radius: 10px;
+    padding: 3px 9px; font-size: 11px; color: {c['text_secondary']}; }}
+QLabel#EtfChipBlue {{ background: {c['accent_soft']}; border: 1px solid {c['accent_border']}; border-radius: 10px;
+    padding: 3px 9px; font-size: 11px; color: {c['accent']}; font-weight: 600; }}
+QLabel#EtfChipWarn {{ background: {c['warning_soft']}; border: 1px solid {c['warning_border']}; border-radius: 10px;
+    padding: 3px 9px; font-size: 11px; color: {c['warning']}; font-weight: 600; }}
+QLabel#EtfChipSpec {{ background: {c['warning_soft']}; border: 1px solid {c['warning_border']}; border-radius: 10px;
+    padding: 3px 9px; font-size: 11px; color: {c['warning']}; font-weight: 600; }}
+QLabel#EtfMetricLabel {{ font-size: 11.5px; color: {c['muted']}; font-weight: 600; }}
+QLabel#EtfMetricHint {{ font-size: 10.5px; color: {c['faint']}; }}
+QLabel#EtfMetricValue {{ font-size: 25px; font-weight: 750; color: {c['text']}; }}
+QLabel#EtfMetricUnit {{ font-size: 12px; font-weight: 600; color: {c['muted']}; }}
+QLabel#EtfMetricFoot {{ font-size: 11px; color: {c['faint']}; }}
+QLabel#EtfVerdict {{ font-size: 24px; font-weight: 750; color: {c['tone_mild']}; }}
+QLabel#EtfDesc {{ font-size: 13px; color: {c['text_secondary']}; }}
+QLabel#EtfNote {{ font-size: 11px; color: {c['faint']}; }}
+QLabel#EtfEmpty {{ font-size: 12px; color: {c['muted']}; padding: 18px; }}
+QLabel#EtfGaugeLabel {{ font-size: 11px; color: {c['muted']}; font-weight: 600; }}
+QLabel#EtfGaugeFoot {{ font-size: 10.5px; color: {c['faint']}; }}
+QLabel#EtfCompName {{ font-size: 11px; color: {c['muted']}; font-weight: 600; }}
+QLabel#EtfCompVal {{ font-size: 14px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfCompSub {{ font-size: 10px; color: {c['faint']}; }}
+QLabel#EtfRankNo {{ font-size: 10.5px; color: {c['faint']}; }}
+QLabel#EtfRankName {{ font-size: 12px; font-weight: 600; color: {c['text']}; }}
+QLabel#EtfRankCode {{ font-size: 10px; color: {c['faint']}; }}
+QLabel#EtfRankVal {{ font-size: 13px; font-weight: 750; }}
+QLabel#EtfRankLegend {{ font-size: 10.5px; color: {c['faint']}; }}
+QLabel#EtfCapChip {{ background: {c['warning_soft']}; border: 1px solid {c['warning_border']}; border-radius: 6px;
+    padding: 2px 7px; font-size: 10.5px; font-weight: 600; color: {c['warning']}; }}
+QPushButton#EtfPrimaryBtn {{ background: {c['accent']}; color: #FFFFFF; border: 1px solid {c['accent']};
+    border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; }}
+QPushButton#EtfPrimaryBtn:hover {{ background: {c['accent_hover']}; border-color: {c['accent_hover']}; }}
+QPushButton#EtfPrimaryBtn:disabled {{ background: {c['border_strong']}; border-color: {c['border_strong']}; }}
+QPushButton#EtfGhostBtn {{ background: {c['surface']}; color: {c['text_secondary']}; border: 1px solid {c['border']};
+    border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; }}
+QPushButton#EtfGhostBtn:hover {{ border-color: {c['accent_border']}; color: {c['accent']}; }}
+QPushButton#EtfLinkBtn {{ border: 0; background: transparent; color: {c['accent']}; font-size: 12px;
+    font-weight: 600; padding: 4px 2px; }}
+QPushButton#EtfLinkBtn:hover {{ text-decoration: underline; }}
+QPushButton#EtfSegBtn {{ background: transparent; color: {c['muted']}; border: 0; border-radius: 6px;
+    padding: 4px 9px; font-size: 11.5px; }}
+QPushButton#EtfSegBtn:hover {{ color: {c['text']}; }}
+QPushButton#EtfSegBtn:checked {{ background: {c['surface']}; color: {c['accent']}; font-weight: 700; }}
+QFrame#EtfSegWrap {{ background: {c['surface_alt']}; border: 1px solid {c['border']}; border-radius: 8px; }}
+QLineEdit#EtfSearch {{ background: {c['surface_alt']}; border: 1px solid {c['border']}; border-radius: 8px;
+    padding: 5px 9px; color: {c['text']}; font-size: 12px; selection-background-color: {c['accent_soft']}; }}
+QLineEdit#EtfSearch:focus {{ border-color: {c['accent_border']}; }}
+QTabWidget#EtfTabs::pane {{ border: none; background: transparent; top: -1px; }}
+QTabWidget#EtfTabs QTabBar {{ background: transparent; }}
+QTabWidget#EtfTabs QTabBar::tab {{ background: transparent; color: {c['muted']}; font-size: 13px;
+    font-weight: 600; padding: 10px 14px 11px; border: none; border-bottom: 2px solid transparent; }}
+QTabWidget#EtfTabs QTabBar::tab:hover {{ color: {c['text']}; }}
+QTabWidget#EtfTabs QTabBar::tab:selected {{ color: {c['accent']}; border-bottom: 2px solid {c['accent']}; }}
+QTableView#EtfTable {{ background: transparent; border: none; outline: 0; gridline-color: transparent; }}
+QTableView#EtfTable::item {{ border: none; }}
+QTableView#EtfTable QHeaderView {{ background: {c['table_head']}; }}
+QHeaderView::section {{ background: {c['table_head']}; border: none; border-bottom: 1px solid {c['border']};
+    padding: 7px 10px; color: {c['muted']}; font-weight: 600; font-size: 11px; }}
+QTableCornerButton::section {{ background: {c['table_head']}; border: none; }}
+QScrollArea#EtfScroll {{ background: transparent; border: none; }}
+QWidget#EtfScrollBody {{ background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {c['border_strong']}; border-radius: 4px; min-height: 28px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {c['border_strong']}; border-radius: 4px; min-width: 28px; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
 
-class MiniBar(QWidget):
-    """细条：指标卡/榜单用；纯绘制，无局部样式表。"""
+class ElidedLabel(QLabel):
+    """自动省略号标签（榜单名称用；完整文本放 tooltip）。"""
 
-    def __init__(self, width: int = 90, height: int = 8, parent=None):
+    def __init__(self, text: str = "", parent=None):
         super().__init__(parent)
-        self._ratio = 0.0
-        self._color = QColor(_BLUE)
-        self.setFixedSize(width, height)
+        self._full_text = ""
+        self.setText(text)
 
-    def set_value(self, ratio: float, color: str = _BLUE) -> None:
-        self._ratio = max(0.0, min(1.0, float(ratio or 0.0)))
-        self._color = QColor(color)
-        self.update()
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._full_text = str(text or "")
+        self.setToolTip(self._full_text)
+        super().setText(self._full_text)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
+        fm = QFontMetrics(self.font())
+        txt = fm.elidedText(self._full_text, Qt.TextElideMode.ElideRight, max(1, self.width()))
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.setFont(self.font())
+        p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), txt)
+        p.end()
+
+
+class MiniBar(QWidget):
+    """圆角条：指标卡/榜单用；颜色由 token 传入，无硬编码。"""
+
+    def __init__(self, width: int | None = None, height: int = 8, parent=None):
+        super().__init__(parent)
+        self._ratio = 0.0
+        self._color = QColor(theme_tokens().accent)
+        self.setFixedHeight(int(height))
+        if width is not None:
+            self.setFixedWidth(int(width))
+        else:
+            self.setMinimumWidth(60)
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_value(self, ratio: float, color: str | None = None) -> None:
+        self._ratio = max(0.0, min(1.0, float(ratio or 0.0)))
+        if color:
+            self._color = to_qcolor(color, theme_tokens().accent)
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        t = theme_tokens()
+        p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = self.rect()
+        rad = r.height() / 2.0
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#EEF1F5"))
-        p.drawRoundedRect(r, 4, 4)
-        w = int(round(r.width() * self._ratio))
-        if w > 0:
-            p.setBrush(self._color)
-            p.drawRoundedRect(0, 0, max(3, w), r.height(), 4, 4)
+        p.setBrush(to_qcolor(t.track))
+        p.drawRoundedRect(r, rad, rad)
+        if self._ratio > 0:
+            w = max(4, int(round(r.width() * self._ratio)))
+            grad = QLinearGradient(0, 0, w, 0)
+            base = QColor(self._color)
+            grad.setColorAt(0.0, base)
+            grad.setColorAt(1.0, base.lighter(112) if t.name == "light" else base.darker(108))
+            p.setBrush(grad)
+            p.drawRoundedRect(0, 0, min(w, r.width()), r.height(), rad, rad)
         p.end()
 
 
 class SignalGauge(QWidget):
-    """0–100 圆环信号仪表（270° 弧）。"""
+    """0–100 圆环仪表：环内仅分数 + `/100`；标题在页面外置，绝不压圆弧。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -118,107 +234,171 @@ class SignalGauge(QWidget):
         self._tone = tone or "idle"
         self.update()
 
+    def _text_rects(self):
+        """分数与 `/100` 的明确布局矩形（上下排列，按字体度量留间距，不重叠）。"""
+        from PyQt6.QtCore import QRectF
+        score_font = ui_font(34, bold=True)
+        sub_font = ui_font(11)
+        fm_s = QFontMetrics(score_font)
+        fm_sub = QFontMetrics(sub_font)
+        gap = 2.0
+        score_h = float(fm_s.height())
+        sub_h = float(fm_sub.height())
+        total = score_h + gap + sub_h
+        cx = self.width() / 2.0
+        cy = self.height() / 2.0
+        top = cy - total / 2.0 - 1.0
+        w = self.width() - 16.0
+        score_rect = QRectF(8.0, top, w, score_h)
+        sub_rect = QRectF(8.0, top + score_h + gap, w, sub_h)
+        return score_rect, sub_rect
+
     def paintEvent(self, event) -> None:  # noqa: N802
+        t = theme_tokens()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        side = min(w, h) - 18
-        rect = self.rect().adjusted(9, 9, -9, -9)
-        pen = QPen(QColor("#E7EAF0"), 10)
+        rect = self.rect().adjusted(10, 10, -10, -10)
+        # 270° 弧（底部留 90° 缺口）
+        pen = QPen(to_qcolor(t.track), 10)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
-        # 270° 弧：从 225° 到 -45°（Qt 角度逆时针为正，这里向下扫）
         p.drawArc(rect, int(225 * 16), int(-270 * 16))
-        color = TONE_COLORS.get(self._tone, TONE_COLORS["idle"])
+        color_hex = tone_color(self._tone, t)
         if self._score is not None:
             frac = max(0.0, min(1.0, self._score / 100.0))
-            pen = QPen(QColor(color), 10)
+            pen = QPen(to_qcolor(color_hex), 10)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
             p.drawArc(rect, int(225 * 16), int(-270 * 16 * frac))
-        # 中心数字
-        p.setPen(QPen(QColor(color if self._score is not None else "#8A94A6")))
-        font = ui_font(30, bold=True)
-        p.setFont(font)
+        # 环内仅分数 + /100（按字体度量上下排布；不画标签）
+        score_color = to_qcolor(color_hex if self._score is not None else t.muted)
+        score_rect, sub_rect = self._text_rects()
         val = "—" if self._score is None else str(int(round(self._score)))
-        fm = QFontMetrics(font)
-        num_rect = rect.adjusted(0, -14, 0, 0)
-        p.drawText(num_rect, int(Qt.AlignmentFlag.AlignCenter), val)
-        small = ui_font(11)
-        p.setFont(small)
-        p.setPen(QPen(QColor("#8A94A6")))
-        p.drawText(rect.adjusted(0, 34, 0, 0), int(Qt.AlignmentFlag.AlignHCenter),
-                   "/100")
-        p.setFont(ui_font(11.5, bold=True))
-        p.setPen(QPen(QColor("#5D6878")))
-        p.drawText(rect.adjusted(0, 56, 0, 0), int(Qt.AlignmentFlag.AlignHCenter),
-                   "信号强度")
+        p.setFont(ui_font(34, bold=True))
+        p.setPen(QPen(score_color))
+        p.drawText(score_rect, int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), val)
+        p.setFont(ui_font(11))
+        p.setPen(QPen(to_qcolor(t.faint)))
+        p.drawText(sub_rect, int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), "/ 100")
         p.end()
 
 
 class MetricCard(QFrame):
-    def __init__(self, title: str, parent=None):
+    def __init__(self, title: str, hint: str = "", parent=None):
         super().__init__(parent)
         self.setObjectName("EtfCard")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 11, 14, 11)
+        lay.setContentsMargins(14, 12, 14, 11)
         lay.setSpacing(4)
+        top = QHBoxLayout()
+        top.setSpacing(4)
         self.lbl_title = QLabel(title)
         self.lbl_title.setObjectName("EtfMetricLabel")
-        lay.addWidget(self.lbl_title)
+        top.addWidget(self.lbl_title)
+        top.addStretch(1)
+        self.lbl_hint = QLabel(hint)
+        self.lbl_hint.setObjectName("EtfMetricHint")
+        top.addWidget(self.lbl_hint)
+        lay.addLayout(top)
+        vrow = QHBoxLayout()
+        vrow.setSpacing(4)
         self.lbl_value = QLabel("—")
         self.lbl_value.setObjectName("EtfMetricValue")
-        lay.addWidget(self.lbl_value)
+        vrow.addWidget(self.lbl_value, 0, Qt.AlignmentFlag.AlignBaseline)
+        self.lbl_unit = QLabel("")
+        self.lbl_unit.setObjectName("EtfMetricUnit")
+        vrow.addWidget(self.lbl_unit, 0, Qt.AlignmentFlag.AlignBaseline)
+        vrow.addStretch(1)
+        lay.addLayout(vrow)
         self.lbl_foot = QLabel("—")
         self.lbl_foot.setObjectName("EtfMetricFoot")
         lay.addWidget(self.lbl_foot)
-        self.bar = MiniBar(120, 6)
+        self.bar = MiniBar(height=5)
         lay.addWidget(self.bar)
 
-    def set_data(self, value_text: str, foot_text: str = "—",
-                 bar_ratio: float | None = None, color: str | None = None) -> None:
+    def set_data(self, value_text: str, unit: str = "", foot_text: str = "—",
+                 bar_ratio: float | None = None, color: str | None = None,
+                 tone: str | None = None) -> None:
+        t = theme_tokens()
         self.lbl_value.setText(value_text)
+        self.lbl_unit.setText(unit)
         self.lbl_foot.setText(foot_text)
+        tone_color_map = {"pos": t.positive, "neg": t.negative, "muted": t.muted}
+        vcolor = tone_color_map.get(tone or "", t.text)
+        self.lbl_value.setStyleSheet(f"color:{qss_color(vcolor)};")
         if bar_ratio is None:
-            self.bar.set_value(0.0, "#EEF1F5")
+            self.bar.set_value(0.0, t.track)
         else:
-            self.bar.set_value(bar_ratio, color or _BLUE)
-        if color:
-            self.lbl_value.setStyleSheet(f"color:{color};")
-        else:
-            self.lbl_value.setStyleSheet("")
+            self.bar.set_value(bar_ratio, color or t.accent)
+
+
+class CompCard(QFrame):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("EtfComp")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(9, 7, 9, 7)
+        lay.setSpacing(3)
+        top = QHBoxLayout()
+        self.lbl_name = QLabel("")
+        self.lbl_name.setObjectName("EtfCompName")
+        top.addWidget(self.lbl_name)
+        top.addStretch(1)
+        self.lbl_val = QLabel("0")
+        self.lbl_val.setObjectName("EtfCompVal")
+        top.addWidget(self.lbl_val)
+        lay.addLayout(top)
+        self.bar = MiniBar(height=4)
+        lay.addWidget(self.bar)
+        self.lbl_sub = QLabel("")
+        self.lbl_sub.setObjectName("EtfCompSub")
+        lay.addWidget(self.lbl_sub)
+
+    def set_data(self, name: str, value: float, weight: str, color: str) -> None:
+        self.lbl_name.setText(name)
+        self.lbl_val.setText(f"{value:.0f}")
+        self.lbl_sub.setText(f"权重 {weight}")
+        self.bar.set_value(max(0.02, float(value) / 100.0), color)
+        self.setToolTip(f"分项贡献 {value:.0f}/100，权重 {weight}")
 
 
 class _RankRow(QFrame):
     clicked = pyqtSignal(str)
 
-    def __init__(self, symbol: str, name: str, value_text: str, ratio: float,
-                 color: str, parent=None):
+    def __init__(self, rank_no: int, symbol: str, name: str, value_text: str,
+                 ratio: float, color: str, value_color: str, parent=None):
         super().__init__(parent)
         self._symbol = symbol
+        self.setObjectName("EtfRankRow")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(f"{name}（{symbol}）")
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(2, 2, 2, 2)
-        lay.setSpacing(6)
-        left = QVBoxLayout()
-        left.setSpacing(0)
-        nm = QLabel(name)
-        nm.setStyleSheet("font-size:11.5px;color:#2C3A4D;font-weight:600;background:transparent;")
-        nm.setMaximumWidth(108)
-        nm.setToolTip(f"{name}（{symbol}）")
-        left.addWidget(nm)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(8)
+        no = QLabel(f"{rank_no:02d}")
+        no.setObjectName("EtfRankNo")
+        no.setFixedWidth(20)
+        no.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(no)
+        name_box = QVBoxLayout()
+        name_box.setSpacing(0)
+        name_box.setContentsMargins(0, 0, 0, 0)
+        nm = ElidedLabel(name)
+        nm.setObjectName("EtfRankName")
+        nm.setFixedWidth(150)
+        name_box.addWidget(nm)
         cd = QLabel(symbol)
-        cd.setStyleSheet("font-size:10px;color:#8A94A6;background:transparent;")
-        left.addWidget(cd)
-        lay.addLayout(left, 1)
-        self.bar = MiniBar(74, 7)
+        cd.setObjectName("EtfRankCode")
+        name_box.addWidget(cd)
+        lay.addLayout(name_box)
+        self.bar = MiniBar(height=10)
         self.bar.set_value(ratio, color)
-        lay.addWidget(self.bar)
+        lay.addWidget(self.bar, 1)
         val = QLabel(value_text)
-        val.setStyleSheet(f"font-size:11.5px;font-weight:700;color:{color};background:transparent;")
+        val.setObjectName("EtfRankVal")
+        val.setMinimumWidth(64)
         val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        val.setMinimumWidth(56)
+        val.setStyleSheet(f"color:{qss_color(value_color)};")
         lay.addWidget(val)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -230,23 +410,28 @@ class _RankRow(QFrame):
 class RankList(QFrame):
     row_clicked = pyqtSignal(str)
 
-    def __init__(self, title: str, meta: str = "", parent=None):
+    def __init__(self, title: str, meta: str = "", legend: str = "", parent=None):
         super().__init__(parent)
         self.setObjectName("EtfCard")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 10, 12, 10)
-        lay.setSpacing(6)
+        lay.setContentsMargins(12, 10, 12, 8)
+        lay.setSpacing(4)
         head = QHBoxLayout()
         t = QLabel(title)
         t.setObjectName("EtfCardTitle")
         head.addWidget(t)
         head.addStretch(1)
-        self.lbl_meta = QLabel(meta)
-        self.lbl_meta.setObjectName("EtfCardMeta")
-        head.addWidget(self.lbl_meta)
+        if legend:
+            leg = QLabel(f"● {legend}")
+            leg.setObjectName("EtfRankLegend")
+            leg.setStyleSheet(f"color:{qss_color(theme_tokens().heat_text)};")
+            head.addWidget(leg)
+        m = QLabel(meta)
+        m.setObjectName("EtfCardMeta")
+        head.addWidget(m)
         lay.addLayout(head)
         self._body = QVBoxLayout()
-        self._body.setSpacing(2)
+        self._body.setSpacing(0)
         lay.addLayout(self._body)
         lay.addStretch(1)
 
@@ -260,6 +445,7 @@ class RankList(QFrame):
 
     def set_rows(self, rows, *, formatter, diverging: bool = False,
                  hot: float | None = None, empty_text: str = "暂无数据") -> None:
+        t = theme_tokens()
         self._clear()
         rows = list(rows or [])
         if not rows:
@@ -268,23 +454,31 @@ class RankList(QFrame):
             self._body.addWidget(lbl)
             return
         max_abs = max(abs(float(r.get("value") or 0)) for r in rows) or 1.0
-        for r in rows:
+        if not diverging and hot is not None:
+            max_abs = max(max_abs, float(hot) * 1.35)
+        for idx, r in enumerate(rows):
             sym = str(r.get("symbol") or "")
             name = str(r.get("name") or sym)
             val = float(r.get("value") or 0)
             if diverging:
-                color = _UP_GREEN if val >= 0 else _DOWN_RED
+                bar_color = t.positive if val >= 0 else t.negative
+                val_color = bar_color
             else:
-                color = "#D97706" if (hot is not None and val >= hot) else _BLUE
-            ratio = abs(val) / max_abs
-            row = _RankRow(sym, name, formatter(val), ratio, color)
+                is_hot = hot is not None and val >= hot
+                bar_color = t.heat if is_hot else t.accent
+                val_color = t.heat_text if is_hot else t.accent
+            ratio = max(0.04, abs(val) / max_abs)
+            row = _RankRow(idx + 1, sym, name, formatter(val), ratio,
+                           bar_color, val_color)
             row.clicked.connect(self.row_clicked)
             self._body.addWidget(row)
 
 
 def make_chip(text: str, kind: str = "normal") -> QLabel:
     lbl = QLabel(text)
-    lbl.setObjectName({"normal": "EtfChip", "blue": "EtfChipBlue",
-                       "warn": "EtfChipWarn"}.get(kind, "EtfChip"))
+    lbl.setObjectName({
+        "normal": "EtfChip", "blue": "EtfChipBlue",
+        "warn": "EtfChipWarn", "spec": "EtfChipSpec",
+    }.get(kind, "EtfChip"))
     lbl.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
     return lbl

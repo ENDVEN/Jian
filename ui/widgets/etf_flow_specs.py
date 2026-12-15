@@ -39,13 +39,13 @@ class PanelSpec:
 
 
 VIEW_SPECS = (
-    ViewSpec("overview", "① 概览", "overview", True, "评分 + 四指标 + 双榜 + 快照"),
-    ViewSpec("detail", "⑥ 明细", "detail", True, "只读明细（核心/扩展/用户分组）"),
-    ViewSpec("source", "⑦ 数据来源", "source", True, "来源回执/口径说明"),
-    ViewSpec("trend", "② 资金走势", "trend", False, "后续：归一化/绝对值走势"),
-    ViewSpec("structure", "③ 资金结构", "structure", False, "后续：20日全景/净申赎/成交额"),
-    ViewSpec("valuation", "④ 估值量价", "valuation", False, "后续：估值分位/量价"),
-    ViewSpec("history", "⑤ 历史研究", "history", False, "后续：长周期/评分回溯"),
+    ViewSpec("overview", "概览", "overview", True, "评分 + 四指标 + 双榜 + 快照"),
+    ViewSpec("detail", "成分明细", "detail", True, "只读明细（核心/扩展/用户分组）"),
+    ViewSpec("source", "数据来源", "source", True, "来源回执/口径说明"),
+    ViewSpec("trend", "资金走势", "trend", False, "后续：归一化/绝对值走势"),
+    ViewSpec("structure", "资金结构", "structure", False, "后续：20日全景/净申赎/成交额"),
+    ViewSpec("valuation", "估值量价", "valuation", False, "后续：估值分位/量价"),
+    ViewSpec("history", "历史研究", "history", False, "后续：长周期/评分回溯"),
 )
 
 

@@ -134,7 +134,7 @@ verified: auto
 | `tests/ui_smoke/smoke_boot.py` | UI smoke 子集：离屏启动主窗口 + 惰性建页 + 组合页首次可见。 | 1 | 143 |
 | `tests/ui_smoke/test_desk_routes.py` | — | 1 | 14 |
 | `tests/ui_smoke/test_enrich_scheduler.py` | — | 1 | 21 |
-| `tests/ui_smoke/test_etf_flow_ui.py` | ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。 | 2 | 146 |
+| `tests/ui_smoke/test_etf_flow_ui.py` | ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。 | 2 | 198 |
 | `tests/ui_smoke/test_hub_context.py` | — | 3 | 51 |
 | `tests/ui_smoke/test_industry_pool_worker.py` | — | 1 | 20 |
 | `tests/ui_smoke/test_library_transfer_ui.py` | — | 4 | 102 |
@@ -179,12 +179,13 @@ verified: auto
 | `tests/unit/test_sina_market.py` | — | 1 | 54 |
 | `tests/unit/test_stock_action_audit.py` | — | 2 | 187 |
 | `tests/unit/test_tencent_market.py` | — | 1 | 27 |
+| `tests/unit/test_theme_tokens.py` | 主题 token 单测：浅/深两套齐全，关键文字对比度达标（★2.30 / THEME-DARK T0）。 | 1 | 41 |
 | `ui/__init__.py` | — | 0 | 0 |
 | `ui/crash_reporter.py` | 崩溃报告：把“软件突然没了”变成可复制的诊断文件。 | 3 | 235 |
 | `ui/dialogs/__init__.py` | — | 0 | 0 |
 | `ui/dialogs/bulk_download.py` | 批量预下载弹窗 (v5.8 · §7-A3)。 | 2 | 575 |
 | `ui/dialogs/em_login.py` | 东财登录（**粘贴凭据**）对话框（★v6.73 / §7-B13 · S2-1）—— **唯一的登录入口**。 | 2 | 128 |
-| `ui/dialogs/etf_flow_pool.py` | 宽基 ETF 份额专题 · 编辑 ETF 池弹窗（★2.30 / ETF-FLOW-TOPIC）。 | 1 | 159 |
+| `ui/dialogs/etf_flow_pool.py` | 宽基 ETF 份额专题 · 编辑 ETF 池弹窗（★2.30 / ETF-FLOW-TOPIC）。 | 2 | 166 |
 | `ui/dialogs/fill_model_help.py` | 「成交模型怎么选？」用户教学弹窗 (v6.17 · §7-B5)。 | 1 | 139 |
 | `ui/dialogs/formula_overlay.py` | 行情页「公式叠加」编辑器（§7-B3 P4/P5 · v6.8 支持多副图）。 | 2 | 259 |
 | `ui/dialogs/import_futures.py` | — | 1 | 171 |
@@ -199,6 +200,7 @@ verified: auto
 | `ui/download_jobs.py` | 下载任务的"数据与判据"件（★v6.70 / §4 体积债：从 `ui/download_hub.py` 拆出）。 | 3 | 177 |
 | `ui/main_window.py` | — | 2 | 1121 |
 | `ui/settings_registry.py` | 设置项的**唯一真源**（★v6.73 / §7-B13 · S2 路径表 **S2-0**）。 | 37 | 579 |
+| `ui/theme.py` | 全局主题令牌（★2.30 / THEME-DARK T0；S2-3 全局深色主题先预留设计空间）。 | 6 | 175 |
 | `ui/views/__init__.py` | — | 0 | 0 |
 | `ui/views/backtest.py` | 📐 市场回测 视图 —— 策略工作台（UI 1.22 = 「样板 A」：摘要条 + 右侧遮罩抽屉 + 结果吃满）。 | 2 | 876 |
 | `ui/views/backtest_history.py` | 🗂 运行历史（§7-A4 · v1.37 立 · **v1.46 按样板重做**）—— 市场回测页第 4 个子页。 | 1 | 272 |
@@ -206,7 +208,7 @@ verified: auto
 | `ui/views/breadth_view.py` | 📊 M3「广度统计」—— 页面本体（§7-B1/B2 主案 STEP 5）。 | 1 | 330 |
 | `ui/views/dashboard.py` | — | 1 | 247 |
 | `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 973 |
-| `ui/views/etf_flow.py` | 国家队跟踪（宽基 ETF 份额专题）· 首期页面（★2.30）。 | 3 | 550 |
+| `ui/views/etf_flow.py` | 国家队跟踪（宽基 ETF 份额专题）· 页面（★2.30 / 按 design/2.30-etf-flow-ui 重设计）。 | 3 | 627 |
 | `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 131 |
 | `ui/views/param_sweep.py` | 🧪 参数研究 —— 页面装配（§7-B15 SW-5/6/7 · 薄壳 · ★v6.86 视觉返工版）。 | 1 | 400 |
 | `ui/views/portfolio_view.py` | 🧺 组合页（★1.85 / §7-B17 · **P0 已交付 + P1 净值/持仓**）。 | 2 | 1653 |
@@ -215,7 +217,7 @@ verified: auto
 | `ui/views/scan_view.py` | 🌐 M2「全市场筛选」—— 页面本体（§7-B1/B2 主案 STEP 4）。 | 1 | 216 |
 | `ui/views/settings_view.py` | ⚙ 设置页（★v6.73 / §7-B13 · 主案 **S2「系统设置双栏」** · 本文件 = 路径表 **S2-0** 的壳）。 | 2 | 272 |
 | `ui/views/trading_desk.py` | 📈 行情工作台（Trading Desk）—— §7-B3 **P8 行情页整体重做** + §7-B6 **1.23 版式收口**。 | 1 | 498 |
-| `ui/views/trading_system.py` | 交易系统（一级页面）· 可排序子分类容器（★2.30 / ETF-FLOW-TOPIC）。 | 3 | 238 |
+| `ui/views/trading_system.py` | 交易系统（一级页面）· 可排序子分类容器（★2.30 / ETF-FLOW-TOPIC）。 | 4 | 248 |
 | `ui/widgets/__init__.py` | — | 0 | 0 |
 | `ui/widgets/adaptive_axis.py` | 坐标轴自适应公共件（§7-B4 · 全 App 唯一的"刻度/量程"来源）。 | 17 | 396 |
 | `ui/widgets/annotation_catalog.py` | 画线类型的**目录**（v6.24 · §7-B8 R10/R11）—— **零 Qt、纯数据**。 | 7 | 118 |
@@ -265,8 +267,9 @@ verified: auto
 | `ui/widgets/download_bar.py` | 主窗口底部的**下载状态条** (v1.43 · §7-B11) —— 后台下载时的唯一全局可见出口。 | 1 | 197 |
 | `ui/widgets/download_queue_panel.py` | 下载队列面板 (v1.43 · §7-B11) —— **主窗口内的浮层**，不是独立窗口。 | 4 | 332 |
 | `ui/widgets/draw_overlay.py` | 公式叠层的**唯一渲染器**（§7-B3 B③ · P3）。 | 4 | 238 |
-| `ui/widgets/etf_flow_parts.py` | 宽基 ETF 份额专题 · 视觉小组件（★2.30 / ETF-FLOW-TOPIC）。 | 6 | 260 |
+| `ui/widgets/etf_flow_parts.py` | 宽基 ETF 份额专题 · 视觉组件与 token 化 QSS（★2.30 / ETF-FLOW-TOPIC + THEME-DARK T0）。 | 13 | 435 |
 | `ui/widgets/etf_flow_specs.py` | 宽基 ETF 份额专题 · 视图规格注册表（★2.30 / ETF-FLOW-TOPIC P0）。 | 5 | 43 |
+| `ui/widgets/etf_flow_table.py` | 宽基 ETF 份额专题 · 专业明细表（QTableView + QAbstractTableModel + Delegate）。 | 9 | 566 |
 | `ui/widgets/formula_hub_panel.py` | ƒ 函数总库的**统一浮窗**（★1.61 / §7-B16 · H7「用户实测后重做」）。 | 2 | 160 |
 | `ui/widgets/function_segments.py` | ① 多函数段编辑器 (阶段A) —— 把单段粘贴升级为「多段共享变量池」。 | 1 | 156 |
 | `ui/widgets/gate_hint.py` | 🚦 三道闸的**"看得见"部件**（★1.74 / §7-B16 期 2）。 | 3 | 224 |
@@ -334,4 +337,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 320 个 .py 文件。
+> 共 323 个 .py 文件。
