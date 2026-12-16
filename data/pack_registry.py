@@ -1,0 +1,260 @@
+# data/pack_registry.py
+"""离线数据包 · 数据资产登记表（DATA-PACK DP1 · 单一真源）。
+
+【为什么要"登记表"而不是按 zone 写死打包逻辑】
+离线数据包不是"复制 data_lake 目录"：数据湖里有可分发行情、公共参考缓存、
+可重建的派生缓存，以及用户私有文件（组合/偏好/凭据/回测结果）。
+后续还会有更多数据源与数据类型（JSON 文档、按日期分区的 parquet、未来 SQLite 等）。
+⇒ 所有可打包对象先在这里登记为 `AssetDef`（白名单）：
+  · 打包器/校验器/导入器/UI 只认登记表，不再各自写死 zone 名；
+  · 新增数据类型 = 加一条 `AssetDef`（+ 必要时在 `pack_adapters.py` 加一个存储适配器）；
+  · `private` / `derived` 不在 packable 白名单里，manifest 里即使伪造也会被拒绝；
+  · `publishable`（allowed / review / forbidden）与 `source_note` 由代码登记、git 审核，
+    打包人只能勾选并补充来源备注，不能把 forbidden 改成可发布。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+__all__ = [
+    "PACK_FORMAT", "PACK_SCHEMA", "STATE_SCHEMA", "PACK_SUFFIX",
+    "AssetDef", "ASSETS", "KNOWN_EXCLUDED",
+    "asset_for", "packable_assets", "default_asset_keys", "resolve_asset_keys",
+    "PackRegistryError",
+]
+
+PACK_FORMAT = "jian.data-pack"
+PACK_SCHEMA = 1
+STATE_SCHEMA = 1
+PACK_SUFFIX = ".jianpack"
+
+PUBLIC_CATEGORIES = ("public_market", "public_ref")
+STORAGES = ("parquet_symbol", "parquet_date", "parquet_flat", "json_doc")
+MERGE_POLICIES = ("by_coverage", "by_date", "keep_local")
+
+
+class PackRegistryError(ValueError):
+    """登记表/选择不合规（未知资产、私有资产、禁止发布等）。"""
+
+
+@dataclass(frozen=True)
+class AssetDef:
+    """一个可打包/可导入的数据资产（逻辑单位 = 一个数据集，而不是目录）。"""
+    key: str                       # 稳定逻辑 ID（manifest 里只写它）
+    display_name: str
+    category: str                  # public_market / public_ref
+    storage: str                   # parquet_symbol / parquet_date / parquet_flat / json_doc
+    source_root: str               # lake（data_lake 下） / user（USER_DATA_DIR 下）
+    rel_path: str                  # lake: 相对 data_lake 的目录；user: 相对 USER_DATA_DIR 的文件路径
+    zone: str = ""                 # 数据湖分区名（绑 lake_schema / DataLakeManager）
+    dataset: str = ""              # contracts.DATASETS 数据集名（无 zone 合约时用）
+    sidecars: tuple = ()           # 与主 parquet 成对搬运的后缀（如 .meta.json）
+    schema_version: int = 1        # 该资产 manifest 结构版本（只增可选列）
+    publishable: str = "review"    # allowed / review / forbidden
+    default_include: bool = False  # 默认打包选择是否勾选
+    sources: tuple = ()            # 来源列表（展示与 manifest）
+    source_note: str = ""          # 来源/口径说明（入包必须非空）
+    license_note: str = ""
+    merge_policy: str = "keep_local"   # by_coverage / by_date / keep_local
+    date_col: str = "date"         # parquet 日期列（取 footer min/max 用）
+    pack_group: str = "core"       # core / addon（打包预设分组，展示用）
+
+
+_ASSETS = (
+    AssetDef(
+        "kline_daily", "股票日线（前复权）", "public_market", "parquet_symbol",
+        "lake", "kline/daily", zone="kline_daily", dataset="bar_daily",
+        publishable="allowed", default_include=True,
+        sources=("新浪财经日线（主源）", "东方财富（兜底/备源）"),
+        source_note="A股日线前复权（主源新浪财经，东财兜底）；列合约见 bar_daily。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "kline_daily_raw", "股票日线（不复权）", "public_market", "parquet_symbol",
+        "lake", "kline/daily_raw", zone="kline_daily_raw", dataset="bar_daily",
+        publishable="allowed", default_include=True,
+        sources=("新浪财经日线（主源）", "东方财富（兜底/备源）"),
+        source_note="A股日线不复权（与 kline_daily 同源、独立分区）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "etf_daily", "场内基金日线", "public_market", "parquet_symbol",
+        "lake", "etf/daily", zone="etf_daily", dataset="etf_daily",
+        sidecars=(".meta.json",),
+        publishable="allowed", default_include=True,
+        sources=("新浪财经场内基金日线", "本地等比前复权元数据"),
+        source_note="场内 ETF/LOF 日线；`<symbol>.meta.json` 与 parquet 成对搬运。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "etf_share_daily", "ETF 份额与净值", "public_market", "parquet_symbol",
+        "lake", "etf/share_daily", zone="etf_share_daily", dataset="etf_share_daily",
+        publishable="allowed", default_include=True,
+        sources=("上海证券交易所", "深圳证券交易所", "东方财富净值"),
+        source_note="宽基 ETF 份额与净值事实；逐文件来源见文件内 shares_source/nav_source。",
+        license_note="仅作研究交流，按交易所/数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "futures_daily", "期货日线", "public_market", "parquet_symbol",
+        "lake", "futures/daily", zone="futures_daily", dataset="futures_daily",
+        publishable="allowed", default_include=True,
+        sources=("新浪财经期货",),
+        source_note="国内期货主连/合约日线（无复权；含持仓量 open_interest）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "index_daily", "大盘/行业指数日线", "public_market", "parquet_symbol",
+        "lake", "macro/index", zone="index_daily",
+        publishable="allowed", default_include=True,
+        sources=("新浪财经指数",),
+        source_note="大盘/行业指数日线（带市场前缀代码，如 sh000001）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "kline_min", "股票分钟线", "public_market", "parquet_symbol",
+        "lake", "kline/minute", zone="kline_min",
+        publishable="allowed", default_include=False, pack_group="addon",
+        sources=("新浪财经分钟线",),
+        source_note="股票分钟线（仅保留当前本地已有范围；体积增长快，默认不勾选）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "fin_report", "财务报表", "public_market", "parquet_date",
+        "lake", "fundamentals/report", zone="fin_report", dataset="fin_report",
+        publishable="allowed", default_include=True, date_col="report_date",
+        sources=("东方财富财报数据",),
+        source_note="A股财务报表（按报告期分文件；逐行来源见 source 列）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_date",
+    ),
+    AssetDef(
+        "valuation", "每日估值", "public_market", "parquet_date",
+        "lake", "fundamentals/value", zone="valuation", dataset="valuation_daily",
+        publishable="allowed", default_include=True,
+        sources=("东方财富估值数据",),
+        source_note="每日估值（PE/PB/总市值；逐行来源见 source 列）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_date",
+    ),
+    AssetDef(
+        "macro_eco", "宏观经济", "public_market", "parquet_symbol",
+        "lake", "macro/economy", zone="macro_eco",
+        publishable="allowed", default_include=True,
+        sources=("公开宏观经济数据",),
+        source_note="宏观经济指标（CPI、货币供应量、社融等；当前本地可能为空）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "sentiment", "市场情绪", "public_market", "parquet_symbol",
+        "lake", "alternative/sent", zone="sentiment",
+        publishable="allowed", default_include=True,
+        sources=("公开市场情绪数据",),
+        source_note="市场情绪/资金流向等另类数据（当前本地可能为空）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "hot_topic", "热门题材", "public_market", "parquet_symbol",
+        "lake", "alternative/hot", zone="hot_topic",
+        publishable="allowed", default_include=True,
+        sources=("东方财富/同花顺热度榜",),
+        source_note="热门题材/热度榜数据（当前本地可能为空）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
+        "trade_calendar", "A股交易日历", "public_ref", "json_doc",
+        "user", "trade_calendar.json",
+        publishable="allowed", default_include=True,
+        sources=("新浪财经交易日历",),
+        source_note="A股交易日历缓存（公开数据）；本地已有不同版本时默认保留本地。",
+        license_note="公开日历数据，按来源条款使用。",
+        merge_policy="keep_local",
+    ),
+    AssetDef(
+        "industry_map", "股票行业映射", "public_ref", "json_doc",
+        "user", "industry_map.json",
+        publishable="allowed", default_include=True,
+        sources=("东方财富行业板块",),
+        source_note="股票→行业映射缓存（公开数据）；本地已有不同版本时默认保留本地。",
+        license_note="公开映射数据，按来源条款使用。",
+        merge_policy="keep_local",
+    ),
+)
+
+ASSETS: dict[str, AssetDef] = {a.key: a for a in _ASSETS}
+
+# 公开说明用：这些是数据湖/用户目录里**明确不打包**的常见项（真正的拦阻靠白名单）
+KNOWN_EXCLUDED = {
+    "catalog.sqlite": "derived：可由数据湖重建",
+    "snapshots/bar_daily": "derived：日快照中转/审计层",
+    "index_regimes.json": "derived：指数切块缓存",
+    "etf_flow_pool.json": "private：用户可编辑 ETF 池",
+    "etf_flow_trend_groups.json": "private：用户可编辑趋势分组",
+    "etf_flow_quotes.json": "derived：最新行情快照",
+    "etf_flow_sources.json": "derived：来源回执",
+    "preferences.json": "private：用户偏好",
+    "portfolios.json": "private：用户组合",
+    "jian_trades.db": "private：交易数据库",
+    "em_cookie.json": "private：登录凭据",
+    "formula_library.json": "private：函数总库",
+    "watchlist.json": "private：自选股",
+    "annotations.json": "private：图表标注",
+    "backtest_results": "private：回测结果存档",
+    "sweep_results": "private：参数研究结果",
+    "repair_backups": "private：本地修复备份",
+}
+
+
+def asset_for(key: str) -> AssetDef:
+    k = str(key or "").strip()
+    if k not in ASSETS:
+        raise PackRegistryError(f"未登记的数据资产: {k!r}")
+    return ASSETS[k]
+
+
+def packable_assets() -> dict[str, AssetDef]:
+    return {k: a for k, a in ASSETS.items()
+            if a.category in PUBLIC_CATEGORIES and a.publishable != "forbidden"}
+
+
+def default_asset_keys() -> list[str]:
+    return [k for k, a in packable_assets().items()
+            if a.publishable == "allowed" and a.default_include]
+
+
+def resolve_asset_keys(keys=None) -> list[str]:
+    """校验并规整所选资产 key；None ⇒ 默认勾选集合。
+
+    - 不在登记表 / 非公共类别 / forbidden ⇒ 报错；
+    - review ⇒ 只允许在**显式** keys 里出现（默认集合已排除）；由打包人二次确认。
+    """
+    if keys is None:
+        return default_asset_keys()
+    if isinstance(keys, str):
+        keys = [s.strip() for s in keys.replace("，", ",").split(",") if s.strip()]
+    out: list[str] = []
+    for raw in keys:
+        k = str(raw or "").strip()
+        if not k:
+            continue
+        if k not in ASSETS:
+            raise PackRegistryError(f"未登记的数据资产: {k!r}")
+        a = ASSETS[k]
+        if a.category not in PUBLIC_CATEGORIES:
+            raise PackRegistryError(f"资产 {k} 不是可分发公共数据（category={a.category}）")
+        if a.publishable == "forbidden":
+            raise PackRegistryError(f"资产 {k} 标记为禁止发布（forbidden）")
+        if k not in out:
+            out.append(k)
+    if not out:
+        raise PackRegistryError("没有选择任何可打包的数据资产")
+    return out

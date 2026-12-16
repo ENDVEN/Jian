@@ -300,8 +300,10 @@ class JianMainWindow(QMainWindow):
         self._clamp_to_screen()
 
         # ★2.05 / DATA-PLATFORM P1：首次安装本地无日线时，后台先拉当天快照。
+        #   ★DATA-PACK DP2：空数据湖首次启动先弹「离线数据包 / 在线下载 / 以后再说」二选一；
         #   只检查文件是否存在，不阻塞首屏；详情/回滚见 DATA-PLATFORM §7。
-        QTimer.singleShot(1500, self._maybe_auto_daily_snapshot)
+        self._pack_prompt_shown = False
+        QTimer.singleShot(1500, self._maybe_startup_pack_or_daily)
         # 收盘后 15:10 起每 5 分钟检查一次；只触发一次，不重复打接口。
         self._prefetch_timer = QTimer(self)
         self._prefetch_timer.setInterval(5 * 60 * 1000)
@@ -380,6 +382,44 @@ class JianMainWindow(QMainWindow):
             return
         self._prefetch_day = today
         self._maybe_auto_daily_snapshot()
+
+    def _maybe_startup_pack_or_daily(self) -> None:
+        """首次启动：空数据湖先给「离线数据包 / 在线下载 / 以后再说」二选一。"""
+        if os.environ.get("JIAN_AUTO_DAILY", "1") == "0" or self._exiting:
+            return
+        if self._maybe_prompt_offline_pack():
+            return
+        self._maybe_auto_daily_snapshot()
+
+    def _maybe_prompt_offline_pack(self) -> bool:
+        """空数据湖且用户未选择过「以后再说」时弹引导；返回 True = 已处理（不再自动快照）。"""
+        if self._pack_prompt_shown or os.environ.get("JIAN_PACK_PROMPT", "1") == "0":
+            return False
+        try:
+            from data import data_pack as dp
+            from data.pack_adapters import PackRoots
+            roots = PackRoots.default()
+            if not dp.lake_is_empty(roots) or self.downloads.is_busy():
+                return False
+            if dp.installed_status(roots).get("empty_prompt_dismissed"):
+                return False
+            from ui.dialogs.offline_pack import FirstRunPackDialog
+            self._pack_prompt_shown = True
+            dlg = FirstRunPackDialog(self)
+            dlg.exec()
+            choice = str(dlg.choice or "")
+            if choice:
+                dp.mark_empty_prompt_dismissed(roots, True)
+            if choice == "online":
+                self._maybe_auto_daily_snapshot()
+            elif choice == "import":
+                self.switch_to("data")
+                self.page_data._open_pack_dialog()
+            logger.info("首次启动离线数据包引导：choice=%s", choice or "closed")
+            return True
+        except Exception as e:  # noqa: BLE001 —— 引导失败绝不阻断启动
+            logger.warning("首次启动离线数据包引导失败（忽略）: %s", e)
+            return False
 
     def _maybe_auto_daily_snapshot(self) -> None:
         """启动时只读检查本地日线；空则快照，过期则按缺口大小走快照/backfill。

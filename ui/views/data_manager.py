@@ -125,6 +125,7 @@ class DataManagerView(QWidget):
         self._repair_worker = None
         self._repair_zone = ""
         self._fund_worker = None
+        self._pack_dialog = None          # 离线数据包弹窗（懒建，复用）
         # ★v1.43 / §7-B11：批量下载不再在本页开线程 —— 任务归主窗口的队列，
         #   本页只是它的一个发起方 + 一个"跑完刷新清单"的订阅者。
         self._bulk_dialog = None          # 非模态 ⇒ 复用同一个实例，不堆窗口
@@ -174,6 +175,15 @@ class DataManagerView(QWidget):
         self.btn_repair.setToolTip("先做质量体检；这里只预览修复计划，不会写盘。")
         self.btn_repair.clicked.connect(self._open_repair_preview)
         head.addWidget(self.btn_repair)
+
+        self.btn_pack = QPushButton("📦 离线数据包")
+        self.btn_pack.setStyleSheet(FLAT_QSS_WIDE)
+        self.btn_pack.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_pack.setToolTip(
+            "导入预置历史数据包（.jianpack）：装好即用；默认缺则补、旧则更新，"
+            "也可覆盖所选分区（先备份再替换）。")
+        self.btn_pack.clicked.connect(self._open_pack_dialog)
+        head.addWidget(self.btn_pack)
 
         self.btn_bulk = QPushButton("⬇ 批量预下载…")
         self.btn_bulk.setStyleSheet(
@@ -431,6 +441,32 @@ class DataManagerView(QWidget):
         self._scan_pending_zone = None
         if self._scan_worker is not None and self._scan_worker.isRunning():
             self._scan_worker.cancel()
+        if getattr(self, "_pack_dialog", None) is not None:
+            self._pack_dialog.shutdown()
+
+    # ==========================================
+    # 离线数据包（DATA-PACK DP2）
+    # ==========================================
+    def _open_pack_dialog(self):
+        if self._pack_dialog is None:
+            from data.pack_adapters import PackRoots
+            from ui.dialogs.offline_pack import OfflinePackDialog
+            self._pack_dialog = OfflinePackDialog(self.main_win,
+                                                  roots=PackRoots.default())
+            self._pack_dialog.imported.connect(self._on_pack_imported)
+        self._pack_dialog._refresh_installed()
+        self._pack_dialog.show()
+        self._pack_dialog.raise_()
+        self._pack_dialog.activateWindow()
+
+    def _on_pack_imported(self, report: dict):
+        rep = report or {}
+        self._refresh_zones()
+        self._rescan()
+        self.lbl_status.setText(
+            f"离线数据包导入完成：新增 {rep.get('new_files', 0)} · "
+            f"更新 {rep.get('updated_files', 0)} · 跳过相同 {rep.get('skipped_same', 0)} · "
+            f"保留本地 {rep.get('kept_local', 0)}")
 
     def _on_scanned(self, zone: str, items: list):
         # 【竞态防护】快速切换分区时，迟到的旧扫描结果必须丢弃

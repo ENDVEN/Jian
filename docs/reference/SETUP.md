@@ -158,3 +158,23 @@ macOS 专有名 `-apple-system`（主窗口 + 导入交割单 + 列表管理 + `
 > ⚠ **离屏冒烟默认看不到这类问题**：`QT_QPA_PLATFORM=offscreen` **不读** Windows 深色调色板。
 > 复现本类缺陷必须手动 `app.styleHints().setColorScheme(Qt.ColorScheme.Dark)`（见 `§10-17` 末条）。
 > **排查口诀**：遇到"离屏正常、用户机上不对"的外观问题，先问三件事 —— **系统深浅色 / 显示缩放 / 字体**。
+
+---
+
+## 7. 离线数据包（换机/初始化推荐，2026-12-17 起）
+
+不想在线抓几十分钟历史数据时，可用**离线数据包**（`.jianpack`，预置公共历史数据）：
+
+1. **用户导入**：打开软件 → 「🗄 数据管理」→「📦 离线数据包」→「选择离线数据包…」→ 自动校验/预览差异 → 选择「默认合并」（缺则补、旧则更新，不删本地自有）或「覆盖所选分区」（先自动备份到 `~/.jian_data/data_pack_backups/`，再整区替换）→「开始导入」。
+   - 首次启动且数据湖为空时，会弹二选一：**导入离线数据包 / 在线下载 / 以后再说**（只提示去项目 GitHub Releases 页面下载，不显示网址；"以后再说"会记住，不反复弹）。
+   - 导入只做本地复制：公共行情/参考数据写入既有 `data_lake/` 分区与公共 JSON；**绝不触碰** `portfolios.json` / `preferences.json` / `jian_trades.db` / `em_cookie.json` 等用户私有文件。
+   - 包内不包含可重建派生缓存（`catalog.sqlite` / `snapshots` / `index_regimes.json` 等），导入后由软件按需重建。
+2. **维护者构建**（发布前）：
+   ```text
+   py scripts/build_data_pack.py --list
+   py scripts/build_data_pack.py --pack-type full --pack-id jian-market --pack-version 2026Q4 --out dist/jian-market-2026Q4.jianpack
+   ```
+   只从 `data/pack_registry.py` 的白名单资产打包（`private`/`derived` 永不入包；每资产必须带 `source_note` 来源说明）；支持 `--assets`、`--limit-symbols N`/`--symbols`（test 包抽样）、`--source-note KEY=说明`。
+3. **发布**：把 `.jianpack` 上传到 GitHub Releases（仓库不提交大文件），并在 `data/packs/index.json` 记录版本/资产名/大小/sha256/数据截至日/最低软件版本。
+4. **排查**：导入状态在 `~/.jian_data/data_pack_state.json`，安装清单副本在 `~/.jian_data/data_pack_installed/<pack_id>/manifest.json`，覆盖/更新备份在 `~/.jian_data/data_pack_backups/`（保留最近 3 份）；弹窗里「校验完整性」可核对缺失/被改动文件。
+

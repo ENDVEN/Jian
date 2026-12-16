@@ -3,7 +3,7 @@ status: active
 topic: 离线数据包 / 数据底座（SD卡 · 换电式预置数据）
 read_when: 要做“预置数据包 / 离线导入 / 数据分发 / 换机迁移 / 用户初始化提速”时
 skip_if: 只是改某个页面展示或单个下载源
-verified: 2026-12-16
+verified: 2026-12-17
 ---
 
 # 离线数据包（SD卡 / 换电式）· 可行性与方案
@@ -14,6 +14,8 @@ verified: 2026-12-16
 >
 > **用户 2026-12-16 逐条拍板**：① 托管暂只走 **GitHub Releases**（用户少，不搞复杂正式渠道）；② 包范围要**二次选择**：软件对可发布数据做细化标注，发包人自己勾选哪些能进包，先小范围测试再全量，避免把不可分发的数据带出去；③ 数据来源来者不拒，但**打包时必须备注来源说明**，需排除的源不打包；**导入只校验接口/完整性/未被篡改，不做合规检测**；④ 更新暂定**季度大更新**；⑤ 导入默认“缺则补 + 旧则更新”，另加**覆盖所选分区**选项；⑥ 首版**只做导入复制**；⑦ 首次启动空数据湖可弹**二选一**（导入离线包 / 在线下载），保留“以后再说”，且只告知用户去 GitHub Releases 下载、**不直接给网址**；⑧ 界面统一叫 **「离线数据包」**。
 > **排期（用户 2026-12-16）**：先做 ETF-FLOW-TOPIC，DATA-PACK 后面再做。
+>
+> **实施状态（2026-12-17 · 2.39 已提交，待验收）**：DP0 / DP1 / DP2 **已完成**（核心构建/校验/计划/导入/回滚 + 数据管理页「离线数据包」弹窗 + 首次启动二选一 + CLI + 单元/UI 测试）；DP3 仅剩**人工上传 GitHub Releases 并把条目补进 `data/packs/index.json`**（仓库内已留小索引骨架）。按 2026-12-17 方案评审落地的"注册表 + 存储适配器"扩展架构见 §8。
 
 ---
 
@@ -157,13 +159,13 @@ pack.jianpack (zip)
 7. 首次启动空数据湖：弹**二选一**（导入离线数据包 / 在线下载），保留「以后再说」；提示去 GitHub Releases 下载但**不直接给网址**。
 8. 界面名称：**「离线数据包」**。
 
-**仍待确认的小项（不阻塞 ETF 先行；做 DATA-PACK 时再定）：**
-1. 可发布性标注粒度：按 zone/数据集即可，还是需要细到来源 provider（如同一 zone 内东财 vs 新浪数据）？
-2. 发布策略由谁维护：写死在代码/配置（推荐，发包人只能勾选 `allowed/review`），还是允许发包人现场改标注？
-3. `test` 包是否需要支持按标的/日期抽样，还是只按 zone 子集？
-4. “覆盖所选分区”前是否强制自动备份旧分区（建议强制，失败可回滚）？
-5. 首次启动「以后再说」是否记住不再弹（只在数据湖为空时再提示）？
-6. 来源说明粒度：zone 级备注是否足够，还是需要记录到 provider/抓取日期？（当前数据湖 parquet 未必逐文件带来源元数据）
+**仍待确认的小项（已按 2026-12-17 方案评审拍板落地）：**
+1. 可发布性标注粒度 → **按数据集（资产 `AssetDef`）级**；注册表预留 provider 维度，真出现混合源不同政策时再拆数据集。
+2. 发布策略维护 → **写在代码登记表 `data/pack_registry.py`（git 审核）**；发包人只能勾选 `allowed/review` 并补充来源说明，不能改 `forbidden`。
+3. `test` 包抽样 → **资产子集 + `--limit-symbols N` / `--symbols` 按文件抽样**；日期范围重写 parquet 留 DP4。
+4. 「覆盖所选分区」备份 → **强制备份被替换/移除的文件**到 `data_pack_backups/`，保留最近 3 份，失败自动回滚；默认合并只备份被覆盖的单个文件。
+5. 首次启动「以后再说」 → **持久记住**（`data_pack_state.json: empty_prompt_dismissed`），数据湖仍为空时不反复弹；数据管理页保有入口。
+6. 来源说明粒度 → **资产级必填 `source_note` + `sources` 列表**；有逐文件来源列的（`fin_report.source` / `valuation.source` / `etf_share_daily.shares_source,nav_source`）自动保留在文件内，其余由注册表默认 + CLI `--source-note KEY=说明` 声明。
 
 ---
 
@@ -184,3 +186,47 @@ pack.jianpack (zip)
 - ⑤ 仓库不包含大体积数据文件，仅有 `index.json` 与文档；
 - ⑥ 相关 unit / integration / ui_smoke 有断言且 0 失败；`check_docs.py` 通过；
 - ⑦ 完成后本文件 `git mv` 到 `docs/plans/done/`。
+
+---
+
+## 8. 实施记录（2026-12-17 · DP0–DP2 已落地）
+
+### 8.1 模块结构（"资产登记表 + 存储适配器 + 包管线"）
+
+| 文件 | 职责 |
+|---|---|
+| `data/pack_registry.py` | 可打包资产登记表（`AssetDef` 白名单）：`kline_daily` / `kline_daily_raw` / `etf_daily`(+`.meta.json`) / `etf_share_daily` / `futures_daily` / `index_daily` / `kline_min` / `fin_report` / `valuation` / `macro_eco` / `sentiment` / `hot_topic` / `trade_calendar` / `industry_map`；含 `publishable` / `default_include` / `sources` / `source_note` / `merge_policy`；`KNOWN_EXCLUDED` 登记明确不打包的派生/私有项 |
+| `data/pack_adapters.py` | `PackRoots` + 存储适配：`parquet_symbol` / `parquet_date` / `json_doc` 枚举（自动跳过 `.tmp`/隐藏文件、成对带 `.meta.json`）、footer 日期范围、列合约校验、安全目标路径映射 |
+| `data/pack_common.py` | 公共类型（`PackError`/`PackCancelled`/`VerifyReport`/`PlanItem`/`ImportPlan`）与常量/小工具 |
+| `data/pack_build.py` | `build_pack`：读登记表资产 → 校验/抽样 → 写 manifest + SOURCES.md + LICENSE.txt + zip（parquet `ZIP_STORED`）；临时文件 + `os.replace` 原子落盘 |
+| `data/pack_verify.py` | `verify_pack`：zip 安全（路径穿越/重复/体积上限）、manifest 严格校验、逐文件 sha256/字节数、parquet 列合约/footer、JSON 校验、未知资产跳过不阻断、私有/未登记文件拒绝、`min_app_version` 闸门 |
+| `data/pack_plan.py` | `plan_import`：默认合并按 `(max_date, min_date, rows)` 判定 `new/update/same/keep_local`；日期分区按文件名；JSON 默认保留本地；sidecar 随主文件；覆盖模式先备份再整区替换 |
+| `data/pack_import.py` | `import_pack` / `inspect_pack`：staging 临时文件 + 哈希复核 + `os.replace`；失败/取消回滚日志；强制备份 + 旧备份保留 3 份；写状态与安装清单副本；磁盘空间预检 |
+| `data/pack_state.py` | `data_pack_state.json` / `data_pack_installed/<id>/manifest.json` / `data_pack_backups/` 原子读写与清理 |
+| `data/data_pack.py` | 统一门面（原有 import 路径不变）+ `verify_installed` / `lake_is_empty` |
+| `scripts/build_data_pack.py` | 构建 CLI：`--list` / `--assets`（含 `all`）/ `--pack-type` / `--limit-symbols` / `--symbols` / `--source-note KEY=...` / `--out` / `--user-data-dir` / `--force` |
+| `ui/workers_pack.py` + `ui/workers.py` | `DataPackInspectWorker` / `DataPackImportWorker`（可取消回滚）/ `DataPackVerifyInstalledWorker` |
+| `ui/dialogs/offline_pack.py` + `_first.py` + `ui/widgets/offline_pack_parts.py` | 「离线数据包」弹窗（状态卡/选择包/资产勾选/合并 or 覆盖/预览/进度/回执/校验完整性）+ 首次启动二选一引导（不显示网址） |
+| `ui/views/data_manager.py` + `ui/main_window.py` | 数据管理页「📦 离线数据包」入口；启动空数据湖引导（`JIAN_AUTO_DAILY=0` 或 `JIAN_PACK_PROMPT=0` 可关） |
+
+### 8.2 DP0 实测（本机真实数据湖 → 临时目录，未写用户库）
+
+- 全量包：10 个资产 / **6410 个文件** / **275.07 MB**（zip 276.1 MB），构建 **6s**；
+- `verify_pack`：通过、0 错误，**1.92s**；
+- `import_pack`（默认合并到临时 USER_DATA_DIR）：新增 6410、**15.96s**，`verify_installed` 全部通过；
+- 读回样本 `000001.parquet` 4047 行、末日 2026-12-16（既有读取方无感）；ETF `510300.meta.json` 成对到达；私有文件未出现。
+- 残留 `.tmp` 自动排除；`trade_calendar.json` / `industry_map.json` 作为 `aux/` 公共参考资产可选入包。
+
+### 8.3 验收记录
+
+- `tests/unit/test_data_pack.py`：7 条（构建/校验/篡改/私有拒绝/合并语义/覆盖备份/取消回滚/已安装校验/版本闸门）；
+- `tests/ui_smoke/test_offline_pack_ui.py`：5 条（预览→导入→校验完整流程、覆盖模式确认取消、首次启动文案无网址、首次启动逻辑/记住不再弹/导入分支、接线源码级检查）；
+- 回归：unit 296/0、integration 3/0、ui_smoke 49/0、smoke_chart 1080/0、smoke_pages_overlay 1291/1（唯一失败仍为本机 `000004.parquet` 环境断言）。
+
+### 8.4 DP3 余项（人工）
+
+1. 用 `py scripts/build_data_pack.py --pack-type full --pack-id jian-market --pack-version 2026Q4 --out <path>` 产出正式包；
+2. 上传 GitHub Releases 资产；
+3. 把包条目（`pack_id/pack_version/pack_type/released_at/data_cutoff/min_app_version/asset_name/url/sha256/bytes`）补进 `data/packs/index.json`；
+4. 用户按 `docs/reference/SETUP.md` §7 的「离线数据包」步骤使用。
+

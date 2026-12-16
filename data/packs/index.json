@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "format": "jian.data-pack-index",
+  "channel": "github-releases",
+  "updated_at": "2026-12-17",
+  "notes": "离线数据包索引（只放小体积元数据，不放数据本体）。数据包资产上传到 GitHub Releases 后把条目补进 packs。",
+  "packs": []
+}
