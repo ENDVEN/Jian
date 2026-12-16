@@ -37,6 +37,7 @@ QPushButton#TsGhost {{ background: {c['surface']}; color: {c['text_secondary']};
     border: 1px solid {c['border']}; border-radius: 8px; padding: 5px 10px;
     font-size: 11.5px; font-weight: 600; }}
 QPushButton#TsGhost:hover {{ border-color: {c['accent_border']}; color: {c['accent']}; }}
+QLabel#TsHint {{ font-size: 11.5px; color: {c['faint']}; }}
 QDialog#TsOrderDlg {{ background: {c['bg']}; }}
 QListWidget {{ background: {c['surface']}; border: 1px solid {c['border']};
     border-radius: 8px; padding: 4px; }}
@@ -60,7 +61,7 @@ class _OrderDialog(QDialog):
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
         hint = QLabel("拖动条目或使用上移/下移调整子分类顺序；确定后立即生效并记住。")
-        hint.setStyleSheet("font-size:11.5px;color:#7D8795;")
+        hint.setObjectName("TsHint")
         hint.setWordWrap(True)
         lay.addWidget(hint)
         self.list = QListWidget()

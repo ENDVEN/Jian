@@ -1,7 +1,10 @@
 """全局主题令牌（★2.30 / THEME-DARK T0；S2-3 全局深色主题先预留设计空间）。
 
 - 所有颜色只通过语义 token 引用，不在新页面/QSS/自绘控件里写死 hex；
-- `LIGHT` / `DARK` 两套 token 与 `design/2.30-etf-flow-ui/README.md` 对齐；
+- `LIGHT` / `DARK` 两套 token；当前配色「松烟·墨青」：
+  中性色占大面积 + 单一品牌黛蓝 accent；
+  方向用色系（松绿/朱砂），确定性用饱和度与实心/浅底描边区分；
+  疑似进场=青瓷、疑似离场=灰玫、腾挪=鸢尾、常规=石板灰、中性=银灰；
 - 当前默认浅色；本期不做全局切换 UI，`set_theme` 仅作内存态供测试/后续设置页使用；
 - 纯 Python，不依赖 Qt（对比度测试可在 unit 层跑）。
 """
@@ -27,12 +30,13 @@ class ThemeTokens:
     text_secondary: str
     muted: str
     faint: str
-    # 强调色
+    # 强调色（品牌黛蓝）
     accent: str
     accent_hover: str
     accent_soft: str
     accent_border: str
-    # 语义色
+    on_accent: str
+    # 语义色：明确进/离
     positive: str
     positive_soft: str
     positive_border: str
@@ -42,7 +46,7 @@ class ThemeTokens:
     warning: str
     warning_soft: str
     warning_border: str
-    # signal_v3 状态色：明确进/离用 positive/negative；以下仅用于疑似/常规
+    # 七态状态色（v3/v4 共用）：明确进/离用 positive/negative；以下用于疑似/常规/腾挪
     watch_entry: str
     watch_entry_soft: str
     watch_entry_border: str
@@ -52,6 +56,9 @@ class ThemeTokens:
     normal_flow: str
     normal_soft: str
     normal_border: str
+    turnover: str
+    turnover_soft: str
+    turnover_border: str
     # 放量热区：填充色与文字色分离（浅色 heat 对比度不足，文字用 heat_text）
     heat: str
     heat_text: str
@@ -63,7 +70,7 @@ class ThemeTokens:
     row_hover: str
     row_selected: str
     group_bg: str
-    # 评分档位
+    # 评分档位（旧规则 v1/v2 兼容）
     tone_idle: str
     tone_quiet: str
     tone_mild: str
@@ -81,108 +88,116 @@ class ThemeTokens:
 
 LIGHT = ThemeTokens(
     name="light",
-    bg="#F4F6FA",
+    bg="#F3F5F8",
     surface="#FFFFFF",
-    surface_alt="#F8FAFD",
-    border="#E2E8F1",
-    border_strong="#CBD5E3",
-    text="#172033",
-    text_secondary="#445066",
+    surface_alt="#F7F9FB",
+    border="#E2E7EF",
+    border_strong="#C8D1DE",
+    text="#16202E",
+    text_secondary="#445064",
     muted="#5E6B7E",
-    faint="#647185",
-    accent="#2457D6",
-    accent_hover="#1D48B8",
-    accent_soft="#EAF1FF",
-    accent_border="#C8D8FB",
-    positive="#167A5B",
-    positive_soft="#E8F5EF",
-    positive_border="#B9E0D0",
-    negative="#C0392B",
-    negative_soft="#FCECEA",
-    negative_border="#F2C4BF",
-    warning="#965A00",
-    warning_soft="#FFF5E0",
-    warning_border="#F0D7A6",
-    watch_entry="#0E7490",
-    watch_entry_soft="#E6F4F7",
-    watch_entry_border="#B5DDE6",
-    watch_exit="#9A5B00",
-    watch_exit_soft="#FFF5E0",
-    watch_exit_border="#F0D7A6",
-    normal_flow="#475569",
-    normal_soft="#EEF2F7",
-    normal_border="#D5DDE8",
-    heat="#E8590C",
-    heat_text="#B8420A",
-    heat_soft="#FFF1E8",
-    heat_border="#F6CDB6",
-    track="#EDF1F7",
-    table_head="#F7F9FC",
-    row_hover="#F4F8FF",
-    row_selected="#ECF3FF",
-    group_bg="#F1F5FB",
-    tone_idle="#8B96A8",
-    tone_quiet="#4F78C7",
-    tone_mild="#C9861A",
-    tone_strong="#D9651A",
-    tone_very="#C0392B",
-    chart_1="#2457D6",
-    chart_2="#0E9F8A",
-    chart_3="#7C5CFC",
-    chart_4="#E8590C",
+    faint="#647082",
+    accent="#2F4B8F",
+    accent_hover="#253D77",
+    accent_soft="#E9EEF7",
+    accent_border="#C6D3E8",
+    on_accent="#FFFFFF",
+    positive="#1E6B52",
+    positive_soft="#E7F2ED",
+    positive_border="#B6D6C8",
+    negative="#B4403A",
+    negative_soft="#F9EAE8",
+    negative_border="#EBC3BF",
+    warning="#8F6200",
+    warning_soft="#FAF4E5",
+    warning_border="#E8D8B4",
+    watch_entry="#2F6F79",
+    watch_entry_soft="#E6F1F3",
+    watch_entry_border="#B6D5DA",
+    watch_exit="#9E4F5F",
+    watch_exit_soft="#F7EAED",
+    watch_exit_border="#E4C5CC",
+    normal_flow="#58687C",
+    normal_soft="#EEF1F5",
+    normal_border="#D2D9E3",
+    turnover="#5458B8",
+    turnover_soft="#ECECF9",
+    turnover_border="#C8CAEE",
+    heat="#D08A1C",
+    heat_text="#96590A",
+    heat_soft="#FBF3E4",
+    heat_border="#ECD8B3",
+    track="#E9EEF4",
+    table_head="#F7F9FB",
+    row_hover="#F4F8FD",
+    row_selected="#EAF1FB",
+    group_bg="#F1F5FA",
+    tone_idle="#8B95A5",
+    tone_quiet="#58687C",
+    tone_mild="#8F6200",
+    tone_strong="#A8552E",
+    tone_very="#B4403A",
+    chart_1="#2F4B8F",
+    chart_2="#2F6F79",
+    chart_3="#5458B8",
+    chart_4="#D08A1C",
 )
 
 DARK = ThemeTokens(
     name="dark",
-    bg="#0D1117",
+    bg="#0E131A",
     surface="#151C26",
-    surface_alt="#1A2330",
-    border="#273446",
-    border_strong="#3A4A61",
-    text="#E8EEF7",
-    text_secondary="#B9C6D8",
-    muted="#8D9BB0",
-    faint="#7F8EA4",
-    accent="#6EA8FF",
-    accent_hover="#8DBBFF",
-    accent_soft="rgba(110,168,255,.14)",
-    accent_border="rgba(110,168,255,.36)",
-    positive="#3DDC97",
-    positive_soft="rgba(61,220,151,.12)",
-    positive_border="rgba(61,220,151,.34)",
-    negative="#FF7A7A",
-    negative_soft="rgba(255,122,122,.12)",
-    negative_border="rgba(255,122,122,.34)",
-    warning="#F5B942",
-    warning_soft="rgba(245,185,66,.12)",
-    warning_border="rgba(245,185,66,.34)",
-    watch_entry="#4DD0E1",
-    watch_entry_soft="rgba(77,208,225,.12)",
-    watch_entry_border="rgba(77,208,225,.34)",
-    watch_exit="#FBBF24",
-    watch_exit_soft="rgba(251,191,36,.12)",
-    watch_exit_border="rgba(251,191,36,.34)",
-    normal_flow="#9AAEC7",
-    normal_soft="rgba(154,174,199,.12)",
-    normal_border="rgba(154,174,199,.30)",
-    heat="#FF9A5C",
-    heat_text="#FF9A5C",
-    heat_soft="rgba(255,154,92,.14)",
-    heat_border="rgba(255,154,92,.36)",
+    surface_alt="#1B2431",
+    border="#2A3646",
+    border_strong="#3B4A5F",
+    text="#E9EEF5",
+    text_secondary="#B7C3D3",
+    muted="#8C99AB",
+    faint="#7D8A9C",
+    accent="#8FA8E0",
+    accent_hover="#A9BDEA",
+    accent_soft="rgba(143,168,224,.14)",
+    accent_border="rgba(143,168,224,.36)",
+    on_accent="#0E131A",
+    positive="#5CC49B",
+    positive_soft="rgba(92,196,155,.12)",
+    positive_border="rgba(92,196,155,.34)",
+    negative="#E58A84",
+    negative_soft="rgba(229,138,132,.12)",
+    negative_border="rgba(229,138,132,.34)",
+    warning="#DDB45F",
+    warning_soft="rgba(221,180,95,.12)",
+    warning_border="rgba(221,180,95,.34)",
+    watch_entry="#6FB9C2",
+    watch_entry_soft="rgba(111,185,194,.12)",
+    watch_entry_border="rgba(111,185,194,.34)",
+    watch_exit="#D08E9B",
+    watch_exit_soft="rgba(208,142,155,.12)",
+    watch_exit_border="rgba(208,142,155,.34)",
+    normal_flow="#9FB0C4",
+    normal_soft="rgba(159,176,196,.12)",
+    normal_border="rgba(159,176,196,.30)",
+    turnover="#9C9EE8",
+    turnover_soft="rgba(156,158,232,.12)",
+    turnover_border="rgba(156,158,232,.34)",
+    heat="#E8A45C",
+    heat_text="#E8A45C",
+    heat_soft="rgba(232,164,92,.14)",
+    heat_border="rgba(232,164,92,.36)",
     track="#263345",
     table_head="#182230",
     row_hover="#1B2737",
     row_selected="#1D3050",
     group_bg="#182331",
     tone_idle="#8D9BB0",
-    tone_quiet="#6EA8FF",
-    tone_mild="#F5B942",
-    tone_strong="#FF9A5C",
-    tone_very="#FF7A7A",
-    chart_1="#6EA8FF",
-    chart_2="#3DD6C0",
-    chart_3="#A78BFA",
-    chart_4="#FF9A5C",
+    tone_quiet="#9FB0C4",
+    tone_mild="#DDB45F",
+    tone_strong="#E8A45C",
+    tone_very="#E58A84",
+    chart_1="#8FA8E0",
+    chart_2="#6FB9C2",
+    chart_3="#9C9EE8",
+    chart_4="#E8A45C",
 )
 
 THEMES = {"light": LIGHT, "dark": DARK}

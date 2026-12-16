@@ -1,10 +1,10 @@
-"""宽基 ETF 份额专题 · 指标与自研评分 v1（★2.30 / ETF-FLOW-TOPIC P0/P2）。
+"""宽基 ETF 份额专题 · 指标与自研评分（★2.30 / ETF-FLOW-TOPIC P0/P2；v4 两层模型）。
 
 纯计算，无 IO、无 Qt：
   · 指标/评分规则注册表（可版本化）
   · 目标日选择（按核心池覆盖率，兼容交易所份额时滞）
   · 份额净申购（Δ份额 × 净值；缺净值用收盘价并标 close_fallback）
-  · 自研评分 signal_v1：放量 V / 当日净申购 F / 持续广度 P / 逆势承接 C
+  · 自研评分：v1 四维 / v2 双向四态 / v3 七态 / v4 两层（七态门控 + 连续强度 0–100）
   · 概览数据（指标卡、双榜、明细行）
 """
 from __future__ import annotations
@@ -17,8 +17,8 @@ from data.etf_flow_contracts import SIGNAL_BANDS
 
 __all__ = [
     "MetricSpec", "METRICS", "get_metric",
-    "SIGNAL_RULES", "SIGNAL_V1", "SIGNAL_V2", "SIGNAL_V3",
-    "score_signal_v1", "score_signal_v2", "score_signal_v3",
+    "SIGNAL_RULES", "SIGNAL_V1", "SIGNAL_V2", "SIGNAL_V3", "SIGNAL_V4",
+    "score_signal_v1", "score_signal_v2", "score_signal_v3", "score_signal_v4",
     "compute_overview", "metric_registry_snapshot",
     "available_overview_dates", "resolve_history_date",
 ]
@@ -45,7 +45,7 @@ METRICS: dict[str, MetricSpec] = {
         MetricSpec("net_subscription_ratio", "当日净申购/成交额", "%", "份额净申购 ÷ 成交额"),
         MetricSpec("net_subscription_20d_yi", "20日份额净申购", "亿", "最近20个交易日累计"),
         MetricSpec("net_subscription_20d_ratio", "20日净申购/成交额", "%", "20日累计净申购 ÷ 20日累计成交额"),
-        MetricSpec("signal_score", "信号强度", "/100", "自研评分 signal_v1（疑似国家队/宽基异动）"),
+        MetricSpec("signal_score", "信号强度", "/100", "自研两层评分 signal_v4（七态门控 + 连续强度；疑似国家队/宽基异动）"),
     )
 }
 
@@ -133,7 +133,37 @@ SIGNAL_V3: dict[str, Any] = {
     },
 }
 SIGNAL_RULES["signal_v3"] = SIGNAL_V3
-DEFAULT_RULE_VERSION = "signal_v3"
+
+# ★2.35 / 评分 v4：两层模型（七态门控 + 连续强度 0–100）。
+#   校准依据（本机 209 个可回看交易日真实分布）：V 中位 1.04 / 75 分位 1.33 / 90 分位 1.77；
+#   F（净申购/成交额）中位 23% / 75 分位 41%，故 F 阈值整体上移，且“明确/疑似”必须放量；
+#   高份额但无放量的日子单列 share_only（份额异动 · 待量能确认），不冒充放量确认。
+SIGNAL_V4: dict[str, Any] = {
+    "version": "signal_v4",
+    "note": "七态门控 + 连续强度；放量硬门控；20日背景并入广度项；疑似/明确/腾挪互斥",
+    "weights": {"V": 0.30, "F": 0.40, "P": 0.20, "C": 0.10},
+    "turnover_weights": {"V": 0.30, "T": 0.30, "A": 0.25, "Q": 0.15},
+    "thresholds": {
+        "V": [(0.8, 0), (1.0, 20), (1.3, 50), (1.8, 80), (2.5, 100)],
+        "F": [(0.0, 0), (0.05, 20), (0.10, 40), (0.20, 60), (0.35, 85), (0.50, 100)],
+        "AMP": [(0.3, 0), (0.8, 30), (1.5, 65), (2.5, 100)],
+    },
+    "strong": {
+        "main": {"vol_ratio": 1.8, "f_ratio": 0.15, "breadth": 0.50},
+        "vol_extreme": {"vol_ratio": 2.5, "f_ratio": 0.10, "breadth": 0.35},
+        "flow_high": {"vol_ratio": 1.5, "f_ratio": 0.35, "breadth": 0.70, "persistence": 2},
+    },
+    "watch": {"vol_ratio": 1.3, "f_ratio": 0.10, "breadth": 0.40,
+              "persistence": 2, "high_f": 0.25},
+    "share_only": {"vol_max": 1.3, "f_ratio": 0.30, "breadth": 0.60},
+    "turnover": {"vol_ratio": 1.2, "f_max": 0.03, "mixed_f_max": 0.08,
+                 "amplitude": 1.3, "active_ratio": 0.02, "mixed_breadth": 0.25},
+    "neutral": {"f_ratio": 0.05, "vol_ratio": 1.0},
+    "normal": {"f_deadband": 0.005},
+    "bg_scale": 0.20,
+}
+SIGNAL_RULES["signal_v4"] = SIGNAL_V4
+DEFAULT_RULE_VERSION = "signal_v4"
 
 
 def _num(v) -> float | None:
@@ -561,6 +591,214 @@ def score_signal_v3(*, vol_ratio: float | None, f_ratio: float | None,
     }
 
 
+def score_signal_v4(*, vol_ratio: float | None, f_ratio: float | None,
+                    p20_ratio: float | None, persistence: int,
+                    breadth: float, weighted_pct: float | None,
+                    outflow_persistence: int = 0,
+                    outflow_breadth: float = 0.0,
+                    amplitude_pct: float | None = None,
+                    active_ratio: float | None = None) -> dict:
+    """signal_v4：两层模型（七态门控 + 连续强度 0–100）。
+
+    - 状态（七态）只由门槛/门控裁决，不再把分数硬切成七段；
+    - 强度分统一由 V/F/P/C 加权（30/40/20/10）连续合成，跨状态可比；
+    - 放量是“明确/疑似”的硬门控；高份额但无放量 → share_only（份额异动 · 待量能确认）；
+    - 20 日背景并入 P（广度/持续/背景 55/25/20，且要求与当日方向一致）；
+    - 腾挪仅限 |F| ≤ 8%（低流量 ≤3% 或成分方向混杂），不再抢占疑似/明确；
+    - C 统一为“下跌/逆势确认”：负涨跌幅度 × 份额强度（上涨日 C=0）。
+    """
+    rule = SIGNAL_V4
+    th = rule["thresholds"]
+    w = rule["weights"]
+    v_raw = float(vol_ratio or 0.0)
+    v = _pw(v_raw, th["V"])
+    f_raw = float(f_ratio or 0.0)
+    f_in = max(0.0, f_raw)
+    f_out = max(0.0, -f_raw)
+    f_abs = max(f_in, f_out)
+    p20 = float(p20_ratio or 0.0)
+    b = float(breadth or 0.0)
+    bo = float(outflow_breadth or 0.0)
+    p = int(persistence or 0)
+    po = int(outflow_persistence or 0)
+    amp = float(amplitude_pct) if amplitude_pct is not None else None
+    active = abs(float(active_ratio)) if active_ratio is not None else None
+    wpct = float(weighted_pct) if weighted_pct is not None else None
+
+    # 方向：当日流量符号；|F| 落在死区内时参考 20 日背景，避免被噪声带偏
+    if abs(f_raw) >= float(rule["normal"]["f_deadband"]):
+        side = "entry" if f_raw >= 0 else "exit"
+    else:
+        side = "entry" if p20 >= 0 else "exit"
+    side_b = b if side == "entry" else bo
+    side_p = p if side == "entry" else po
+    side_f = f_in if side == "entry" else f_out
+
+    def _dir_score(f_side: float, breadth_side: float, persist_side: int,
+                   p20_side: float) -> tuple[float, float, float, float]:
+        f_score = _pw(f_side, th["F"])
+        bg = _clamp(p20_side / float(rule["bg_scale"]))
+        b_score = 100.0 * (0.55 * _clamp(breadth_side)
+                           + 0.25 * _clamp(float(persist_side) / 5.0)
+                           + 0.20 * bg)
+        c_score = 100.0 * _clamp(-(wpct if wpct is not None else 0.0) / 2.0) \
+            * _clamp(f_side / 0.05)
+        score = (w["V"] * v + w["F"] * f_score + w["P"] * b_score
+                 + w["C"] * c_score)
+        return score, f_score, b_score, c_score
+
+    entry_score, e_f, e_b, e_c = _dir_score(f_in, b, p, p20)
+    exit_score, x_f, x_b, x_c = _dir_score(f_out, bo, po, -p20)
+
+    # 明确动作：放量硬门控 + 份额强度 + 广度/持续
+    s = rule["strong"]
+    strong = (
+        (v_raw >= float(s["main"]["vol_ratio"])
+         and f_abs >= float(s["main"]["f_ratio"])
+         and side_b >= float(s["main"]["breadth"]))
+        or (v_raw >= float(s["vol_extreme"]["vol_ratio"])
+            and f_abs >= float(s["vol_extreme"]["f_ratio"])
+            and side_b >= float(s["vol_extreme"]["breadth"]))
+        or (v_raw >= float(s["flow_high"]["vol_ratio"])
+            and f_abs >= float(s["flow_high"]["f_ratio"])
+            and side_b >= float(s["flow_high"]["breadth"])
+            and side_p >= int(s["flow_high"]["persistence"]))
+    )
+
+    # 疑似动作：放量 + 份额 + 广度/持续（或高份额）
+    ww = rule["watch"]
+    watch_vol = (
+        v_raw >= float(ww["vol_ratio"])
+        and f_abs >= float(ww["f_ratio"])
+        and (side_b >= float(ww["breadth"]) or side_p >= int(ww["persistence"])
+             or f_abs >= float(ww["high_f"]))
+    )
+    # 高份额但无放量：不冒充“疑似进场”，单列份额异动待量能确认
+    so = rule["share_only"]
+    share_only = (
+        v_raw < float(so["vol_max"])
+        and f_abs >= float(so["f_ratio"])
+        and side_b >= float(so["breadth"])
+    )
+
+    # 腾挪/做T：仅限 |F| ≤ 8%（低流量 ≤3% 或成分方向混杂），与疑似/明确互斥
+    tr = rule["turnover"]
+    mixed_breadth = min(b, bo) >= float(tr["mixed_breadth"])
+    t_score = 100.0 * _clamp((float(tr["mixed_f_max"]) - f_abs)
+                             / float(tr["mixed_f_max"]))
+    a_score = _pw(amp or 0.0, th["AMP"])
+    q_score = 50.0 if active is None else 100.0 * _clamp((0.05 - active) / 0.05)
+    low_flow = (
+        f_abs <= float(tr["f_max"])
+        and ((amp is not None and amp >= float(tr["amplitude"]))
+             or (active is not None and active <= float(tr["active_ratio"])
+                 and (amp is None or amp >= 0.8)))
+    )
+    mixed = (
+        mixed_breadth and f_abs <= float(tr["mixed_f_max"])
+        and amp is not None and amp >= float(tr["amplitude"])
+    )
+    turnover_ready = v_raw >= float(tr["vol_ratio"]) and (low_flow or mixed)
+    turnover_low_conf = turnover_ready and not (
+        amp is not None and amp >= float(tr["amplitude"]))
+    tw = rule["turnover_weights"]
+    turnover_score = (tw["V"] * v + tw["T"] * t_score
+                      + tw["A"] * a_score + tw["Q"] * q_score)
+
+    flags: list[str] = []
+    if strong:
+        state = "entry_strong" if side == "entry" else "exit_strong"
+        score = entry_score if side == "entry" else exit_score
+        base = score
+    elif turnover_ready:
+        state = "turnover"
+        score = turnover_score
+        base = turnover_score
+        if turnover_low_conf:
+            flags.append("turnover_low_conf")
+    elif watch_vol or share_only:
+        state = "entry_watch" if side == "entry" else "exit_watch"
+        score = entry_score if side == "entry" else exit_score
+        base = score
+        if share_only and not watch_vol:
+            flags.append("share_only")
+    elif (f_abs < float(rule["neutral"]["f_ratio"])
+          and v_raw < float(rule["neutral"]["vol_ratio"])):
+        state = "neutral"
+        score = min(20.0, 0.5 * v)
+        base = score
+    else:
+        state = "normal"
+        score = entry_score if side == "entry" else exit_score
+        base = score
+    score = round(min(100.0, max(0.0, score)), 1)
+
+    if state == "turnover":
+        components = {"V": round(v, 1), "F": round(t_score, 1),
+                      "P": round(a_score, 1), "C": round(q_score, 1)}
+    elif state == "neutral":
+        components = {"V": round(v, 1), "F": 0.0, "P": 0.0, "C": 0.0}
+    else:
+        f_sc, b_sc, c_sc = ((e_f, e_b, e_c) if side == "entry"
+                            else (x_f, x_b, x_c))
+        components = {"V": round(v, 1), "F": round(f_sc, 1),
+                      "P": round(b_sc, 1), "C": round(c_sc, 1)}
+
+    labels = {
+        "entry_strong": "明确进场", "exit_strong": "明确离场",
+        "entry_watch": "疑似进场", "exit_watch": "疑似离场",
+        "turnover": "疑似腾挪/做T",
+        "normal": "常规净申购" if side == "entry" else "常规净赎回",
+        "neutral": "无动作",
+    }
+    if state in ("entry_watch", "exit_watch") and "share_only" in flags:
+        verdict = "份额异动 · 待量能确认"
+    else:
+        suffix = {
+            "entry_strong": "确认", "exit_strong": "确认",
+            "entry_watch": "待确认", "exit_watch": "待确认",
+            "turnover": ("低置信代理" if "turnover_low_conf" in flags
+                         else "代理判断"),
+            "normal": "常规", "neutral": "平静",
+        }[state]
+        verdict = f"{labels[state]} · {suffix}"
+
+    descs = {
+        "entry_strong": "放量、大比例净申购与成分广度共振，判定为明确进场。",
+        "exit_strong": "放量、大比例净赎回与成分广度共振，判定为明确离场。",
+        "entry_watch": "有净申购与放量，但未达到明确进场门槛，疑似进场待确认。",
+        "exit_watch": "有净赎回与放量，但未达到明确离场门槛，疑似离场待确认。",
+        "turnover": ("放量、振幅较大且份额净变化小或成分申赎方向混杂，疑似场内腾挪/做T；"
+                     + ("振幅证据不足，属低置信代理判断。" if "turnover_low_conf" in flags
+                        else "这是日频代理判断，不是逐笔 T+0 确认。")),
+        "normal": "有日常份额申赎但缺乏放量/广度共振，按常规申赎处理，不计入明确动作。",
+        "neutral": "未见方向性份额流动，也未见放量/腾挪代理证据。",
+    }
+    desc = descs[state]
+    if state in ("entry_watch", "exit_watch") and "share_only" in flags:
+        desc = ("份额出现明显净" + ("申购" if side == "entry" else "赎回")
+                + "，但成交未放量；单列份额异动，待量能确认后再升级为疑似。")
+
+    return {
+        "score": score,
+        "state": state,
+        "flow_direction": ("flat" if state == "neutral"
+                           else ("in" if side == "entry" else "out")),
+        "verdict": verdict,
+        "tone": state,
+        "desc": desc,
+        "components": components,
+        "entry_score": round(entry_score, 1),
+        "exit_score": round(exit_score, 1),
+        "turnover_score": round(turnover_score, 1),
+        "base": round(float(base), 1),
+        "bonus": 0.0,
+        "caps": list(flags),
+        "flags": list(flags),
+        "rule_version": rule["version"],
+    }
+
+
 def _empty_overview(reason: str = "暂无数据") -> dict:
     return {
         "ok": False,
@@ -579,25 +817,40 @@ def _empty_overview(reason: str = "暂无数据") -> dict:
             "net_subscription_yi": None, "net_subscription_ratio": None,
             "net_subscription_20d_yi": None, "net_subscription_20d_ratio": None,
             "persistence": 0, "breadth_flow": None,
-            "core_valid": 0, "core_total": 0, "coverage": 0.0,
+            "core_valid": 0, "core_total": 0, "core_listed": 0,
+            "core_pool_total": 0, "coverage": 0.0,
         },
         "rank_volume": [], "rank_flow": [], "items": [], "missing": [],
         "notes": [reason], "rule_version": DEFAULT_RULE_VERSION,
     }
 
 
-def _coverage_for_date(d: str, core_codes, daily_maps: dict, share_maps: dict) -> float:
+def _listed_codes_for_date(d: str, core_codes, daily_maps: dict) -> list[str]:
+    """当日已上市（有日线）的核心成分；用于历史回看按当时成分计算覆盖。"""
+    return [code for code in core_codes if d in daily_maps.get(code, {})]
+
+
+def _coverage_for_date(d: str, core_codes, daily_maps: dict, share_maps: dict,
+                       min_listed_ratio: float = 0.5) -> float:
+    """当日已上市核心成分中，同时具备当日+前一份额的覆盖率。
+
+    方案 B：分母 = 当日已上市核心成分（当日有日线）；至少上市
+    max(1, ceil(核心池总数 × 50%)) 只才视为有效交易日，避免样本过少失真。
+    """
     if not core_codes:
         return 0.0
+    listed = _listed_codes_for_date(d, core_codes, daily_maps)
+    need_listed = max(1, int(math.ceil(len(core_codes) * float(min_listed_ratio))))
+    if len(listed) < need_listed:
+        return 0.0
     valid = 0
-    for code in core_codes:
-        dm = daily_maps.get(code, {})
+    for code in listed:
         sm = share_maps.get(code, {})
-        if d not in dm or d not in sm:
+        if d not in sm:
             continue
         if sm and min(sm) < d:
             valid += 1
-    return valid / len(core_codes)
+    return valid / len(listed)
 
 
 def available_overview_dates(pool, daily_map: dict, share_map: dict,
@@ -651,9 +904,9 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
 
     core_entries = [e for e in entries if e.get("group") == "core"] or entries
     core_codes = [str(e.get("symbol")) for e in core_entries]
-    core_total = len(core_codes)
+    core_pool_total = len(core_codes)
 
-    # 1) 选目标日：核心池至少 min_core_coverage 同时有日线 + 份额 + 前一份额
+    # 1) 选目标日：当日已上市核心成分至少 min_core_coverage 同时有日线 + 份额 + 前一份额
     all_dates = sorted({d for dm in daily_maps.values() for d in dm})
     if not all_dates:
         return _empty_overview("尚无日线/成交额数据，请先刷新数据")
@@ -687,13 +940,20 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
         if not target_date:
             return _empty_overview("尚无份额数据，请先刷新数据")
 
-    # 2) 逐只明细（按目标日；缺份额/净值的显示 — 不补 0）
+    listed_core_codes = _listed_codes_for_date(target_date, core_codes, daily_maps)
+    core_total = len(listed_core_codes) if listed_core_codes else core_pool_total
+
+    # 2) 逐只明细（按目标日；缺份额/净值的显示 — 不补 0；当时未上市的成分不列入）
     items: list[dict] = []
     missing: list[dict] = []
     for e in entries:
         code = str(e.get("symbol"))
         dm = daily_maps.get(code, {})
         sm = share_maps.get(code, {})
+        if dm and target_date < min(dm):
+            continue
+        if code in core_codes and target_date not in dm:
+            continue
         drow = dm.get(target_date)
         srow = sm.get(target_date)
         share_dates = sorted(sm)
@@ -921,8 +1181,21 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
                 amplitude_pct=avg_amplitude_pct,
                 active_ratio=active_ratio,
             )
-        else:
+        elif rule_version_used == "signal_v3":
             sig = score_signal_v3(
+                vol_ratio=volume_ratio,
+                f_ratio=net_subscription_ratio,
+                p20_ratio=net_sub20_ratio,
+                persistence=persistence,
+                breadth=breadth_flow or 0.0,
+                weighted_pct=weighted_pct,
+                outflow_persistence=outflow_persistence,
+                outflow_breadth=breadth_outflow or 0.0,
+                amplitude_pct=avg_amplitude_pct,
+                active_ratio=active_ratio,
+            )
+        else:
+            sig = score_signal_v4(
                 vol_ratio=volume_ratio,
                 f_ratio=net_subscription_ratio,
                 p20_ratio=net_sub20_ratio,
@@ -986,6 +1259,10 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
         notes.append(
             f"历史回看：仅使用截至 {target_date} 的数据计算（不使用未来数据）；"
             "主动净买入仅最新交易日可得，历史日显示 —。")
+        if core_total < core_pool_total:
+            notes.append(
+                f"历史回看：当日核心池已上市 {core_total}/{core_pool_total} 只，"
+                "覆盖与评分按当时已上市成分计算。")
         if requested and requested != target_date:
             notes.append(
                 f"所选日期 {requested} 无足够数据，已向前回退到最近有数据日 {target_date}。")
@@ -1022,6 +1299,8 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
             "active_ratio": active_ratio,
             "core_valid": len(valid_flow),
             "core_total": core_total,
+            "core_listed": core_total,
+            "core_pool_total": core_pool_total,
             "coverage": coverage,
             "max_share_date": max_share_date,
             "active_net_buy_count": len(active_vals),

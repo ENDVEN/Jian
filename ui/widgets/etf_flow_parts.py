@@ -64,14 +64,14 @@ def tone_color(tone: str, tokens: ThemeTokens | None = None) -> str:
         "mild": t.tone_mild,
         "strong": t.tone_strong,
         "very_strong": t.tone_very,
-        # signal_v3 七态语义色
+        # 七态语义色（松烟·墨青；v3/v4 共用）
         "entry": t.positive,            # v2 兼容
         "exit": t.negative,             # v2 兼容
-        "entry_strong": t.positive,     # 明确进场：绿
-        "exit_strong": t.negative,      # 明确离场：红
-        "entry_watch": t.watch_entry,   # 疑似进场：青蓝
-        "exit_watch": t.watch_exit,     # 疑似离场：琥珀
-        "turnover": t.accent,           # 腾挪/做T：钴蓝
+        "entry_strong": t.positive,     # 明确进场：松绿
+        "exit_strong": t.negative,      # 明确离场：朱砂
+        "entry_watch": t.watch_entry,   # 疑似进场：青瓷
+        "exit_watch": t.watch_exit,     # 疑似离场：灰玫
+        "turnover": t.turnover,         # 腾挪/做T：鸢尾
         "normal": t.normal_flow,        # 常规申赎：石板灰
         "neutral": t.muted,
     }.get(str(tone or "idle"), t.tone_idle)
@@ -123,7 +123,7 @@ QLabel#EtfRankVal {{ font-size: 13px; font-weight: 750; }}
 QLabel#EtfRankLegend {{ font-size: 10.5px; color: {c['faint']}; }}
 QLabel#EtfCapChip {{ background: {c['warning_soft']}; border: 1px solid {c['warning_border']}; border-radius: 6px;
     padding: 2px 7px; font-size: 10.5px; font-weight: 600; color: {c['warning']}; }}
-QPushButton#EtfPrimaryBtn {{ background: {c['accent']}; color: #FFFFFF; border: 1px solid {c['accent']};
+QPushButton#EtfPrimaryBtn {{ background: {c['accent']}; color: {c['on_accent']}; border: 1px solid {c['accent']};
     border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; }}
 QPushButton#EtfPrimaryBtn:hover {{ background: {c['accent_hover']}; border-color: {c['accent_hover']}; }}
 QPushButton#EtfPrimaryBtn:disabled {{ background: {c['border_strong']}; border-color: {c['border_strong']}; }}
@@ -365,12 +365,19 @@ class CompCard(QFrame):
         self.lbl_sub.setObjectName("EtfCompSub")
         lay.addWidget(self.lbl_sub)
 
-    def set_data(self, name: str, value: float, weight: str, color: str) -> None:
+    def set_data(self, name: str, value: float | None, weight: str, color: str) -> None:
         self.lbl_name.setText(name)
-        self.lbl_val.setText(f"{value:.0f}")
+        if value is None:
+            self.lbl_val.setText("—")
+            ratio = 0.0
+            tip = f"分项缺失，权重 {weight}"
+        else:
+            self.lbl_val.setText(f"{float(value):.0f}")
+            ratio = 0.0 if float(value) <= 0 else max(0.02, min(1.0, float(value) / 100.0))
+            tip = f"分项贡献 {float(value):.0f}/100，权重 {weight}"
         self.lbl_sub.setText(f"权重 {weight}")
-        self.bar.set_value(max(0.02, float(value) / 100.0), color)
-        self.setToolTip(f"分项贡献 {value:.0f}/100，权重 {weight}")
+        self.bar.set_value(ratio, color)
+        self.setToolTip(tip)
 
 
 class _RankRow(QFrame):

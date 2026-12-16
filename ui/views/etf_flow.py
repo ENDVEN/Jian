@@ -13,11 +13,12 @@ from PyQt6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout,
                              QLabel, QLineEdit, QPushButton, QScrollArea,
                              QSizePolicy, QTabWidget, QVBoxLayout, QWidget)
 
-from core.etf_flow_metrics import SIGNAL_V3
+from core.etf_flow_metrics import DEFAULT_RULE_VERSION
 from core.etf_flow_state import EtfFlowFilterState
 from core.preferences import preferences
-from data.etf_flow_service import load_pool_overview_and_meta
+from data.etf_flow_service import history_coverage, load_pool_overview_and_meta
 from data.etf_flow_store import load_pool
+from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
 from ui.theme import theme_tokens
@@ -27,7 +28,8 @@ from ui.widgets.etf_flow_parts import (CompCard, MetricCard, RankList,
 from ui.widgets.etf_flow_specs import visible_views
 from ui.widgets.etf_flow_table import (DETAIL_COLUMNS, SNAPSHOT_COLUMNS,
                                        EtfFlowTableModel, EtfFlowTableView)
-from ui.workers import EtfFlowBackfillWorker, EtfFlowRefreshWorker
+from ui.workers import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
+                        EtfFlowRefreshWorker)
 
 __all__ = ["EtfFlowView", "UI_PREFS_KEY"]
 
@@ -39,6 +41,23 @@ _STATUS_META = {
     "partial": ("部分", "warning"),
     "error": ("失败", "negative"),
     "skipped": ("跳过", "muted"),
+}
+_FLAG_LABELS = {
+    "share_only": "份额异动 · 待量能确认",
+    "turnover_low_conf": "振幅证据不足 · 低置信",
+    "turnover_signal": "腾挪代理",
+    "watch_gate": "疑似门槛",
+    "normal_flow": "常规申赎",
+    "no_directional_flow": "无方向性流动",
+    "no_flow": "无当日净申购",
+    "no_outflow": "无当日净赎回",
+    "no_volume": "未放量",
+    "no_20d_flow": "无20日净申购背景",
+    "no_20d_outflow": "无20日净赎回背景",
+    "no_flow_or_20d": "无当日与20日净申购",
+    "no_amplitude": "振幅不足",
+    "directional_flow": "份额方向性较强",
+    "turnover_no_volume": "放量不足",
 }
 
 
@@ -76,15 +95,19 @@ class EtfFlowView(QWidget):
         self._history_dates: list[str] = []
         self._trading_dates: list[str] = []
         self._calendar_dates: list[str] = []
+        self._coverage: dict = {}
         self._as_of_date: str | None = None
         self._worker: EtfFlowRefreshWorker | None = None
         self._backfill_worker: EtfFlowBackfillWorker | None = None
+        self._range_worker: EtfFlowRangeBackfillWorker | None = None
+        self._range_dialog: BackfillDialog | None = None
+        self._batch_dialog: BackfillDialog | None = None
         self._pending_backfill_date = ""
         self._backfill_prev_date: str | None = None
         self._detail_group = "all"
         self._detail_query = ""
         self._source_cards: list[QWidget] = []
-        self._base_meta = f"规则 {SIGNAL_V3['version']} · 0–100 · 七态 · 推测标签"
+        self._base_meta = f"规则 {DEFAULT_RULE_VERSION} · 0–100 · 七态 · 推测标签"
         self._build()
         self.refresh_page()
 
@@ -192,7 +215,7 @@ class EtfFlowView(QWidget):
         gcol.addWidget(self.lbl_gauge)
         self.gauge = SignalGauge()
         gcol.addWidget(self.gauge, 0, Qt.AlignmentFlag.AlignHCenter)
-        self.lbl_gauge_foot = QLabel(f"规则 {SIGNAL_V3['version']} · 七态")
+        self.lbl_gauge_foot = QLabel(f"规则 {DEFAULT_RULE_VERSION} · 七态")
         self.lbl_gauge_foot.setObjectName("EtfGaugeFoot")
         self.lbl_gauge_foot.setAlignment(Qt.AlignmentFlag.AlignCenter)
         gcol.addWidget(self.lbl_gauge_foot)
@@ -230,7 +253,7 @@ class EtfFlowView(QWidget):
         self.lbl_cap = QLabel("")
         self.lbl_cap.setObjectName("EtfCapChip")
         meta_row.addWidget(self.lbl_cap)
-        self.lbl_weight_note = QLabel("权重 20 / 30 / 30 / 20 · 分项贡献可解释")
+        self.lbl_weight_note = QLabel("权重 30 / 40 / 20 / 10 · 分项贡献可解释")
         self.lbl_weight_note.setObjectName("EtfNote")
         meta_row.addWidget(self.lbl_weight_note)
         meta_row.addStretch(1)
@@ -380,6 +403,33 @@ class EtfFlowView(QWidget):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 4, 0, 0)
         lay.setSpacing(10)
+        cov_card = QFrame()
+        cov_card.setObjectName("EtfCard")
+        ccl = QVBoxLayout(cov_card)
+        ccl.setContentsMargins(14, 11, 14, 11)
+        ccl.setSpacing(5)
+        chead = QHBoxLayout()
+        chead.setSpacing(8)
+        ctitle = QLabel("历史数据覆盖")
+        ctitle.setObjectName("EtfCardTitle")
+        chead.addWidget(ctitle)
+        self.lbl_cov_summary = QLabel("—")
+        self.lbl_cov_summary.setObjectName("EtfCardMeta")
+        chead.addWidget(self.lbl_cov_summary)
+        chead.addStretch(1)
+        self.btn_cov_backfill = QPushButton("批量回补历史…")
+        self.btn_cov_backfill.setObjectName("EtfGhostBtn")
+        self.btn_cov_backfill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cov_backfill.setToolTip("按区间批量回补长期缺失的历史份额/净值")
+        self.btn_cov_backfill.clicked.connect(self.open_batch_backfill)
+        chead.addWidget(self.btn_cov_backfill)
+        ccl.addLayout(chead)
+        self.lbl_cov_detail = QLabel("尚未统计")
+        self.lbl_cov_detail.setObjectName("EtfNote")
+        self.lbl_cov_detail.setWordWrap(True)
+        ccl.addWidget(self.lbl_cov_detail)
+        lay.addWidget(cov_card)
+
         self.source_host = QWidget()
         self.source_grid = QGridLayout(self.source_host)
         self.source_grid.setContentsMargins(0, 0, 0, 0)
@@ -426,13 +476,14 @@ class EtfFlowView(QWidget):
         except Exception as exc:  # noqa: BLE001
             meta = {"pool": load_pool(), "overview": {"ok": False, "reason": str(exc)},
                     "receipts": {}, "history_dates": [], "trading_dates": [],
-                    "calendar_dates": []}
+                    "calendar_dates": [], "coverage": {}}
         self._pool = list(meta.get("pool") or [])
         self._overview = dict(meta.get("overview") or {})
         self._receipts = dict(meta.get("receipts") or {})
         self._history_dates = list(meta.get("history_dates") or [])
         self._trading_dates = list(meta.get("trading_dates") or [])
         self._calendar_dates = list(meta.get("calendar_dates") or [])
+        self._coverage = dict(meta.get("coverage") or {})
         if self._as_of_date:
             ov = self._overview
             if ov.get("ok") and ov.get("target_date"):
@@ -458,9 +509,20 @@ class EtfFlowView(QWidget):
         self.chip_date.setText(f"数据截至 {target or '—'}")
         enabled_n = sum(1 for e in self._pool if e.get("enabled", True))
         cov = sm.get("coverage")
-        self.chip_cov.setText(
-            f"核心覆盖 {sm.get('core_valid', 0)}/{sm.get('core_total', 0)}"
-            if sm.get("core_total") else "核心覆盖 —")
+        core_total = int(sm.get("core_total") or 0)
+        core_listed = int(sm.get("core_listed") or core_total)
+        core_pool = int(sm.get("core_pool_total") or core_total)
+        if core_total:
+            if core_pool and core_listed < core_pool:
+                self.chip_cov.setText(
+                    f"核心覆盖 {sm.get('core_valid', 0)}/{core_listed} · 当时上市 {core_listed}/{core_pool}")
+                self.chip_cov.setToolTip("历史回看按当时已上市核心成分计算覆盖与评分")
+            else:
+                self.chip_cov.setText(f"核心覆盖 {sm.get('core_valid', 0)}/{core_total}")
+                self.chip_cov.setToolTip("")
+        else:
+            self.chip_cov.setText("核心覆盖 —")
+            self.chip_cov.setToolTip("")
         updated = str(self._receipts.get("updated_at") or "")
         self.chip_src.setText(f"来源更新 {updated[:16]}" if updated else "来源更新 —")
 
@@ -476,13 +538,16 @@ class EtfFlowView(QWidget):
             "exit_strong": ("明确离场", t.negative_soft, t.negative_border, t.negative),
             "entry_watch": ("疑似进场", t.watch_entry_soft, t.watch_entry_border, t.watch_entry),
             "exit_watch": ("疑似离场", t.watch_exit_soft, t.watch_exit_border, t.watch_exit),
-            "turnover": ("疑似腾挪/做T", t.accent_soft, t.accent_border, t.accent),
+            "turnover": ("疑似腾挪/做T", t.turnover_soft, t.turnover_border, t.turnover),
             "normal": ("常规申赎", t.normal_soft, t.normal_border, t.normal_flow),
-            "neutral": ("方向不明", t.surface_alt, t.border, t.muted),
+            "neutral": ("中性", t.surface_alt, t.border, t.muted),
             # v2 兼容
             "entry": ("疑似进场", t.watch_entry_soft, t.watch_entry_border, t.watch_entry),
             "exit": ("疑似离场", t.watch_exit_soft, t.watch_exit_border, t.watch_exit),
-        }.get(state, ("方向不明", t.surface_alt, t.border, t.muted))
+        }.get(state, ("中性", t.surface_alt, t.border, t.muted))
+        flags = list(sig.get("flags") or []) or list(sig.get("caps") or [])
+        if "share_only" in flags and state in ("entry_watch", "exit_watch"):
+            state_text = "份额异动"
         self.lbl_state.setText(state_text)
         self.lbl_state.setStyleSheet(
             f"background:{qss_color(state_soft)}; border:1px solid {qss_color(state_border)};"
@@ -495,8 +560,8 @@ class EtfFlowView(QWidget):
             comp_specs = (
                 ("V", "V 放量", "30%", t.accent),
                 ("F", "F 当日净赎回", "40%", t.negative),
-                ("P", "P 广度持续", "20%", t.negative),
-                ("C", "C 方向确认", "10%", t.accent),
+                ("P", "P 广度背景", "20%", t.negative),
+                ("C", "C 下跌确认", "10%", t.accent),
             )
         elif state == "turnover":
             comp_specs = (
@@ -505,21 +570,35 @@ class EtfFlowView(QWidget):
                 ("P", "A 日内振幅", "25%", t.heat),
                 ("C", "Q 主动对冲", "15%", t.accent),
             )
+        elif state == "neutral":
+            comp_specs = (
+                ("V", "V 放量", "30%", t.accent),
+                ("F", "F 当日净申赎", "40%", t.muted),
+                ("P", "P 广度背景", "20%", t.muted),
+                ("C", "C 方向确认", "10%", t.muted),
+            )
         else:
             comp_specs = (
                 ("V", "V 放量", "30%", t.accent),
                 ("F", "F 当日净申购", "40%", t.positive),
-                ("P", "P 广度持续", "20%", t.positive),
+                ("P", "P 广度背景", "20%", t.positive),
                 ("C", "C 逆势承接", "10%", t.accent),
             )
         for key, name, weight, color in comp_specs:
             val = float(comp.get(key, 0) or 0)
             self.comp_cards[key].set_data(
                 name, val, weight,
-                color if (val > 0 or key in ("F", "P")) else t.faint)
-        caps = sig.get("caps") or []
-        self.lbl_cap.setText("封顶：" + " / ".join(str(x) for x in caps))
-        self.lbl_cap.setVisible(bool(caps))
+                color if val > 0 else t.faint)
+        self.lbl_weight_note.setText(
+            "权重 " + " / ".join(w.rstrip("%") for _, _, w, _ in comp_specs)
+            + " · 分项贡献可解释")
+        labels: list[str] = []
+        for code in flags:
+            txt = _FLAG_LABELS.get(str(code))
+            if txt and txt not in labels:
+                labels.append(txt)
+        self.lbl_cap.setText("提示：" + " / ".join(labels))
+        self.lbl_cap.setVisible(bool(labels))
 
         # 指标卡
         total = sm.get("total_amount_yi")
@@ -532,7 +611,7 @@ class EtfFlowView(QWidget):
             color=t.accent)
         self.card_ratio.set_data(
             f"{ratio:.2f}" if ratio is not None else "—", "×",
-            "1.8× 以上视为强信号",
+            "1.8× 以上为放量门槛",
             bar_ratio=(min(1.0, (ratio or 0) / 3.0) if ratio is not None else None),
             color=(t.heat if (ratio is not None and ratio >= 1.8) else t.accent))
         active = sm.get("active_net_buy_yi")
@@ -580,6 +659,7 @@ class EtfFlowView(QWidget):
         self._refresh_group_labels()
         self._update_detail_count()
         self._render_sources(ov)
+        self._render_source_coverage()
         notes = ov.get("notes") or []
         self.lbl_notes.setText("　".join(str(n) for n in notes))
         self.lbl_notes.setVisible(bool(notes))
@@ -609,6 +689,28 @@ class EtfFlowView(QWidget):
         self._detail_group = key
         self.detail_model.set_filter(self._detail_group, self._detail_query)
         self._update_detail_count()
+
+    def _render_source_coverage(self) -> None:
+        c = self._coverage or {}
+        daily_s = str(c.get("daily_start") or "—")
+        daily_e = str(c.get("daily_end") or "—")
+        share_s = str(c.get("share_start") or "—")
+        share_e = str(c.get("share_end") or "—")
+        avail_s = str(c.get("available_start") or "—")
+        avail_e = str(c.get("available_end") or "—")
+        avail_n = int(c.get("available_count") or 0)
+        missing = int(c.get("missing_days") or 0)
+        first = str(c.get("missing_first") or "")
+        last = str(c.get("missing_last") or "")
+        self.lbl_cov_summary.setText(
+            f"日线 {daily_s} ~ {daily_e} · 份额 {share_s} ~ {share_e}")
+        parts = [f"可回看 {avail_n} 个交易日（{avail_s} ~ {avail_e}）"]
+        if missing:
+            rng = f"（{first} ~ {last}）" if first and last else ""
+            parts.append(f"待回补 {missing} 个交易日{rng}；可按区间批量回补并按块续传")
+        else:
+            parts.append("最早可回补日至今已覆盖；无需批量回补")
+        self.lbl_cov_detail.setText("；".join(parts))
 
     def _render_sources(self, ov: dict) -> None:
         t = theme_tokens()
@@ -702,7 +804,11 @@ class EtfFlowView(QWidget):
             self, self._history_dates, current=self._as_of_date,
             trading_dates=self._trading_dates,
             calendar_dates=self._calendar_dates)
-        if dlg.exec():
+        accepted = dlg.exec()
+        if dlg.wants_batch():
+            self.open_batch_backfill()
+            return
+        if accepted:
             new_date = dlg.selected_date()
             if dlg.needs_backfill() and new_date:
                 self.start_backfill(new_date)
@@ -711,6 +817,104 @@ class EtfFlowView(QWidget):
                 self._as_of_date = new_date
                 self.refresh_page()
             self._update_history_button()
+
+    # ---------------- 批量回补历史（区间） ----------------
+    def open_batch_backfill(self) -> None:
+        if self._range_worker is not None and self._range_worker.isRunning():
+            return
+        try:
+            cov = history_coverage(pool=self._pool or load_pool())
+        except Exception:  # noqa: BLE001
+            cov = dict(self._coverage or {})
+        dlg = BackfillDialog(cov, parent=self)
+        dlg.start_requested.connect(
+            lambda a, b, inc: self.start_range_backfill(a, b, inc, dialog=dlg))
+        dlg.stop_requested.connect(lambda: self.cancel_range_backfill(False))
+        self._batch_dialog = dlg
+        try:
+            dlg.exec()
+        finally:
+            self._batch_dialog = None
+
+    def start_range_backfill(self, start_date: str, end_date: str,
+                             include_nav: bool = True,
+                             dialog: BackfillDialog | None = None) -> None:
+        if self._range_worker is not None and self._range_worker.isRunning():
+            if dialog is not None:
+                dialog.set_failed("已有批量回补在运行")
+            return
+        if ((self._worker is not None and self._worker.isRunning())
+                or (self._backfill_worker is not None
+                    and self._backfill_worker.isRunning())):
+            if dialog is not None:
+                dialog.set_failed("当前有刷新/历史回补任务在运行，请稍后再试")
+            return
+        self._range_dialog = dialog
+        self._set_range_busy(True)
+        self._set_tabs_meta(f"正在批量回补历史 {start_date} ~ {end_date}…")
+        self._range_worker = EtfFlowRangeBackfillWorker(
+            pool=self._pool or load_pool(),
+            start_date=start_date,
+            end_date=end_date,
+            include_nav=bool(include_nav),
+            parent=self,
+        )
+        self._range_worker.progress.connect(self._on_range_progress)
+        self._range_worker.finished.connect(self._on_range_finished)
+        self._range_worker.failed.connect(self._on_range_failed)
+        self._range_worker.start()
+
+    def _on_range_progress(self, done: int, total: int, msg: str) -> None:
+        dlg = self._range_dialog
+        if dlg is not None:
+            try:
+                dlg.set_progress(done, total, msg)
+            except Exception:  # noqa: BLE001
+                pass
+        self._set_tabs_meta(f"批量回补 {done}/{total} · {msg}")
+
+    def _on_range_finished(self, res: dict) -> None:
+        self._range_worker = None
+        dlg = self._range_dialog
+        self._range_dialog = None
+        self._set_range_busy(False)
+        self.refresh_page()
+        after = (res or {}).get("coverage_after") or {}
+        self._set_tabs_meta(
+            f"批量回补完成：{res.get('start_date', '')}~{res.get('end_date', '')} · "
+            f"可回看 {after.get('available_count', 0)} 日")
+        if dlg is not None:
+            try:
+                dlg.set_finished(res)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _on_range_failed(self, reason: str) -> None:
+        self._range_worker = None
+        dlg = self._range_dialog
+        self._range_dialog = None
+        self._set_range_busy(False)
+        self.refresh_page()
+        self._set_tabs_meta(f"批量回补未完成：{reason}")
+        if dlg is not None:
+            try:
+                dlg.set_failed(reason)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _set_range_busy(self, busy: bool) -> None:
+        self._set_history_busy(bool(busy))
+        btn = getattr(self, "btn_cov_backfill", None)
+        if btn is not None:
+            btn.setEnabled(not busy)
+
+    def cancel_range_backfill(self, wait: bool = False) -> None:
+        w = self._range_worker
+        if w is not None and w.isRunning():
+            w.cancel()
+            if wait:
+                w.wait(3000)
+                self._range_worker = None
 
     # ---------------- 历史回补（C） ----------------
     def _set_history_busy(self, busy: bool) -> None:
@@ -723,6 +927,8 @@ class EtfFlowView(QWidget):
         if (self._worker is not None and self._worker.isRunning()):
             return
         if (self._backfill_worker is not None and self._backfill_worker.isRunning()):
+            return
+        if (self._range_worker is not None and self._range_worker.isRunning()):
             return
         self._pending_backfill_date = str(target_date)
         self._backfill_prev_date = self._as_of_date
@@ -780,6 +986,8 @@ class EtfFlowView(QWidget):
             return
         if self._backfill_worker is not None and self._backfill_worker.isRunning():
             return
+        if self._range_worker is not None and self._range_worker.isRunning():
+            return
         # 用户决定：刷新直接退出历史回看并拉最新
         if self._as_of_date is not None:
             self._as_of_date = None
@@ -829,8 +1037,10 @@ class EtfFlowView(QWidget):
     def closeEvent(self, event) -> None:  # noqa: N802
         self.cancel_refresh()
         self.cancel_backfill()
+        self.cancel_range_backfill(True)
         super().closeEvent(event)
 
     def shutdown(self) -> None:
         self.cancel_refresh()
         self.cancel_backfill()
+        self.cancel_range_backfill(True)

@@ -10,10 +10,12 @@ import pandas as pd
 
 from config import settings
 from core.etf_flow_metrics import (METRICS, SIGNAL_V1, SIGNAL_V2, SIGNAL_V3,
-                                   available_overview_dates, compute_overview,
-                                   get_metric, metric_registry_snapshot,
+                                   SIGNAL_V4, available_overview_dates,
+                                   compute_overview, get_metric,
+                                   metric_registry_snapshot,
                                    resolve_history_date, score_signal_v1,
-                                   score_signal_v2, score_signal_v3)
+                                   score_signal_v2, score_signal_v3,
+                                   score_signal_v4)
 from core.etf_flow_state import EtfFlowFilterState
 from data.etf_flow_contracts import (DEFAULT_POOL, default_pool,
                                      normalize_pool)
@@ -108,18 +110,21 @@ class TestStateAndRegistry(unittest.TestCase):
         self.assertEqual(EtfFlowFilterState().lookback_days, 120)
         self.assertEqual(EtfFlowFilterState.from_dict({"lookback_days": 45}).lookback_days, 120)
         self.assertEqual(EtfFlowFilterState.from_dict({"lookback_days": 200}).lookback_days, 200)
-        # 评分 v3：默认七态；旧偏好 v1/v2 自动迁移
-        self.assertEqual(EtfFlowFilterState().signal_version, "signal_v3")
+        # 评分 v4：默认两层模型；旧偏好 v1/v2/v3 自动迁移
+        self.assertEqual(EtfFlowFilterState().signal_version, "signal_v4")
         self.assertEqual(EtfFlowFilterState.from_dict(
-            {"signal_version": "signal_v1"}).signal_version, "signal_v3")
+            {"signal_version": "signal_v1"}).signal_version, "signal_v4")
         self.assertEqual(EtfFlowFilterState.from_dict(
-            {"signal_version": "signal_v2"}).signal_version, "signal_v3")
+            {"signal_version": "signal_v2"}).signal_version, "signal_v4")
         self.assertEqual(EtfFlowFilterState.from_dict(
-            {"signal_version": "bad"}).signal_version, "signal_v3")
+            {"signal_version": "signal_v3"}).signal_version, "signal_v4")
+        self.assertEqual(EtfFlowFilterState.from_dict(
+            {"signal_version": "bad"}).signal_version, "signal_v4")
 
     def test_metric_registry(self):
         self.assertIn("volume_ratio_20d", METRICS)
         self.assertIsNotNone(get_metric("signal_score"))
+        self.assertIn("signal_v4", get_metric("signal_score").note)
         self.assertIsNone(get_metric("nope"))
         snap = metric_registry_snapshot()
         self.assertTrue(any(x["id"] == "signal_score" for x in snap))
@@ -275,6 +280,97 @@ class TestStateAndRegistry(unittest.TestCase):
         self.assertEqual(neutral["state"], "neutral")
         self.assertLessEqual(neutral["score"], 24.0)
 
+    def test_signal_v4_two_layer(self):
+        # 1) 明确进场：放量 + 大比例净申购 + 广度；连续强度在高位
+        strong = score_signal_v4(
+            vol_ratio=2.2, f_ratio=0.45, p20_ratio=0.25,
+            persistence=4, breadth=0.8, weighted_pct=-1.0,
+            outflow_persistence=0, outflow_breadth=0.1,
+        )
+        self.assertEqual(strong["state"], "entry_strong")
+        self.assertIn("明确进场", strong["verdict"])
+        self.assertEqual(strong["rule_version"], "signal_v4")
+        self.assertGreaterEqual(strong["score"], 70.0)
+        self.assertEqual(strong["flags"], [])
+
+        # 2) 高份额但未放量：不冒充疑似进场，单列份额异动待量能确认
+        share_only = score_signal_v4(
+            vol_ratio=0.7, f_ratio=0.30, p20_ratio=0.20,
+            persistence=3, breadth=0.8, weighted_pct=-0.5,
+        )
+        self.assertEqual(share_only["state"], "entry_watch")
+        self.assertIn("share_only", share_only["flags"])
+        self.assertIn("份额异动", share_only["verdict"])
+        # 同样份额强度下，有放量的疑似应比无放量份额异动更强
+        watch_vol = score_signal_v4(
+            vol_ratio=1.5, f_ratio=0.12, p20_ratio=0.20,
+            persistence=3, breadth=0.6, weighted_pct=-0.5,
+        )
+        self.assertEqual(watch_vol["state"], "entry_watch")
+        self.assertNotIn("share_only", watch_vol["flags"])
+        self.assertGreater(watch_vol["score"], share_only["score"])
+
+        # 3) 腾挪不抢疑似：|F|=18% + 成分混杂 + 放量/振幅 → 仍为疑似进场
+        mixed = score_signal_v4(
+            vol_ratio=1.52, f_ratio=0.18, p20_ratio=0.01,
+            persistence=0, breadth=0.60, weighted_pct=0.0,
+            outflow_breadth=0.40, amplitude_pct=2.26,
+        )
+        self.assertEqual(mixed["state"], "entry_watch")
+        self.assertNotIn("turnover", mixed["flags"])
+        # 低流量 + 放量 + 振幅 → 腾挪；连续强度不再被硬切到 60–85
+        turn = score_signal_v4(
+            vol_ratio=1.8, f_ratio=0.01, p20_ratio=0.0,
+            persistence=0, breadth=0.4, weighted_pct=0.1,
+            outflow_breadth=0.3, amplitude_pct=2.2, active_ratio=0.01,
+        )
+        self.assertEqual(turn["state"], "turnover")
+        self.assertIn("腾挪", turn["verdict"])
+        self.assertGreater(turn["score"], 50.0)
+
+        # 4) 离场 C 用下跌确认：上涨日的离场 C=0，下跌日 C>0
+        up_exit = score_signal_v4(
+            vol_ratio=2.0, f_ratio=-0.30, p20_ratio=-0.20,
+            persistence=0, breadth=0.0, weighted_pct=2.0,
+            outflow_persistence=4, outflow_breadth=0.8,
+        )
+        down_exit = score_signal_v4(
+            vol_ratio=2.0, f_ratio=-0.30, p20_ratio=-0.20,
+            persistence=0, breadth=0.0, weighted_pct=-2.0,
+            outflow_persistence=4, outflow_breadth=0.8,
+        )
+        self.assertEqual(up_exit["state"], "exit_strong")
+        self.assertEqual(up_exit["components"]["C"], 0.0)
+        self.assertGreater(down_exit["components"]["C"], 0.0)
+        self.assertGreater(down_exit["score"], up_exit["score"])
+
+        # 5) 20 日背景进入强度：同输入下 20 日方向一致者得分更高
+        aligned = score_signal_v4(
+            vol_ratio=1.5, f_ratio=0.12, p20_ratio=0.20,
+            persistence=2, breadth=0.5, weighted_pct=0.0,
+        )
+        opposed = score_signal_v4(
+            vol_ratio=1.5, f_ratio=0.12, p20_ratio=-0.20,
+            persistence=2, breadth=0.5, weighted_pct=0.0,
+        )
+        self.assertGreater(aligned["score"], opposed["score"])
+
+        # 6) 中性可达：低流量 + 未放量；正常方向有死区（参考 20 日背景）
+        neutral = score_signal_v4(
+            vol_ratio=0.6, f_ratio=0.01, p20_ratio=0.25,
+            persistence=0, breadth=0.3, weighted_pct=0.0,
+        )
+        self.assertEqual(neutral["state"], "neutral")
+        self.assertLessEqual(neutral["score"], 20.0)
+        deadband = score_signal_v4(
+            vol_ratio=1.1, f_ratio=0.001, p20_ratio=-0.20,
+            persistence=0, breadth=0.3, weighted_pct=0.0,
+        )
+        self.assertEqual(deadband["state"], "normal")
+        self.assertEqual(deadband["flow_direction"], "out")
+        self.assertIn("常规净赎回", deadband["verdict"])
+        self.assertEqual(SIGNAL_V4["version"], "signal_v4")
+
     def test_view_registry_m1_visible(self):
         from ui.widgets.etf_flow_specs import VIEW_SPECS, view_spec, visible_views
         self.assertEqual([v.id for v in visible_views()],
@@ -372,7 +468,7 @@ class TestComputeOverview(unittest.TestCase):
         self.assertEqual(sm["persistence"], 5)
         self.assertAlmostEqual(sm["breadth_flow"], 1.0)
         sig = ov["signal"]
-        self.assertIn("强信号", sig["verdict"])
+        self.assertIn("明确进场", sig["verdict"])
         self.assertEqual(len(ov["rank_volume"]), 2)
         self.assertEqual(ov["rank_volume"][0]["symbol"], "510300")
         self.assertEqual(len(ov["rank_flow"]), 2)
@@ -393,10 +489,10 @@ class TestComputeOverview(unittest.TestCase):
             daily_hl[code] = df2
         ov = compute_overview(pool, daily_hl, shares, quotes)
         sig = ov["signal"]
-        self.assertEqual(sig["rule_version"], "signal_v3")
+        self.assertEqual(sig["rule_version"], "signal_v4")
         self.assertEqual(sig["state"], "entry_strong")
         self.assertIn("明确进场", sig["verdict"])
-        self.assertGreaterEqual(sig["score"], 88.0)
+        self.assertGreaterEqual(sig["score"], 70.0)
         self.assertIsNotNone(ov["summary"]["avg_amplitude_pct"])
         self.assertGreater(ov["summary"]["avg_amplitude_pct"], 0)
         self.assertIn("outflow_persistence", ov["summary"])
@@ -491,6 +587,66 @@ class TestComputeOverview(unittest.TestCase):
         self.assertTrue(ov4["is_history"])
         self.assertEqual(ov4["target_date"], "")
         self.assertTrue(any("暂无足够历史数据" in n for n in ov4["notes"]))
+
+
+    def test_history_coverage_dynamic_listed_universe(self):
+        # 方案 B：4 只核心；C/D 晚于 A/B 上市（首次有日线=日期 dates[15]）
+        dates = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2021-03-01", periods=30)]
+        pool = [
+            {"symbol": "510300", "name": "A", "index": "沪深300",
+             "group": "core", "enabled": True},
+            {"symbol": "510310", "name": "B", "index": "沪深300",
+             "group": "core", "enabled": True},
+            {"symbol": "159915", "name": "C", "index": "创业板指",
+             "group": "core", "enabled": True},
+            {"symbol": "159919", "name": "D", "index": "沪深300",
+             "group": "core", "enabled": True},
+        ]
+        daily, shares = {}, {}
+        amounts = [100e8] * len(dates)
+        closes = [4.0] * len(dates)
+        pcts = [0.0] * len(dates)
+        for code in ("510300", "510310"):
+            daily[code] = _daily_frame(dates, amounts, closes, pcts)
+            shares[code] = _share_frame(
+                dates, [100e8 + i * 1e8 for i in range(len(dates))], closes)
+        later = dates[15:]
+        for code in ("159915", "159919"):
+            daily[code] = _daily_frame(later, amounts[len(dates) - len(later):],
+                                       closes[len(dates) - len(later):],
+                                       pcts[len(dates) - len(later):])
+            shares[code] = _share_frame(
+                later, [50e8 + i * 1e8 for i in range(len(later))],
+                [2.0] * len(later))
+        avail = available_overview_dates(pool, daily, shares)
+        self.assertIn(dates[5], avail)       # 当时上市 2/2，按 2 只计算覆盖率 100%
+        self.assertNotIn(dates[15], avail)   # 新上市首日无前一份额（4 只中 2 只有效）
+        self.assertIn(dates[16], avail)
+
+        ov = compute_overview(pool, daily, shares, None, as_of_date=dates[5])
+        self.assertTrue(ov["ok"])
+        self.assertEqual(ov["target_date"], dates[5])
+        self.assertEqual(ov["summary"]["core_total"], 2)
+        self.assertEqual(ov["summary"]["core_listed"], 2)
+        self.assertEqual(ov["summary"]["core_pool_total"], 4)
+        self.assertEqual(sorted(it["symbol"] for it in ov["items"]),
+                         ["510300", "510310"])
+        self.assertTrue(any("当时已上市" in n or "当日核心池已上市 2/4" in n
+                            for n in ov["notes"]))
+        self.assertEqual(ov["missing"], [])
+        # 晚些日子：4 只都已上市，按 4 只覆盖/评分
+        ov2 = compute_overview(pool, daily, shares, None, as_of_date=dates[20])
+        self.assertTrue(ov2["ok"])
+        self.assertEqual(ov2["summary"]["core_total"], 4)
+        self.assertEqual(len(ov2["items"]), 4)
+        # 上市不足 50% 门槛：6 只核心仅 2 只上市 → 早期日不可用
+        six = list(pool) + [
+            {"symbol": "588080", "name": "E", "index": "科创50",
+             "group": "core", "enabled": True},
+            {"symbol": "588050", "name": "F", "index": "科创50",
+             "group": "core", "enabled": True},
+        ]
+        self.assertNotIn(dates[5], available_overview_dates(six, daily, shares))
 
 
 class TestParsers(unittest.TestCase):
@@ -663,6 +819,180 @@ class TestRefreshService(unittest.TestCase):
             with self.assertRaises(EtfFlowCancelled):
                 backfill_history(pool=pool, target_date=target,
                                  cancel_cb=lambda: True)
+
+    def test_history_coverage_and_range_backfill_resume(self):
+        from data.etf_flow_service import (available_history_dates,
+                                           backfill_range, history_coverage,
+                                           load_cached_overview)
+        from data.market_db import get_lake
+        ds = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2021-01-04", periods=80)]
+        lake = get_lake()
+        pool = [
+            {"symbol": "510300", "name": "沪深300ETF", "index": "沪深300",
+             "group": "core", "enabled": True},
+            {"symbol": "159915", "name": "创业板ETF", "index": "创业板指",
+             "group": "core", "enabled": True},
+        ]
+        for code, base, amt in (("510300", 4.0, 100e8), ("159915", 2.0, 50e8)):
+            daily = pd.DataFrame({
+                "date": ds, "open": [base] * len(ds), "high": [base] * len(ds),
+                "low": [base] * len(ds), "close": [base] * len(ds),
+                "volume": [1e8] * len(ds), "symbol": [code] * len(ds),
+                "amount": [amt] * len(ds), "pct": [0.0] * len(ds),
+            })
+            self.assertTrue(lake.save_data("etf_daily", code, daily))
+        recent = ds[-20:]
+        for code, base in (("510300", 4.0), ("159915", 2.0)):
+            start_idx = len(ds) - len(recent)
+            step = 1e8 if code == "510300" else 0.5e8
+            base_sh = 100e8 if code == "510300" else 50e8
+            share_df = pd.DataFrame({
+                "date": recent,
+                "shares": [base_sh + (start_idx + i) * step for i in range(len(recent))],
+                "nav": [base] * len(recent), "nav_source": ["eastmoney"] * len(recent),
+                "shares_source": ["sse" if code == "510300" else "szse"] * len(recent),
+                "fetched_at": ["2026-12-15 20:00:00"] * len(recent),
+            })
+            self.assertTrue(lake.save_data("etf_share_daily", code, share_df))
+
+        cov0 = history_coverage(pool=pool)
+        self.assertEqual(cov0["daily_start"], ds[0])
+        self.assertEqual(cov0["share_start"], ds[-20])
+        self.assertEqual(cov0["missing_days"], 61)  # ds[0..60] 覆盖不足（含首日无前一份额）
+        self.assertEqual(cov0["missing_first"], ds[0])
+        self.assertEqual(cov0["available_count"], 19)
+        req = history_coverage(pool=pool, start_date=ds[0], end_date=ds[19])
+        self.assertEqual(req["requested_missing_days"], 20)
+        self.assertEqual(req["requested_available"], 0)
+
+        seen = {"sse": [], "szse": [], "nav": []}
+
+        def fake_sse(dates, codes, progress_cb=None, cancel_cb=None):
+            seen["sse"].append(list(dates))
+            idx = {d: i for i, d in enumerate(ds)}
+            data = {}
+            for d in dates:
+                if progress_cb:
+                    progress_cb(dates.index(d) + 1, len(dates), f"SSE {d}")
+                data[d] = {"510300": float(100e8 + idx[d] * 1e8)}
+            return data, []
+
+        def fake_szse(a, b, codes, progress_cb=None, cancel_cb=None):
+            seen["szse"].append((a, b))
+            idx = {d: i for i, d in enumerate(ds)}
+            data = {}
+            for d in ds:
+                if a <= d <= b:
+                    data[d] = {"159915": float(50e8 + idx[d] * 0.5e8)}
+            if progress_cb:
+                progress_cb(1, 1, f"SZSE {a}~{b}")
+            return data, []
+
+        def fake_nav(codes, start, end, progress_cb=None, cancel_cb=None):
+            seen["nav"].append((list(codes), start, end))
+            data = {}
+            for code in codes:
+                base = 4.0 if code == "510300" else 2.0
+                data[code] = {d: base for d in ds if start <= d <= end}
+            if progress_cb:
+                progress_cb(len(codes), len(codes), "NAV")
+            return data, []
+
+        def fake_daily(_code):
+            raise AssertionError("本地日线已覆盖，不应再抓日线")
+
+        progresses = []
+        with mock.patch("data.etf_flow_service.fetch_sse_shares", side_effect=fake_sse), \
+                mock.patch("data.etf_flow_service.fetch_szse_shares", side_effect=fake_szse), \
+                mock.patch("data.etf_flow_service.fetch_etf_nav", side_effect=fake_nav), \
+                mock.patch("data.etf_flow_service.fetch_etf_daily_adjusted",
+                           side_effect=fake_daily):
+            res = backfill_range(
+                pool=pool, start_date=ds[0], end_date=ds[-1], include_nav=True,
+                progress_cb=lambda d, t, m: progresses.append((d, t, m)))
+            self.assertTrue(res["ok"])
+            self.assertFalse(res["nothing_to_do"])
+            self.assertEqual(res["sse_dates"], len(ds) - 20)
+            self.assertEqual(res["sse_ok"], len(ds) - 20)
+            self.assertGreaterEqual(res["szse_ok"], 1)
+            self.assertEqual(res["nav_codes_ok"], 2)
+            self.assertGreater(res["coverage_after"]["available_count"],
+                               cov0["available_count"])
+            self.assertGreater(len(progresses), 0)
+            for code in ("510300", "159915"):
+                merged = lake.load_data("etf_share_daily", code)
+                got = sorted(str(x)[:10] for x in merged["date"].tolist())
+                self.assertEqual(got, ds)
+            avail = available_history_dates(pool)
+            self.assertIn(ds[1], avail)
+            self.assertEqual(avail[-1], ds[-1])
+            hist = load_cached_overview(pool=pool, as_of_date=ds[5])
+            self.assertTrue(hist["ok"])
+            self.assertEqual(hist["target_date"], ds[5])
+            self.assertEqual(hist["summary"]["core_total"], 2)
+            self.assertEqual(len(hist["items"]), 2)
+            receipts = load_source_receipts()
+            self.assertEqual(receipts["backfill"]["status"], "ok")
+            self.assertEqual(receipts["backfill"]["range"], [ds[0], ds[-1]])
+            self.assertIn("批量历史回补", receipts["backfill"]["name"])
+
+            # 二次调用：全部覆盖 → 跳过所有请求、无事可做
+            seen2 = {"sse": [], "szse": [], "nav": []}
+            with mock.patch("data.etf_flow_service.fetch_sse_shares",
+                            side_effect=lambda *a, **k: (seen2["sse"].append(a), ({}, []))[1]), \
+                    mock.patch("data.etf_flow_service.fetch_szse_shares",
+                               side_effect=lambda *a, **k: (seen2["szse"].append(a), ({}, []))[1]), \
+                    mock.patch("data.etf_flow_service.fetch_etf_nav",
+                               side_effect=lambda *a, **k: (seen2["nav"].append(a), ({}, []))[1]):
+                res2 = backfill_range(pool=pool, start_date=ds[0], end_date=ds[-1],
+                                      include_nav=True)
+            self.assertTrue(res2["nothing_to_do"])
+            self.assertEqual(seen2, {"sse": [], "szse": [], "nav": []})
+
+    def test_backfill_range_cancel_keeps_committed_and_resumes(self):
+        from data.etf_flow_feed import EtfFlowCancelled
+        from data.etf_flow_service import backfill_range
+        from data.market_db import get_lake
+        ds = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2021-05-03", periods=50)]
+        lake = get_lake()
+        pool = [{"symbol": "510300", "name": "沪深300ETF", "index": "沪深300",
+                 "group": "core", "enabled": True}]
+        daily = pd.DataFrame({
+            "date": ds, "open": [4.0] * len(ds), "high": [4.0] * len(ds),
+            "low": [4.0] * len(ds), "close": [4.0] * len(ds),
+            "volume": [1e8] * len(ds), "symbol": ["510300"] * len(ds),
+            "amount": [100e8] * len(ds), "pct": [0.0] * len(ds),
+        })
+        self.assertTrue(lake.save_data("etf_daily", "510300", daily))
+        calls = {"n": 0, "seen": []}
+
+        def fake_sse(dates, codes, progress_cb=None, cancel_cb=None):
+            calls["n"] += 1
+            calls["seen"].append(list(dates))
+            if calls["n"] == 2:
+                raise EtfFlowCancelled("stop")
+            idx = {d: i for i, d in enumerate(ds)}
+            return {d: {"510300": float(100e8 + idx[d] * 1e8)} for d in dates}, []
+
+        with mock.patch("data.etf_flow_service.fetch_sse_shares", side_effect=fake_sse), \
+                mock.patch("data.etf_flow_service.fetch_etf_daily_adjusted",
+                           side_effect=AssertionError("不应抓日线")):
+            with self.assertRaises(EtfFlowCancelled):
+                backfill_range(pool=pool, start_date=ds[0], end_date=ds[-1],
+                               include_nav=False)
+            # 第一批 20 日已合并落盘；第二批被取消
+            partially = lake.load_data("etf_share_daily", "510300")
+            got = sorted(str(x)[:10] for x in partially["date"].tolist())
+            self.assertEqual(got, ds[:20])
+            self.assertEqual(calls["seen"][0], ds[:20])
+            # 再次回补：从缺口续传，不重抓前 20 日
+            res = backfill_range(pool=pool, start_date=ds[0], end_date=ds[-1],
+                                 include_nav=False)
+            self.assertTrue(res["ok"])
+            self.assertEqual(calls["seen"][2][0], ds[20])  # 续传从第 21 个交易日开始
+            merged = lake.load_data("etf_share_daily", "510300")
+            got2 = sorted(str(x)[:10] for x in merged["date"].tolist())
+            self.assertEqual(got2, ds)
 
 
 if __name__ == "__main__":

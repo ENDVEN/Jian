@@ -33,7 +33,7 @@ QTableWidget {{ background: {c['surface']}; border: 1px solid {c['border']}; bor
 QHeaderView::section {{ background: {c['table_head']}; border: none;
     border-bottom: 1px solid {c['border']}; padding: 5px 8px; color: {c['muted']};
     font-weight: bold; font-size: 11.5px; }}
-QPushButton#DlgPrimary {{ background: {c['accent']}; color: #FFFFFF; border: 1px solid {c['accent']};
+QPushButton#DlgPrimary {{ background: {c['accent']}; color: {c['on_accent']}; border: 1px solid {c['accent']};
     border-radius: 8px; padding: 7px 16px; font-size: 12.5px; font-weight: 600; }}
 QPushButton#DlgGhost {{ background: {c['surface']}; color: {c['text_secondary']};
     border: 1px solid {c['border']}; border-radius: 8px; padding: 7px 12px;

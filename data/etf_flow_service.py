@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
 
 from config import settings
-from core.etf_flow_metrics import (available_overview_dates, compute_overview)
+from core.etf_flow_metrics import (DEFAULT_RULE_VERSION,
+                                   available_overview_dates, compute_overview)
 from core.etf_flow_state import EtfFlowFilterState
+from data.etf_flow_contracts import HISTORY_EARLIEST_DATE
 from data.etf_flow_feed import (EtfFlowCancelled, fetch_etf_daily_adjusted,
                                 fetch_etf_nav, fetch_sse_shares,
                                 fetch_szse_shares, fetch_tencent_quotes)
@@ -24,7 +26,8 @@ from data.market_db import get_lake
 logger = logging.getLogger(__name__)
 
 __all__ = ["load_cached_overview", "available_history_dates", "refresh_pool",
-           "backfill_history", "load_pool_overview_and_meta"]
+           "backfill_history", "load_pool_overview_and_meta",
+           "history_coverage", "backfill_range"]
 
 
 def _now() -> str:
@@ -74,7 +77,7 @@ def load_cached_overview(pool=None, state: EtfFlowFilterState | None = None,
     """
     pool, daily_map, share_map = _load_inputs(pool)
     quotes = load_quotes()
-    version = state.signal_version if state is not None else "signal_v3"
+    version = state.signal_version if state is not None else DEFAULT_RULE_VERSION
     return compute_overview(pool, daily_map, share_map, quotes,
                             rule_version=version, as_of_date=as_of_date)
 
@@ -90,7 +93,7 @@ def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = No
     """页面用：概览 + 当前池 + 来源回执 + 可回看历史交易日。"""
     pool, daily_map, share_map = _load_inputs(pool)
     quotes = load_quotes()
-    version = state.signal_version if state is not None else "signal_v3"
+    version = state.signal_version if state is not None else DEFAULT_RULE_VERSION
     overview = compute_overview(pool, daily_map, share_map, quotes,
                                 rule_version=version, as_of_date=as_of_date)
     history_dates = available_overview_dates(pool, daily_map, share_map)
@@ -103,6 +106,7 @@ def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = No
         "history_dates": history_dates,
         "trading_dates": trading_dates,
         "calendar_dates": _local_calendar_dates(),
+        "coverage": _coverage_summary(pool, daily_map, share_map, history_dates),
     }
 
 
@@ -110,6 +114,93 @@ def _df_dates(df) -> list[str]:
     if df is None or getattr(df, "empty", True) or "date" not in getattr(df, "columns", []):
         return []
     return sorted({_date_str(x) for x in df["date"].tolist() if _date_str(x)})
+
+
+def _coverage_summary(pool, daily_map: dict, share_map: dict,
+                      available_dates=None) -> dict:
+    """历史覆盖摘要（本地日线 / 份额 / 可回看交易日 / 缺失区间）。"""
+    entries = [e for e in (pool or []) if isinstance(e, dict) and e.get("enabled", True)]
+    earliest = HISTORY_EARLIEST_DATE
+    if not entries:
+        return {
+            "earliest": earliest, "daily_start": "", "daily_end": "",
+            "share_start": "", "share_end": "",
+            "available_start": "", "available_end": "", "available_count": 0,
+            "target_days": 0, "missing_days": 0, "missing_ranges": [],
+            "missing_first": "", "missing_last": "", "missing_by_year": {},
+            "pool_size": 0,
+        }
+    daily_dates = {str(e.get("symbol")): set(_df_dates(daily_map.get(e.get("symbol"))))
+                   for e in entries}
+    share_dates = {str(e.get("symbol")): set(_df_dates(share_map.get(e.get("symbol"))))
+                   for e in entries}
+    all_daily = sorted({d for ds in daily_dates.values() for d in ds})
+    all_share = sorted({d for ds in share_dates.values() for d in ds})
+    if available_dates is None:
+        available_dates = available_overview_dates(pool, daily_map, share_map)
+    available = sorted({_date_str(d) for d in (available_dates or []) if _date_str(d)})
+    avail_set = set(available)
+    target_dates = [d for d in all_daily if d >= earliest]
+    missing = [d for d in target_dates if d not in avail_set]
+
+    ranges: list[dict] = []
+    prev_is_missing = False
+    for d in target_dates:
+        is_miss = d not in avail_set
+        if is_miss:
+            if not prev_is_missing:
+                ranges.append({"start": d, "end": d, "days": 1})
+            elif ranges:
+                ranges[-1]["end"] = d
+                ranges[-1]["days"] += 1
+        prev_is_missing = is_miss
+
+    by_year: dict[str, int] = {}
+    for d in missing:
+        y = d[:4]
+        by_year[y] = by_year.get(y, 0) + 1
+    return {
+        "earliest": earliest,
+        "daily_start": all_daily[0] if all_daily else "",
+        "daily_end": all_daily[-1] if all_daily else "",
+        "share_start": all_share[0] if all_share else "",
+        "share_end": all_share[-1] if all_share else "",
+        "available_start": available[0] if available else "",
+        "available_end": available[-1] if available else "",
+        "available_count": len(available),
+        "target_days": len(target_dates),
+        "missing_days": len(missing),
+        "missing_ranges": ranges[:50],
+        "missing_range_count": len(ranges),
+        "missing_first": missing[0] if missing else "",
+        "missing_last": missing[-1] if missing else "",
+        "missing_by_year": dict(sorted(by_year.items())),
+        "pool_size": len(entries),
+    }
+
+
+def history_coverage(pool=None, start_date: str = "", end_date: str = "") -> dict:
+    """页面用：计算本地历史份额/可回看覆盖与缺失区间（只读，不联网）。"""
+    pool, daily_map, share_map = _load_inputs(pool)
+    avail = available_overview_dates(pool, daily_map, share_map)
+    cov = _coverage_summary(pool, daily_map, share_map, avail)
+    if not start_date and not end_date:
+        return cov
+    start = max(_date_str(start_date) or HISTORY_EARLIEST_DATE, HISTORY_EARLIEST_DATE)
+    end = _date_str(end_date) or cov.get("daily_end") or ""
+    if not end:
+        return cov
+    all_daily = sorted({d for code in (daily_map or {}) for d in _df_dates(daily_map.get(code))})
+    target = [d for d in all_daily if start <= d <= end]
+    avail_set = set(avail)
+    missing = [d for d in target if d not in avail_set]
+    out = dict(cov)
+    out.update({
+        "requested_start": start, "requested_end": end,
+        "requested_days": len(target), "requested_missing_days": len(missing),
+        "requested_available": len(target) - len(missing),
+    })
+    return out
 
 
 def _merge_share_rows(existing_df, new_rows) -> pd.DataFrame:
@@ -532,6 +623,340 @@ def backfill_history(pool=None, target_date: str = "", lookback: int = 45,
         "share_ok": share_ok,
         "nav_ok": len(nav_data),
         "errors": errors,
+    }
+
+
+def _num_pos(v) -> bool:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return False
+    return x == x and x > 0
+
+
+def _split_date_chunks(start_date: str, end_date: str, span_days: int = 90):
+    """按自然日把区间切成 <=span_days 的块；返回 [(a, b), ...]。"""
+    try:
+        cur = datetime.strptime(_date_str(start_date), "%Y-%m-%d").date()
+        last = datetime.strptime(_date_str(end_date), "%Y-%m-%d").date()
+    except ValueError:
+        return []
+    out = []
+    while cur <= last:
+        ce = min(last, cur + timedelta(days=max(1, int(span_days)) - 1))
+        out.append((cur.strftime("%Y-%m-%d"), ce.strftime("%Y-%m-%d")))
+        cur = ce + timedelta(days=1)
+    return out
+
+
+def backfill_range(pool=None, start_date: str = "", end_date: str = "",
+                   include_nav: bool = True, progress_cb=None,
+                   cancel_cb=None) -> dict:
+    """批量回补历史份额/净值（按当时已上市成分；分块提交、断点续传、可取消）。
+
+    - 跳过已覆盖的日期/分块；每批（上交所约20个交易日 / 深交所90天块 / 净值180天块）
+      合并落盘后才继续 ⇒ 取消/失败不会丢掉已完成的块，再次调用从缺口续传；
+    - 日线仅在标的完全缺区间日线时才补抓；
+    - 净值可选；缺失不阻塞份额入库，概览自动走 close_fallback 并标注；
+    - 回执写入 `etf_flow_sources.json` 的 `backfill` 项。
+    """
+    started_at = datetime.now()
+
+    def _check() -> None:
+        if callable(cancel_cb) and cancel_cb():
+            raise EtfFlowCancelled("已取消批量回补")
+
+    def _emit(done: int, total: int, msg: str) -> None:
+        if callable(progress_cb):
+            progress_cb(int(done), max(1, int(total)), str(msg))
+
+    pool = pool if pool is not None else load_pool()
+    entries = [e for e in (pool or []) if isinstance(e, dict) and e.get("enabled", True)]
+    if not entries:
+        raise RuntimeError("ETF 池为空或全部停用，请先编辑池")
+    codes = [str(e.get("symbol")) for e in entries]
+    lake = get_lake()
+    daily_map = {c: lake.load_data("etf_daily", c) for c in codes}
+    share_map = {c: lake.load_data("etf_share_daily", c) for c in codes}
+    daily_dates_map = {c: set(_df_dates(daily_map.get(c))) for c in codes}
+    share_dates_map = {c: set(_df_dates(share_map.get(c))) for c in codes}
+    all_daily = sorted({d for ds in daily_dates_map.values() for d in ds})
+    if not all_daily:
+        raise RuntimeError("尚无 ETF 日线数据，无法批量回补；请先刷新数据")
+    req_start = _date_str(start_date) or HISTORY_EARLIEST_DATE
+    if len(req_start) != 10:
+        raise ValueError("开始日期格式应为 YYYY-MM-DD")
+    start = max(req_start, HISTORY_EARLIEST_DATE)
+    req_end = _date_str(end_date) or all_daily[-1]
+    end = min(req_end, all_daily[-1])
+    if end < start:
+        raise ValueError("结束日期早于开始日期")
+
+    cov_before = _coverage_summary(pool, daily_map, share_map)
+    errors: dict[str, list[str]] = {"daily": [], "sse": [], "szse": [], "nav": []}
+    daily_fetched: list[str] = []
+    share_rows_added = 0
+    nav_rows_added = 0
+    nav_codes_ok: set[str] = set()
+
+    # 1) 日线：仅对所选区间完全没有日线的标的补抓（通常本地已覆盖）
+    missing_daily = [c for c in codes
+                     if not any(start <= d <= end for d in daily_dates_map.get(c, ()))]
+    for idx, code in enumerate(missing_daily):
+        _check()
+        try:
+            df = fetch_etf_daily_adjusted(code)
+            if df is not None and not df.empty:
+                lake.save_data("etf_daily", code, df)
+                meta = getattr(df, "attrs", {}).get("etf_adjust")
+                if isinstance(meta, dict):
+                    try:
+                        lake.save_etf_adjust_meta(code, meta)
+                    except Exception:  # noqa: BLE001
+                        pass
+                daily_map[code] = df
+                daily_dates_map[code] = set(_df_dates(df))
+                daily_fetched.append(code)
+            else:
+                errors["daily"].append(f"{code}: 空数据")
+        except EtfFlowCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            errors["daily"].append(f"{code}: {type(exc).__name__}: {str(exc)[:80]}")
+        _emit(idx + 1, max(1, len(missing_daily)), f"日线 {code}")
+
+    all_daily = sorted({d for ds in daily_dates_map.values() for d in ds})
+    end = min(req_end, all_daily[-1]) if all_daily else end
+    if end < start:
+        raise ValueError("所选区间内无日线数据")
+    trading_dates = [d for d in all_daily if start <= d <= end]
+    if not trading_dates:
+        raise RuntimeError("所选区间内无交易日数据")
+
+    sse_codes = [c for c in codes if c[0] in "56"]
+    szse_codes = [c for c in codes if c not in sse_codes]
+
+    def _merge_rows(code: str, rows: list[dict]) -> bool:
+        if not rows:
+            return False
+        existing = share_map.get(code)
+        if existing is None:
+            existing = lake.load_data("etf_share_daily", code)
+        df = _merge_share_rows(existing, rows)
+        if not lake.save_data("etf_share_daily", code, df):
+            return False
+        share_map[code] = df
+        share_dates_map[code] = set(_df_dates(df))
+        return True
+
+    # 2) 计算缺口：上交所逐交易日；深交所 90 天块（只统计当时已上市成分）
+    needed_sse: list[str] = []
+    for d in trading_dates:
+        listed = [c for c in sse_codes if d in daily_dates_map.get(c, ())]
+        if listed and any(d not in share_dates_map.get(c, ()) for c in listed):
+            needed_sse.append(d)
+
+    needed_szse: list[tuple[str, str, list[str]]] = []
+    for a, b in _split_date_chunks(start, end, 90):
+        chunk_dates = [d for d in trading_dates if a <= d <= b]
+        if not chunk_dates:
+            continue
+        need = False
+        for d in chunk_dates:
+            listed = [c for c in szse_codes if d in daily_dates_map.get(c, ())]
+            if listed and any(d not in share_dates_map.get(c, ()) for c in listed):
+                need = True
+                break
+        if need:
+            needed_szse.append((a, b, chunk_dates))
+
+    nav_chunks_all = _split_date_chunks(start, end, 180) if include_nav else []
+    total_units = len(needed_sse) + len(needed_szse) + len(nav_chunks_all)
+    done_units = 0
+    sse_ok_dates = 0
+    szse_ok_chunks = 0
+    nav_work_chunks = 0
+
+    # 3) 上交所份额：按约 20 个交易日提交一批
+    batch_size = 20
+    for bi in range(0, len(needed_sse), batch_size):
+        _check()
+        batch = needed_sse[bi:bi + batch_size]
+        base_done = done_units
+
+        def _sse_prog(i, _n, msg, _base=base_done):
+            _emit(min(total_units, _base + int(i)), total_units, msg)
+
+        try:
+            sse_data, sse_err = fetch_sse_shares(
+                batch, sse_codes, progress_cb=_sse_prog, cancel_cb=cancel_cb)
+        except EtfFlowCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            sse_data, sse_err = {}, [f"{type(exc).__name__}: {str(exc)[:80]}"]
+        errors["sse"].extend(list(sse_err or []))
+        fetched_at = _now()
+        for code in sse_codes:
+            rows = []
+            for d in batch:
+                sh = (sse_data.get(d) or {}).get(code)
+                if sh is not None:
+                    rows.append({
+                        "date": d, "shares": float(sh), "nav": None, "nav_source": "",
+                        "shares_source": "sse", "fetched_at": fetched_at,
+                    })
+            if rows and _merge_rows(code, rows):
+                share_rows_added += len(rows)
+        got = sum(1 for d in batch if sse_data.get(d))
+        sse_ok_dates += got
+        done_units = min(total_units, done_units + len(batch))
+        _emit(done_units, total_units,
+              f"上交所份额 {min(bi + batch_size, len(needed_sse))}/{len(needed_sse)}")
+
+    # 4) 深交所份额：按 90 天块抓取并合并
+    for a, b, chunk_dates in needed_szse:
+        _check()
+
+        def _szse_prog(_i, _n, msg):
+            _emit(min(total_units, done_units), total_units, msg)
+
+        try:
+            szse_data, szse_err = fetch_szse_shares(
+                a, b, szse_codes, progress_cb=_szse_prog, cancel_cb=cancel_cb)
+        except EtfFlowCancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            szse_data, szse_err = {}, [f"{type(exc).__name__}: {str(exc)[:80]}"]
+        errors["szse"].extend(list(szse_err or []))
+        fetched_at = _now()
+        for code in szse_codes:
+            rows = []
+            for d in chunk_dates:
+                sh = (szse_data.get(d) or {}).get(code)
+                if sh is not None:
+                    rows.append({
+                        "date": d, "shares": float(sh), "nav": None, "nav_source": "",
+                        "shares_source": "szse", "fetched_at": fetched_at,
+                    })
+            if rows and _merge_rows(code, rows):
+                share_rows_added += len(rows)
+        if any(szse_data.get(d) for d in chunk_dates):
+            szse_ok_chunks += 1
+        done_units = min(total_units, done_units + 1)
+        _emit(done_units, total_units, f"深交所份额 {a}~{b}")
+
+    # 5) 历史净值：按 180 天块；仅抓有份额但缺净值的标的
+    if include_nav:
+        for a, b in nav_chunks_all:
+            _check()
+            chunk_dates = [d for d in trading_dates if a <= d <= b]
+            if not chunk_dates:
+                done_units = min(total_units, done_units + 1)
+                continue
+            codes_need: list[str] = []
+            for code in codes:
+                sd = share_dates_map.get(code, set())
+                share_have = [d for d in chunk_dates if d in sd]
+                if not share_have:
+                    continue
+                df = share_map.get(code)
+                nav_ok: set[str] = set()
+                if df is not None and not getattr(df, "empty", True) and "nav" in df.columns:
+                    want = set(share_have)
+                    for rec in df.to_dict("records"):
+                        d = _date_str(rec.get("date"))
+                        if d in want and _num_pos(rec.get("nav")):
+                            nav_ok.add(d)
+                if any(d not in nav_ok for d in share_have):
+                    codes_need.append(code)
+            if not codes_need:
+                done_units = min(total_units, done_units + 1)
+                _emit(done_units, total_units, f"历史净值 {a}~{b}（已覆盖）")
+                continue
+            nav_work_chunks += 1
+
+            def _nav_prog(_i, _n, msg):
+                _emit(min(total_units, done_units), total_units, msg)
+
+            try:
+                nav_data, nav_err = fetch_etf_nav(
+                    codes_need, a, b, progress_cb=_nav_prog, cancel_cb=cancel_cb)
+            except EtfFlowCancelled:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                nav_data, nav_err = {}, [f"{type(exc).__name__}: {str(exc)[:80]}"]
+            errors["nav"].extend(list(nav_err or []))
+            fetched_at = _now()
+            for code in codes_need:
+                navs = nav_data.get(code) or {}
+                rows = []
+                for d in chunk_dates:
+                    if d not in share_dates_map.get(code, set()):
+                        continue
+                    nv = navs.get(d)
+                    try:
+                        fv = float(nv) if nv is not None else None
+                    except (TypeError, ValueError):
+                        fv = None
+                    if fv is not None and fv > 0:
+                        rows.append({
+                            "date": d, "nav": fv, "nav_source": "eastmoney",
+                            "fetched_at": fetched_at,
+                        })
+                if rows and _merge_rows(code, rows):
+                    nav_rows_added += len(rows)
+                    nav_codes_ok.add(code)
+            done_units = min(total_units, done_units + 1)
+            _emit(done_units, total_units, f"历史净值 {a}~{b}")
+
+    _emit(total_units, total_units, "合并历史数据")
+    cov_after = _coverage_summary(pool, daily_map, share_map)
+    elapsed = round((datetime.now() - started_at).total_seconds(), 1)
+    has_errors = any(errors.get(k) for k in errors)
+    nothing_to_do = not (needed_sse or needed_szse or nav_work_chunks or missing_daily)
+    receipt_status = "ok" if not has_errors else (
+        "partial" if (share_rows_added or nav_rows_added or nothing_to_do) else "error")
+    try:
+        receipts = load_source_receipts()
+        receipts["backfill"] = {
+            "name": "批量历史回补",
+            "provider": "sse_official / szse_official / eastmoney_fund",
+            "status": receipt_status,
+            "rows": int(share_rows_added + nav_rows_added),
+            "data_date": end,
+            "error": "; ".join(f"{k}: {len(v)}" for k, v in errors.items() if v)[:200],
+            "note": (f"{start}~{end} · 交易日 {len(trading_dates)} · "
+                     f"上交所 {sse_ok_dates}/{len(needed_sse)} 日 · "
+                     f"深交所 {szse_ok_chunks}/{len(needed_szse)} 块 · "
+                     f"净值 {len(nav_codes_ok)} 只 · "
+                     f"可回看 {cov_before.get('available_count', 0)}→"
+                     f"{cov_after.get('available_count', 0)} 日"),
+            "updated_at": _now(),
+            "range": [start, end],
+        }
+        save_source_receipts(receipts)
+    except Exception:  # noqa: BLE001 —— 回执失败不影响已落盘数据
+        logger.exception("写入批量回补回执失败")
+
+    return {
+        "ok": True,
+        "nothing_to_do": bool(nothing_to_do),
+        "start_date": start,
+        "end_date": end,
+        "trading_dates": len(trading_dates),
+        "daily_fetched": daily_fetched,
+        "sse_dates": len(needed_sse),
+        "sse_ok": sse_ok_dates,
+        "szse_chunks": len(needed_szse),
+        "szse_ok": szse_ok_chunks,
+        "nav_chunks": len(nav_chunks_all) if include_nav else 0,
+        "nav_codes_ok": len(nav_codes_ok),
+        "share_rows_added": share_rows_added,
+        "nav_rows_added": nav_rows_added,
+        "errors": {k: list(v) for k, v in errors.items() if v},
+        "coverage_before": cov_before,
+        "coverage_after": cov_after,
+        "elapsed_s": elapsed,
     }
 
 

@@ -1,6 +1,7 @@
 """ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。"""
 from __future__ import annotations
 
+import copy
 import os
 import tempfile
 import unittest
@@ -16,9 +17,10 @@ from data.etf_flow_contracts import default_pool
 from data.etf_flow_store import (load_pool, save_pool, save_quotes,
                                  save_source_receipts)
 from data.market_db import get_lake
+from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
-from ui.theme import set_theme
+from ui.theme import DARK, set_theme
 from ui.views.etf_flow import EtfFlowView
 from ui.views.trading_system import PREF_KEY, TradingSystemView
 
@@ -116,15 +118,63 @@ class TestEtfFlowUI(unittest.TestCase):
         self.assertEqual(sig.get("state"), "normal")
         self.assertEqual(sig.get("flow_direction"), "in")
         self.assertEqual(view.lbl_state.text(), "常规申赎")
+        self.assertEqual(view.lbl_weight_note.text(),
+                         "权重 30 / 40 / 20 / 10 · 分项贡献可解释")
+        # 中性 / 腾挪状态的分项标签与权重随状态切换，零值不画误导性微条
+        orig_overview = copy.deepcopy(view._overview)
+        neutral = copy.deepcopy(orig_overview)
+        neutral["signal"] = {
+            "score": 6.0, "state": "neutral", "tone": "neutral",
+            "verdict": "无动作 · 平静", "desc": "", "caps": [],
+            "components": {"V": 20.0, "F": 0.0, "P": 0.0, "C": 0.0},
+        }
+        view._overview = neutral
+        view._render()
+        self.assertEqual(view.lbl_state.text(), "中性")
+        self.assertEqual(view.comp_cards["F"].lbl_name.text(), "F 当日净申赎")
+        self.assertEqual(view.comp_cards["C"].lbl_name.text(), "C 方向确认")
+        self.assertEqual(view.comp_cards["F"].lbl_val.text(), "0")
+        self.assertEqual(view.comp_cards["F"].bar._ratio, 0.0)
+        self.assertEqual(view.lbl_weight_note.text(),
+                         "权重 30 / 40 / 20 / 10 · 分项贡献可解释")
+        turnover = copy.deepcopy(orig_overview)
+        turnover["signal"] = {
+            "score": 72.0, "state": "turnover", "tone": "turnover",
+            "verdict": "疑似腾挪/做T · 代理判断", "desc": "", "caps": [],
+            "components": {"V": 80.0, "F": 60.0, "P": 50.0, "C": 50.0},
+        }
+        view._overview = turnover
+        view._render()
+        self.assertEqual(view.comp_cards["F"].lbl_name.text(), "T 腾挪强度")
+        self.assertEqual(view.lbl_weight_note.text(),
+                         "权重 30 / 30 / 25 / 15 · 分项贡献可解释")
+        share = copy.deepcopy(orig_overview)
+        share["signal"] = {
+            "score": 55.0, "state": "entry_watch", "tone": "entry_watch",
+            "verdict": "份额异动 · 待量能确认", "desc": "",
+            "caps": ["share_only"], "flags": ["share_only"],
+            "components": {"V": 0.0, "F": 60.0, "P": 70.0, "C": 0.0},
+        }
+        view._overview = share
+        view._render()
+        self.assertEqual(view.lbl_state.text(), "份额异动")
+        self.assertEqual(view.lbl_cap.text(), "提示：份额异动 · 待量能确认")
+        self.assertFalse(view.lbl_cap.isHidden())
+        view._overview = orig_overview
+        view._render()
         self.assertNotEqual(view.card_amount.lbl_value.text(), "—")
         self.assertGreater(view.rank_volume._body.count(), 0)
         self.assertGreater(view.rank_flow._body.count(), 0)
         # 概览速览：核心 2 只；明细：核心 2 + 扩展 1 = 3 只
         self.assertEqual(view.snapshot_model.data_row_count(), 2)
         self.assertEqual(view.detail_model.data_row_count(), 3)
-        # 切到来源页：来源卡片渲染
+        # 切到来源页：覆盖卡片 + 来源卡片渲染
         view.tabs.setCurrentIndex(2)
         app.processEvents()
+        self.assertIn("日线", view.lbl_cov_summary.text())
+        self.assertIn("份额", view.lbl_cov_summary.text())
+        self.assertIn("可回看", view.lbl_cov_detail.text())
+        self.assertEqual(view.btn_cov_backfill.text(), "批量回补历史…")
         self.assertGreaterEqual(len(view._source_cards), 5)
         # 点击榜单跳明细并选中
         view.tabs.setCurrentIndex(0)
@@ -203,6 +253,13 @@ class TestEtfFlowUI(unittest.TestCase):
         dlg2._accept_latest()
         self.assertIsNone(dlg2.selected_date())
         dlg2.deleteLater()
+        # 批量回补入口：历史弹窗底部按钮请求后由页面转开批量弹窗
+        dlg_batch = HistoryDateDialog(view, view._history_dates, current=None)
+        self.assertEqual(dlg_batch.btn_batch.text(), "批量回补…")
+        self.assertFalse(dlg_batch.wants_batch())
+        dlg_batch._request_batch()
+        self.assertTrue(dlg_batch.wants_batch())
+        dlg_batch.deleteLater()
 
         # 页面历史模式：按钮文案、历史口径、明细/速览重算
         view._as_of_date = "2026-11-10"
@@ -329,11 +386,137 @@ class TestEtfFlowUI(unittest.TestCase):
         # 深色 token 预留：切换后可重刷 QSS 并绘制不报错
         set_theme("dark")
         view.apply_theme()
-        self.assertIn("#0D1117", view.styleSheet())
+        self.assertIn(DARK.bg, view.styleSheet())
         view.gauge.grab()
         self.assertEqual(view.detail_model.data_row_count(), 3)
         set_theme("light")
         view.apply_theme()
+        view.close()
+        view.deleteLater()
+
+    def test_backfill_dialog_and_range_worker(self):
+        view = EtfFlowView(None)
+        cov = dict(view._coverage or {})
+        dlg = BackfillDialog(cov, parent=view)
+        self.assertEqual(set(dlg.preset_buttons), {"missing", "1y", "3y", "all"})
+        self.assertTrue(dlg.chk_nav.isChecked())
+        self.assertEqual(dlg.selected_range(), (cov.get("missing_first"),
+                                                 cov.get("missing_last") or cov.get("missing_first")))
+        self.assertIn("待回补", dlg.lbl_cov_body.text())
+        dlg.apply_preset("all")
+        self.assertEqual(dlg.selected_range()[0], "2018-01-02")
+        dlg.apply_preset("1y")
+        self.assertEqual(dlg.selected_range()[1], cov.get("daily_end"))
+        self.assertIn("上交所约", dlg.lbl_estimate.text())
+
+        # 弹窗信号：开始 / 进度 / 完成 / 停止 / 失败
+        starts, stops = [], []
+        dlg.start_requested.connect(lambda a, b, n: starts.append((a, b, n)))
+        dlg.stop_requested.connect(lambda: stops.append(1))
+        dlg._on_start()
+        self.assertTrue(dlg._running)
+        self.assertEqual(len(starts), 1)
+        self.assertTrue(dlg.btn_stop.isVisible() or not dlg.btn_start.isVisible())
+        self.assertFalse(dlg.date_start.isEnabled())
+        dlg.set_progress(3, 10, "上交所份额 2021-01-06")
+        self.assertEqual(dlg.progress.maximum(), 10)
+        self.assertEqual(dlg.progress.value(), 3)
+        self.assertIn("上交所份额", dlg.lbl_status.text())
+        after = dict(cov)
+        after.update({"available_count": int(cov.get("available_count") or 0) + 5})
+        dlg.set_finished({
+            "ok": True, "start_date": "2021-01-04", "end_date": "2021-01-08",
+            "trading_dates": 5, "sse_ok": 4, "sse_dates": 4, "szse_ok": 1,
+            "szse_chunks": 1, "nav_codes_ok": 2, "share_rows_added": 10,
+            "nav_rows_added": 4, "elapsed_s": 1.2,
+            "coverage_before": cov, "coverage_after": after, "errors": {},
+        })
+        self.assertFalse(dlg._running)
+        self.assertIn("回补完成", dlg.lbl_status.text())
+        self.assertIn("回补完成", dlg.lbl_result.text())
+        # 再次开始并停止/失败
+        dlg._on_start()
+        dlg._on_stop()
+        self.assertEqual(len(stops), 1)
+        self.assertIn("正在停止", dlg.lbl_status.text())
+        dlg.set_failed("已取消批量回补")
+        self.assertFalse(dlg._running)
+        self.assertIn("回补未完成", dlg.lbl_status.text())
+        # 无缺口展示
+        no_missing = dict(cov)
+        no_missing.update({"missing_days": 0, "available_count": 21,
+                           "available_start": "2026-11-02",
+                           "available_end": "2026-11-30"})
+        dlg.set_coverage(no_missing)
+        self.assertIn("待回补：无", dlg.lbl_cov_body.text())
+        dlg._update_estimate()
+        dlg.deleteLater()
+
+        # 页面接线：start_range_backfill 启动 Worker，进度/完成/失败回调更新弹窗与页面
+        class _Sig:
+            def connect(self, *args):
+                pass
+
+        class _FakeRangeWorker:
+            progress = _Sig()
+            finished = _Sig()
+            failed = _Sig()
+            instances = []
+
+            def __init__(self, *args, **kwargs):
+                self.args = args
+                self.kwargs = kwargs
+                self.cancelled = False
+                self.started = False
+                _FakeRangeWorker.instances.append(self)
+
+            def start(self):
+                self.started = True
+
+            def isRunning(self):
+                return False
+
+            def cancel(self):
+                self.cancelled = True
+
+            def wait(self, ms):
+                pass
+
+        dlg2 = BackfillDialog(view._coverage, parent=view)
+        with mock.patch("ui.views.etf_flow.EtfFlowRangeBackfillWorker", _FakeRangeWorker):
+            view.start_range_backfill("2021-01-04", "2021-01-08", False, dialog=dlg2)
+            self.assertEqual(len(_FakeRangeWorker.instances), 1)
+            self.assertTrue(_FakeRangeWorker.instances[0].started)
+            self.assertEqual(_FakeRangeWorker.instances[0].kwargs.get("start_date"), "2021-01-04")
+            self.assertFalse(_FakeRangeWorker.instances[0].kwargs.get("include_nav"))
+            self.assertFalse(view.btn_history.isEnabled())
+            self.assertFalse(view.btn_cov_backfill.isEnabled())
+            view._on_range_progress(2, 5, "上交所份额")
+            self.assertIn("上交所份额", dlg2.lbl_status.text())
+            view._on_range_finished({
+                "ok": True, "start_date": "2021-01-04", "end_date": "2021-01-08",
+                "trading_dates": 5, "sse_ok": 4, "sse_dates": 4, "szse_ok": 0,
+                "szse_chunks": 0, "nav_codes_ok": 0, "share_rows_added": 4,
+                "nav_rows_added": 0, "elapsed_s": 0.2,
+                "coverage_before": cov, "coverage_after": after, "errors": {},
+            })
+            self.assertTrue(view.btn_history.isEnabled())
+            self.assertTrue(view.btn_cov_backfill.isEnabled())
+            self.assertIn("回补完成", dlg2.lbl_result.text())
+            # 失败路径
+            view.start_range_backfill("2021-01-04", "2021-01-08", False, dialog=dlg2)
+            view._on_range_failed("网络错误")
+            self.assertIn("回补未完成", dlg2.lbl_status.text())
+            self.assertTrue(view.btn_history.isEnabled())
+        # 历史弹窗点击批量回补 → 页面转开批量弹窗
+        with mock.patch("ui.views.etf_flow.HistoryDateDialog") as DlgCls, \
+                mock.patch.object(view, "open_batch_backfill") as open_batch:
+            inst = DlgCls.return_value
+            inst.exec.return_value = 1
+            inst.wants_batch.return_value = True
+            view.open_history_dialog()
+            open_batch.assert_called_once()
+        dlg2.deleteLater()
         view.close()
         view.deleteLater()
 

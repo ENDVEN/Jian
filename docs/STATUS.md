@@ -3,7 +3,7 @@ status: active
 topic: 项目当前状态（版本 / 在途 / 下一步 / 已知债）
 read_when: 每次开工的第一读；回答"现在什么状态、下一步做什么"
 skip_if: 已经在做具体某个文件的改动（那时只需本文件的"在途任务"一条）
-verified: 2026-12-15
+verified: 2026-12-16
 ---
 
 # STATUS · 当前状态（唯一状态源）
@@ -17,24 +17,24 @@ verified: 2026-12-15
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.34**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.34 国家队跟踪 七态评分 阈值校准` |
+| 版本 | **2.35**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.35 松烟墨青 两层评分 历史批量回补` |
 | 推送 | ⬜ 本版已提交、待推送 |
-| 工作区 | ✅ 工作区干净（2026-12-16 提交 2.34：signal_v3 状态阈值校准；待实机验收） |
-| 最近三版 | `2.29` 国家队跟踪 数据源验证 评分草案 离线数据包 · `2.28` 区间详情重构 组合时间轴 文档归类 · `2.27` 版本脚本 索引更新 CI补依赖 |
+| 工作区 | ✅ 工作区干净（2026-12-16 提交 2.35：松烟·墨青配色 + signal_v4 两层评分 + 历史批量回补/方案 B；待实机验收） |
+| 最近三版 | `2.35` 松烟墨青 两层评分 历史批量回补 · `2.34` 国家队跟踪 七态评分 阈值校准 · `2.33` 国家队跟踪 七态评分 评分分布优化 |
 
 ---
 
-## 2. 冒烟基线（2026-12-16 实测 · 2.30 + 国家队跟踪 M1/UI 重设计工作区）
+## 2. 冒烟基线（2026-12-16 实测 · 2.35）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
-| `python -u tests/smoke_pages_overlay.py` | **1291 / 0**（主窗口导航 10 页断言已迁移） |
-| `py tests/run_smoke.py`（并行） | **约 35–40s**（2026-12-16 实测约 40s），两份均 0 失败 |
-| `py -m unittest discover -s tests/unit -q` | **260 / 0**（ETF 份额专题 23 条 + 主题 token/对比度 4 条） |
+| `python -u tests/smoke_pages_overlay.py` | **1290 / 1**（唯一失败为真实数据湖 `000004.parquet` 仅 4.9KB 导致的本机就绪度环境断言；其余全过） |
+| `py tests/run_smoke.py`（并行） | chart **1080 / 0**；overlay 同上环境相关 1 失败 |
+| `py -m unittest discover -s tests/unit -q` | **265 / 0**（含主题 token、signal_v4 两层模型、历史覆盖方案 B、批量回补续传/取消） |
 | `py -m unittest discover -s tests/integration -t . -v` | **3 / 0**（临时种子湖 → 读门面 → 期货独立分区 → 质量审计） |
-| `py -m unittest discover -s tests/ui_smoke -t . -v` | **34 / 0**（ETF 专题 6 条：新页签/仪表外置/速览前6/来源卡片/跳明细、搜索筛选折叠与深色 token、历史日历/回补/历史模式/刷新退出历史、子分类排序/单分类隐藏页签栏、池编辑） |
+| `py -m unittest discover -s tests/ui_smoke -t . -v` | **35 / 0**（含覆盖卡片、历史弹窗批量入口、批量回补弹窗与 Worker 接线） |
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；unit 不联网、不读用户目录、不装 Qt；ui_smoke 用 `tests/seed_data.py` |
 
@@ -50,9 +50,9 @@ verified: 2026-12-15
 
 | 计划 | 状态 | 已完成 | 剩余 / 待做 |
 |---|---|---|---|
-| [`active/ETF-FLOW-TOPIC.md`](plans/active/ETF-FLOW-TOPIC.md) | **M1 + UI 重设计 + 历史回看 B/C + signal_v3 七态评分已实现（工作区，未提交，待实机验收）** | 交易系统一级导航 + 可排序子分类；国家队跟踪页（新仪表/四指标卡/满宽双榜/核心池速览前 6；`QTableView+model+delegate` 明细；来源卡片）；P0/P1 + 刷新/回补 worker + 合并写份额保留旧历史；**评分 `signal_v2`**：进场/离场/腾挪做T/中性四态，进场绿、离场红、腾挪钴蓝、中性灰；**历史回看 B/C**：默认120日 + 按需回补，只向前回退 | 实机验收（重点看 1月21日大额赎回识别为离场 + 腾挪做T识别）；M2：② 资金走势 / ③ 资金结构（20 日全景）/ ④ 估值量价 / ⑤ 历史研究（含评分回溯，后置）；全局深色 S2-3 排在 DATA-PACK 后 |
+| [`active/ETF-FLOW-TOPIC.md`](plans/active/ETF-FLOW-TOPIC.md) | **M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已实现并提交 2.35（待实机验收）** | 交易系统一级导航 + 可排序子分类；国家队跟踪页（仪表/四指标卡/满宽双榜/核心池速览前 6；`QTableView+model+delegate` 明细；来源卡片）；P0/P1 + 刷新/回补 worker + 合并写份额保留旧历史；**松烟·墨青配色**；**历史回看 B/C + 批量历史回补（方案 B 按当时上市成分、分块续传、双入口）**；**signal_v4 两层模型**（七态门控 + 连续强度） | 实机验收；M2：② 资金走势 / ③ 资金结构（20 日全景）/ ④ 估值量价 / ⑤ 历史研究（含评分回溯，后置）；全局深色 S2-3 排在 DATA-PACK 后 |
 | [`active/DATA-PACK.md`](plans/active/DATA-PACK.md) | **已立项并完成拍板 · 待开工（排在 ETF-FLOW-TOPIC 之后）** | 可行性分析：现有数据湖集中式/分区化/`get_lake()` 统一读取 ⇒ 可行；本机数据湖约 270.3 MB 可做基础包；用户已拍板 8 项（GitHub Releases / 发包人勾选可发布数据+来源标注 / 导入只校验完整性 / 季度更新 / 默认合并+覆盖所选分区 / 首版导入复制 / 首次启动二选一且可稍后 / 名称「离线数据包」） | DP0 spike → DP1 核心工具 + 发布策略 → DP2 数据管理页导入 UI → DP3 GitHub Releases 发布与文档；约 6~10 人日；§5.2 仅余发布标注粒度等小项 |
-| [`active/THEME-DARK.md`](plans/active/THEME-DARK.md) | **已立项（2026-12-16）· T0 token 层已落地（工作区）· 排在 DATA-PACK 之后** | `ui/theme.py` 浅/深两套 token + 对比度测试；国家队跟踪页/组件/QSS/弹窗已 token 化；`apply_theme()` 预留 | T2–T4：设置页 S2-3 外观切换、旧页面分批迁移、浅/深回归；约 6~10 人日，待 DATA-PACK 后排期 |
+| [`active/THEME-DARK.md`](plans/active/THEME-DARK.md) | **已立项（2026-12-16）· T0 token 层已落地（2.35 松烟·墨青）· 排在 DATA-PACK 之后** | `ui/theme.py` 浅/深两套 token + 对比度测试；国家队跟踪页/组件/QSS/弹窗已 token 化；`apply_theme()` 预留 | T2–T4：设置页 S2-3 外观切换、旧页面分批迁移、浅/深回归；约 6~10 人日，待 DATA-PACK 后排期 |
 | [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 全部完成；P2 遗漏** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持 | **P2 延申**：回测/参数研究仍硬编码 `kline_daily`（`backtest_flow.py` / `sweep_input.py` / `sweep_cost.py` / `sweep_pool.py` / `param_sweep.py`），ETF 尚不能回测/参数研究；ETF→跟踪指数基准映射未做 |
 | [`active/DATA-PLATFORM.md`](plans/active/DATA-PLATFORM.md) | **主体完成，余项暂缓/待演练** | P1/P2/P3；P4-1 ETF、P4-2 财报估值、P4-4 期货；P5 质量体检 / 修复工作流 / 快照压实 / 只读审计 | P3-5 planner 启动灰度（用户拍板暂缓）；P4-3 港股（暂缓）；P4-5 分钟线（口径已定、待定保留期限/复权/范围）；P5 冷热分层（不做）；受控实机修复演练（等真实自动候选） |
 | [`active/ARCH-PERF.md`](plans/active/ARCH-PERF.md) | **P0/P1/P2 测试分层完成** | 启动优化（2.03/2.16）；测试分层 225 / 3 / 23+8 与 CI 四 job（2.21） | P2-3 目录归置（`models/`→`core/models/`、`samples/` 迁移、`widgets/` 按页分组）；P3 全市场扫描耗时（先计时再动） |
@@ -87,9 +87,9 @@ verified: 2026-12-15
 
 ### 4.2 下一步（按顺序，别跳）
 
-1. **宽基 ETF 份额专题（国家队跟踪）**：**M1 + UI 重设计 + 历史回看 B/C + signal_v3 七态评分已实现（2026-12-16 工作区，待实机验收）**；交易系统一级导航 + 可排序子分类 + 国家队跟踪（概览 / 成分明细 / 数据来源）+ P0/P1 + 刷新/回补 worker + 浅/深 token 预留；**评分 `signal_v2`**：净申购=疑似进场（绿）、净赎回=疑似离场（红）、放量+份额净变化小+高振幅=疑似腾挪做T（钴蓝，日频代理非逐笔确认），否则中性（灰）；默认版本 v2，旧 v1 偏好迁移；**历史回看**：默认 120 交易日 + 更早日期按需后台回补，只向前回退；详见 `plans/active/ETF-FLOW-TOPIC.md` §14/§15/§16/§17。之后推进 M2。
+1. **宽基 ETF 份额专题（国家队跟踪）**：**M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已实现并提交 2.35（待实机验收）**；交易系统一级导航 + 可排序子分类 + 国家队跟踪（概览 / 成分明细 / 数据来源）+ P0/P1 + 刷新/回补 worker + 松烟·墨青浅/深 token；**评分 `signal_v4`**（七态门控 + 连续强度 0–100；份额异动待量能确认；旧偏好自动迁移）；**历史回看**：默认 120 交易日 + 按需回补 + 按区间批量回补（分块提交/续传/取消保留已提交块）；详见 `plans/active/ETF-FLOW-TOPIC.md` §14–§20。之后推进 M2（② 资金走势 / ③ 资金结构 20 日全景 / ④ 估值量价 / ⑤ 历史研究含评分回溯）。
 2. **离线数据包（SD卡/换电式）**：用户 2026-12-16 提出并拍板；可行性已确认，见 `plans/active/DATA-PACK.md`；**排在 ETF-FLOW-TOPIC 之后**；先做 DP0–DP3（6~10 人日）最小闭环；仅余发布标注粒度/覆盖前备份等小项。
-3. **全局深色主题 / S2-3 外观与个性化**：用户 2026-12-16 立项，**排在 DATA-PACK 之后**；T0 token 层（`ui/theme.py`）与国家队跟踪页 token 化已随 M1 落地；后续做设置页外观切换与旧页面分批迁移；详见 `plans/active/THEME-DARK.md`。
+3. **全局深色主题 / S2-3 外观与个性化**：用户 2026-12-16 立项，**排在 DATA-PACK 之后**；T0 token 层（`ui/theme.py`）与国家队跟踪页 token 化（松烟·墨青）已随 2.35 落地；后续做设置页外观切换与旧页面分批迁移；详见 `plans/active/THEME-DARK.md`。
 4. **ETF 回测 / 参数研究接入（ETF-LOF P2 遗漏项）**：把 `backtest_flow` / `sweep_input` / `sweep_cost` / `sweep_pool` / `param_sweep` 中硬编码的 `load_data("kline_daily", ...)` 统一改为 `load_daily`；补 ETF→跟踪指数基准映射（人工核对表）。
 5. **组合行业覆盖 B17**：组合页只走按池补行业；全市场只做渐进续抓，不硬打 56 页；当前行业缓存约 1670/5169 ≈32%。
 6. **分钟线 P4-5**：只做 5/15/30/60 分钟（不做 1 分钟）；只允许自选/指定范围按需下载；等保留期限/复权口径/下载范围讨论清楚再排期。
@@ -134,7 +134,7 @@ verified: 2026-12-15
 | 设计提议未纳入计划 | `design/1.24-desk-sidebar-ui/ROADMAP.md` 第七节 P1–P9 为当时提议的后续改进，未逐条进计划 | 已在 `design/README.md` 标注"待逐条确认取舍" |
 | 冒烟基线日期/数字 | 2026-12-15 实测全绿 | §2 已更新 |
 
-> 仍未决、需要你拍板的：① 国家队跟踪 M1 实机验收结果（之后进 M2）；② DATA-PACK §5.2 剩余小项（发布标注粒度、覆盖前备份、test 包抽样等，排期在 ETF 之后）；③ B13 S2-3 外观/深色主题范围；④ ETF 基准映射是否纳入下一轮。
+> 仍未决、需要你拍板的：① 国家队跟踪 2.35 实机验收结果 + M2 范围/口径（②-⑤）；② DATA-PACK §5.2 剩余小项（发布标注粒度、覆盖前备份、test 包抽样等，排期在 ETF 之后）；③ B13 S2-3 外观/深色主题范围；④ ETF 基准映射是否纳入下一轮。
 
 ---
 
@@ -142,7 +142,7 @@ verified: 2026-12-15
 
 | 类别 | 事实 | 影响 |
 |---|---|---|
-| 测试形态 | `tests/` 57 个 py 文件 **20.0k 非空行**（其中 2 个旧冒烟脚本 16.4k）+ **unit 260 / integration 3 / ui_smoke 34+8**；无 pytest。`tests/run_smoke.py` 并行 **约 35–40s** | 日常 ~35s；CI 已接四层；旧冒烟只做发布前全量回归 |
+| 测试形态 | `tests/` 57 个 py 文件 **20.0k 非空行**（其中 2 个旧冒烟脚本 16.4k）+ **unit 265 / integration 3 / ui_smoke 35+8**；无 pytest。`tests/run_smoke.py` 并行 **约 35–40s** | 日常 ~35s；CI 已接四层；旧冒烟只做发布前全量回归 |
 | 视图层 | `ui/` 157 文件 **46.1k 非空行**；`widgets/` **108 个文件平铺**（新增区间详情 7 件 + ETF 份额专题 3 件）；≥800 行文件 **8 个**：`portfolio_view.py` 1651 · `sweep_chart.py` 993（删旧时间轴后）· `main_window.py` 1119 · `akshare_feed.py` 1021 · `breadth_flow.py` 979 · `data_manager.py` 973 · `sync_service.py` 943 · `backtest.py` 876；新件 `sweep_range_dialog.py` 775 / `sweep_range_chart.py` 626 / `etf_flow.py` ~720 / `etf_flow_table.py` ~500 / `etf_flow_history.py` ~270 | 改动要读多处；新件按域拆分（chart/comp/dialog/presets/guide/style + etf_flow parts/specs/table/views/workers/history + theme） |
 | 数据/内核规模 | `data/` 63 文件 13.5k 非空行 · `core/` 28 文件 7.2k（新增 `portfolio_coverage.py` / `etf_flow_metrics.py` / `etf_flow_state.py`）· `scripts/` 14 文件 1.6k · `config/` 333 行 · `models/` 103 行 | 数据湖 12 分区（新增 `etf_share_daily`）；`ui/theme.py` 浅/深 token |
 | 启动 | P1 后真机探针 **1.53–1.75s**（P0 基线 2.145s / 旧基线 4.05s）；构造 **≈0.14s**、已建页 **1/9** | 首次切到组合页才渲染（一次性成本已移出启动） |

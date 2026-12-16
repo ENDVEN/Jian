@@ -29,7 +29,7 @@ verified: 2026-12-16
 | [`2.23-library-export/`](2.23-library-export/) | 函数总库导出/导入重设计 | ✅ 已落地（2.23 / 2.24）· 用户已验收 | 最终方向 V3 视觉 + V2 居中窗口；见 `docs/plans/done/FORMULA-EXPORT.md` |
 | [`2.26-param-sweep-redesign/`](2.26-param-sweep-redesign/) | 参数研究 UX 重构（研究结论台 V1） | ✅ 已落地（2.26）· 用户已验收 | 见 `docs/plans/done/SWEEP-UX.md`；V2 向导明确不做 |
 | [`2.28-range-detail/`](2.28-range-detail/) | 区间详情重做（大图 + 拖动选区手柄 + 自动预设 + 组合成分时间轴 + 教学） | ✅ 已落地（2.28）· 用户实机验收通过 | 样式稿按反馈更新；见 `docs/plans/done/SWEEP-UX.md` §11 |
-| [`2.30-etf-flow-ui/`](2.30-etf-flow-ui/) | 国家队跟踪界面重设计（浅/深色 token · 仪表 · 满宽榜 · 专业明细表） | ✅ 已按样式稿实现（工作区，待实机验收） | 用户 2026-12-16 确认 6 项取舍；见本目录 README；全局深色 S2-3 见 `docs/plans/active/THEME-DARK.md` |
+| [`2.30-etf-flow-ui/`](2.30-etf-flow-ui/) | 国家队跟踪界面重设计（浅/深色 token · 仪表 · 满宽榜 · 专业明细表） | ✅ 已按样式稿实现并提交 2.35（待实机验收） | 用户 2026-12-16 确认 6 项取舍；配色「松烟·墨青」、signal_v4 两层模型、历史批量回补/方案 B（见本目录 README §六–§八）；全局深色 S2-3 见 `docs/plans/active/THEME-DARK.md` |
 
 ## 未完成的设计相关事项
 

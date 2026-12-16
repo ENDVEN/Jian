@@ -26,7 +26,7 @@ class TestThemeTokens(unittest.TestCase):
             ("accent", "surface"), ("positive", "surface"),
             ("negative", "surface"), ("heat_text", "surface"),
             ("watch_entry", "surface"), ("watch_exit", "surface"),
-            ("normal_flow", "surface"),
+            ("normal_flow", "surface"), ("turnover", "surface"),
         ]
         for fg, bg in pairs:
             ratio = contrast_ratio(getattr(LIGHT, fg), getattr(LIGHT, bg))
@@ -39,7 +39,7 @@ class TestThemeTokens(unittest.TestCase):
             ("accent", "surface"), ("positive", "surface"),
             ("negative", "surface"), ("heat_text", "surface"),
             ("watch_entry", "surface"), ("watch_exit", "surface"),
-            ("normal_flow", "surface"),
+            ("normal_flow", "surface"), ("turnover", "surface"),
         ]
         for fg, bg in pairs:
             ratio = contrast_ratio(getattr(DARK, fg), getattr(DARK, bg))
@@ -49,6 +49,11 @@ class TestThemeTokens(unittest.TestCase):
         self.assertNotEqual(LIGHT.heat, LIGHT.heat_text)
         self.assertGreaterEqual(contrast_ratio(LIGHT.heat_text, LIGHT.surface), 4.5)
         self.assertEqual(current_theme_name(), "light")
+
+    def test_on_accent_contrast_light_and_dark(self):
+        for tokens in (LIGHT, DARK):
+            ratio = contrast_ratio(tokens.on_accent, tokens.accent)
+            self.assertGreaterEqual(ratio, 4.5, f"{tokens.name} on_accent/accent={ratio:.2f}")
 
 
 if __name__ == "__main__":

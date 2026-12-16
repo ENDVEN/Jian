@@ -271,11 +271,14 @@ def fetch_szse_shares(start_date: str, end_date: str, codes,
     return data, errors
 
 
-def _fetch_nav_one(code: str, start_date: str, end_date: str) -> tuple[dict, str]:
+def _fetch_nav_one(code: str, start_date: str, end_date: str,
+                   cancel_cb=None) -> tuple[dict, str]:
     s = _session()
     h = {"Referer": f"https://fundf10.eastmoney.com/jjjz_{code}.html"}
     out: dict[str, float] = {}
-    for page in range(1, 40):
+    # 长区间历史回补按块调用；单块 <=180 天约 7 页。上限给足，防旧 40 页（约3年）截断。
+    for page in range(1, 120):
+        _check_cancel(cancel_cb)
         try:
             r = s.get(_NAV_URL, params={
                 "fundCode": code, "pageIndex": str(page), "pageSize": "20",
@@ -306,15 +309,19 @@ def fetch_etf_nav(codes, start_date: str, end_date: str,
     end = _to_date_str(end_date)
     done = 0
     with ThreadPoolExecutor(max_workers=4) as ex:
-        futs = {ex.submit(_fetch_nav_one, c, start, end): c for c in codes}
+        futs = {ex.submit(_fetch_nav_one, c, start, end, cancel_cb): c for c in codes}
         for fut in as_completed(futs):
             if cancel_cb and cancel_cb():
                 for f in futs:
                     f.cancel()
-                raise EtfFlowCancelled("已取消刷新")
+                raise EtfFlowCancelled("已取消历史净值")
             c = futs[fut]
             try:
                 vals, err = fut.result()
+            except EtfFlowCancelled:
+                for f in futs:
+                    f.cancel()
+                raise
             except Exception as e:  # noqa: BLE001
                 vals, err = {}, f"NAV {c}: {type(e).__name__}: {str(e)[:60]}"
             if vals:

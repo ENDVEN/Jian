@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import QDate, Qt
+from PyQt6.QtCore import QDate, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCharFormat
 from PyQt6.QtWidgets import (QCalendarWidget, QDialog, QFrame, QHBoxLayout,
                              QLabel, QPushButton, QVBoxLayout)
@@ -42,7 +42,7 @@ QCalendarWidget QAbstractItemView:enabled {{ background: {c['surface']}; color: 
     selection-background-color: {c['accent_soft']}; selection-color: {c['accent']};
     outline: 0; }}
 QCalendarWidget QAbstractItemView:disabled {{ color: {c['faint']}; }}
-QPushButton#HistPrimary {{ background: {c['accent']}; color: #FFFFFF; border: 1px solid {c['accent']};
+QPushButton#HistPrimary {{ background: {c['accent']}; color: {c['on_accent']}; border: 1px solid {c['accent']};
     border-radius: 8px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; }}
 QPushButton#HistPrimary:hover {{ background: {c['accent_hover']}; border-color: {c['accent_hover']}; }}
 QPushButton#HistPrimary:disabled {{ background: {c['border_strong']}; border-color: {c['border_strong']}; }}
@@ -54,6 +54,8 @@ QPushButton#HistGhost:hover {{ border-color: {c['accent_border']}; color: {c['ac
 
 
 class HistoryDateDialog(QDialog):
+    batch_requested = pyqtSignal()
+
     def __init__(self, parent=None, dates=None, current: str | None = None,
                  earliest_date: str = HISTORY_EARLIEST_DATE,
                  trading_dates=None, calendar_dates=None):
@@ -73,6 +75,7 @@ class HistoryDateDialog(QDialog):
         self._needs_backfill = False
         self._snapped = False
         self._snapped_from = ""
+        self._batch = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 14, 14, 14)
@@ -148,6 +151,12 @@ class HistoryDateDialog(QDialog):
         self.btn_latest.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_latest.clicked.connect(self._accept_latest)
         btns.addWidget(self.btn_latest)
+        self.btn_batch = QPushButton("批量回补…")
+        self.btn_batch.setObjectName("HistGhost")
+        self.btn_batch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_batch.setToolTip("按区间批量回补长期缺失的历史份额/净值")
+        self.btn_batch.clicked.connect(self._request_batch)
+        btns.addWidget(self.btn_batch)
         btns.addStretch(1)
         self.btn_cancel = QPushButton("取消")
         self.btn_cancel.setObjectName("HistGhost")
@@ -264,6 +273,15 @@ class HistoryDateDialog(QDialog):
         self._result = None
         self._needs_backfill = False
         self.accept()
+
+    def _request_batch(self) -> None:
+        self._batch = True
+        self.batch_requested.emit()
+        self.accept()
+
+    def wants_batch(self) -> bool:
+        """是否点击了「批量回补…」（由页面在 exec() 返回后打开批量弹窗）。"""
+        return bool(self._batch)
 
     def selected_date(self) -> str | None:
         """返回选中的回看日期；None 表示回到最新。"""

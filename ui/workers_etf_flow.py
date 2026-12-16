@@ -7,9 +7,11 @@ from __future__ import annotations
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from data.etf_flow_feed import EtfFlowCancelled
-from data.etf_flow_service import backfill_history, refresh_pool
+from data.etf_flow_service import (backfill_history, backfill_range,
+                                   refresh_pool)
 
-__all__ = ["EtfFlowRefreshWorker", "EtfFlowBackfillWorker"]
+__all__ = ["EtfFlowRefreshWorker", "EtfFlowBackfillWorker",
+           "EtfFlowRangeBackfillWorker"]
 
 
 class EtfFlowRefreshWorker(QThread):
@@ -70,5 +72,41 @@ class EtfFlowBackfillWorker(QThread):
             self.finished.emit(res if isinstance(res, dict) else {})
         except EtfFlowCancelled:
             self.failed.emit("已取消历史回补")
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+
+
+class EtfFlowRangeBackfillWorker(QThread):
+    """批量历史回补（区间）：分块提交、断点续传、可取消。"""
+
+    progress = pyqtSignal(int, int, str)
+    finished = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, pool=None, start_date: str = "", end_date: str = "",
+                 include_nav: bool = True, parent=None):
+        super().__init__(parent)
+        self._pool = pool
+        self._start_date = str(start_date or "")
+        self._end_date = str(end_date or "")
+        self._include_nav = bool(include_nav)
+        self._cancel = False
+
+    def cancel(self) -> None:
+        self._cancel = True
+
+    def run(self) -> None:  # noqa: D401
+        try:
+            res = backfill_range(
+                pool=self._pool,
+                start_date=self._start_date,
+                end_date=self._end_date,
+                include_nav=self._include_nav,
+                progress_cb=lambda d, t, m: self.progress.emit(int(d), int(t), str(m)),
+                cancel_cb=lambda: self._cancel,
+            )
+            self.finished.emit(res if isinstance(res, dict) else {})
+        except EtfFlowCancelled:
+            self.failed.emit("已取消批量回补")
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))

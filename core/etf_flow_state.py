@@ -10,8 +10,8 @@ __all__ = ["EtfFlowFilterState", "DEFAULT_FLOW_CALIBER", "DEFAULT_SIGNAL_VERSION
            "SIGNAL_VERSIONS", "DEFAULT_LOOKBACK_DAYS"]
 
 DEFAULT_FLOW_CALIBER = "share_subscription"
-DEFAULT_SIGNAL_VERSION = "signal_v3"
-SIGNAL_VERSIONS = ("signal_v1", "signal_v2", "signal_v3")
+DEFAULT_SIGNAL_VERSION = "signal_v4"
+SIGNAL_VERSIONS = ("signal_v1", "signal_v2", "signal_v3", "signal_v4")
 # ★2.31 / 历史回看 B：首次刷新默认拉长约 6 个月（≈120 个交易日）
 DEFAULT_LOOKBACK_DAYS = 120
 
@@ -58,9 +58,9 @@ class EtfFlowFilterState:
     def from_dict(cls, raw) -> "EtfFlowFilterState":
         if not isinstance(raw, dict):
             return cls()
-        # 旧规则 v1/v2 在偏好中迁移到 v3（七态评分）
+        # 旧规则 v1/v2/v3 在偏好中迁移到 v4（两层模型：七态门控 + 连续强度）
         raw_version = str(raw.get("signal_version") or DEFAULT_SIGNAL_VERSION)
-        if raw_version in ("signal_v1", "signal_v2"):
+        if raw_version in ("signal_v1", "signal_v2", "signal_v3"):
             raw_version = DEFAULT_SIGNAL_VERSION
         lb = raw.get("lookback_days", DEFAULT_LOOKBACK_DAYS)
         # 旧默认 45 天迁移到新默认 120 天（历史回看 B）
