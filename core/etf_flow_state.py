@@ -6,10 +6,13 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
-__all__ = ["EtfFlowFilterState", "DEFAULT_FLOW_CALIBER", "DEFAULT_SIGNAL_VERSION"]
+__all__ = ["EtfFlowFilterState", "DEFAULT_FLOW_CALIBER", "DEFAULT_SIGNAL_VERSION",
+           "DEFAULT_LOOKBACK_DAYS"]
 
 DEFAULT_FLOW_CALIBER = "share_subscription"
 DEFAULT_SIGNAL_VERSION = "signal_v1"
+# ★2.31 / 历史回看 B：首次刷新默认拉长约 6 个月（≈120 个交易日）
+DEFAULT_LOOKBACK_DAYS = 120
 
 
 @dataclass
@@ -20,7 +23,7 @@ class EtfFlowFilterState:
     pool_groups: tuple[str, ...] = ("core", "extended", "user")
     flow_caliber: str = DEFAULT_FLOW_CALIBER
     signal_version: str = DEFAULT_SIGNAL_VERSION
-    lookback_days: int = 45
+    lookback_days: int = DEFAULT_LOOKBACK_DAYS
 
     def normalized(self) -> "EtfFlowFilterState":
         groups = tuple(g for g in self.pool_groups
@@ -29,7 +32,7 @@ class EtfFlowFilterState:
         try:
             lookback = int(self.lookback_days)
         except (TypeError, ValueError):
-            lookback = 45
+            lookback = DEFAULT_LOOKBACK_DAYS
         lookback = max(20, min(250, lookback))
         caliber = str(self.flow_caliber or DEFAULT_FLOW_CALIBER)
         if caliber not in ("share_subscription",):
@@ -52,6 +55,13 @@ class EtfFlowFilterState:
     def from_dict(cls, raw) -> "EtfFlowFilterState":
         if not isinstance(raw, dict):
             return cls()
+        lb = raw.get("lookback_days", DEFAULT_LOOKBACK_DAYS)
+        # 旧默认 45 天迁移到新默认 120 天（历史回看 B）
+        try:
+            if int(lb) == 45:
+                lb = DEFAULT_LOOKBACK_DAYS
+        except (TypeError, ValueError):
+            lb = DEFAULT_LOOKBACK_DAYS
         return cls(
             start_date=str(raw.get("start_date") or ""),
             end_date=str(raw.get("end_date") or ""),
@@ -59,5 +69,5 @@ class EtfFlowFilterState:
             pool_groups=tuple(raw.get("pool_groups") or ("core", "extended", "user")),
             flow_caliber=str(raw.get("flow_caliber") or DEFAULT_FLOW_CALIBER),
             signal_version=str(raw.get("signal_version") or DEFAULT_SIGNAL_VERSION),
-            lookback_days=raw.get("lookback_days", 45),
+            lookback_days=lb,
         ).normalized()

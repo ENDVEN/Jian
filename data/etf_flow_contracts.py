@@ -10,8 +10,11 @@ from typing import Protocol, runtime_checkable
 __all__ = [
     "POOL_GROUPS", "GROUP_LABELS", "DEFAULT_POOL", "default_pool",
     "normalize_pool", "is_fund_symbol", "EtfShareProvider",
-    "SHARE_PROVIDERS", "SIGNAL_BANDS",
+    "SHARE_PROVIDERS", "SIGNAL_BANDS", "HISTORY_EARLIEST_DATE",
 ]
+
+# 历史回看 C：日历下限（实测沪深交易所份额 2018 年起可查；更早日期由回补失败提示兜底）
+HISTORY_EARLIEST_DATE = "2018-01-02"
 
 POOL_GROUPS = ("core", "extended", "user")
 GROUP_LABELS = {"core": "核心关注", "extended": "扩展观察", "user": "用户自选"}

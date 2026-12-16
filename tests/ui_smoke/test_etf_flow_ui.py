@@ -4,8 +4,10 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import pandas as pd
+from PyQt6.QtCore import QDate
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from config import settings
@@ -14,6 +16,7 @@ from data.etf_flow_contracts import default_pool
 from data.etf_flow_store import (load_pool, save_pool, save_quotes,
                                  save_source_receipts)
 from data.market_db import get_lake
+from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
 from ui.theme import set_theme
 from ui.views.etf_flow import EtfFlowView
@@ -124,6 +127,176 @@ class TestEtfFlowUI(unittest.TestCase):
         view._jump_to_detail("510300")
         self.assertEqual(view.tabs.currentIndex(), 1)
         self.assertEqual(view.detail_table.selected_symbol(), "510300")
+        view.close()
+        view.deleteLater()
+
+    def test_history_dialog_and_history_mode(self):
+        view = EtfFlowView(None)
+        self.assertEqual(view.btn_history.text(), "历史")
+        self.assertIn("2026-11-30", view._history_dates)
+        self.assertNotIn("2026-11-02", view._history_dates)  # 无前一份额，不可回看
+
+        dlg = HistoryDateDialog(view, view._history_dates, current=None)
+        self.assertEqual(dlg.selected_date(), "2026-11-30")
+        dlg.show()
+        app.processEvents()
+        dlg.grab()
+        dlg.hide()
+        # 选到周日：只向前回退到最近有数据的交易日
+        dlg._on_clicked(QDate(2026, 11, 29))
+        self.assertEqual(dlg._resolved, "2026-11-27")
+        self.assertIn("向前回退", dlg.lbl_info.text())
+        self.assertEqual(dlg.calendar.selectedDate().toString("yyyy-MM-dd"), "2026-11-27")
+        self.assertTrue(dlg.btn_ok.isEnabled())
+        # 早于本地可用范围：标记为需按需回补（C），不向后借数据
+        dlg._on_clicked(QDate(2026, 11, 2))
+        self.assertEqual(dlg._resolved, "2026-11-02")
+        self.assertTrue(dlg.needs_backfill())
+        self.assertEqual(dlg.btn_ok.text(), "回看并补历史")
+        self.assertTrue(dlg.btn_ok.isEnabled())
+        self.assertIn("后台回补", dlg.lbl_info.text())
+        # 选本地有效日期并接受（不需要回补）
+        dlg._on_clicked(QDate(2026, 11, 10))
+        self.assertFalse(dlg.needs_backfill())
+        self.assertEqual(dlg.btn_ok.text(), "回看")
+        dlg._accept_selected()
+        self.assertEqual(dlg.selected_date(), "2026-11-10")
+        self.assertFalse(dlg.needs_backfill())
+        dlg.deleteLater()
+        # 本地范围外更早日期：确认后返回需回补标记
+        dlg_bf = HistoryDateDialog(view, view._history_dates, current=None)
+        dlg_bf._on_clicked(QDate(2026, 10, 15))
+        self.assertEqual(dlg_bf._resolved, "2026-10-15")
+        self.assertTrue(dlg_bf.needs_backfill())
+        dlg_bf._accept_selected()
+        self.assertEqual(dlg_bf.selected_date(), "2026-10-15")
+        self.assertTrue(dlg_bf.needs_backfill())
+        dlg_bf.deleteLater()
+        # 本地范围内缺失的交易日 / 本地最新之后的交易日：都必须给出「回看并补历史」
+        missing = HistoryDateDialog(
+            view, ["2026-11-03", "2026-11-05"], current=None,
+            trading_dates=["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"],
+            calendar_dates=["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"])
+        missing._on_clicked(QDate(2026, 11, 4))
+        self.assertEqual(missing._resolved, "2026-11-04")
+        self.assertTrue(missing.needs_backfill())
+        self.assertEqual(missing.btn_ok.text(), "回看并补历史")
+        missing._on_clicked(QDate(2026, 11, 6))
+        self.assertEqual(missing._resolved, "2026-11-06")
+        self.assertTrue(missing.needs_backfill())
+        missing.deleteLater()
+        # 本机交易日历明确为休市日：仍只向前回退，不触发回补
+        holiday = HistoryDateDialog(
+            view, ["2026-11-03", "2026-11-05"], current=None,
+            trading_dates=[], calendar_dates=["2026-11-03", "2026-11-05"])
+        holiday._on_clicked(QDate(2026, 11, 4))
+        self.assertEqual(holiday._resolved, "2026-11-03")
+        self.assertFalse(holiday.needs_backfill())
+        self.assertEqual(holiday.btn_ok.text(), "回看")
+        holiday.deleteLater()
+        # 回到最新
+        dlg2 = HistoryDateDialog(view, view._history_dates, current="2026-11-10")
+        dlg2._accept_latest()
+        self.assertIsNone(dlg2.selected_date())
+        dlg2.deleteLater()
+
+        # 页面历史模式：按钮文案、历史口径、明细/速览重算
+        view._as_of_date = "2026-11-10"
+        view.refresh_page()
+        self.assertEqual(view.btn_history.text(), "历史 · 11-10")
+        self.assertTrue(view._overview.get("is_history"))
+        self.assertEqual(view._overview.get("target_date"), "2026-11-10")
+        self.assertIsNone(view._overview["summary"]["active_net_buy_yi"])
+        self.assertTrue(any("历史回看" in n for n in view._overview.get("notes") or []))
+        self.assertEqual(view.detail_model.data_row_count(), 3)
+        self.assertEqual(view.snapshot_model.data_row_count(), 2)
+
+        # 请求日无数据时自动向前回退，按钮显示实际生效日
+        view._as_of_date = "2026-11-29"
+        view.refresh_page()
+        self.assertEqual(view._as_of_date, "2026-11-27")
+        self.assertEqual(view.btn_history.text(), "历史 · 11-27")
+
+        # 刷新直接退出历史回看并回到最新（mock 后台 worker，避免联网）
+        class _Sig:
+            def connect(self, *args):
+                pass
+
+        class _FakeWorker:
+            progress = _Sig()
+            finished = _Sig()
+            failed = _Sig()
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def start(self):
+                pass
+
+            def isRunning(self):
+                return False
+
+            def cancel(self):
+                pass
+
+            def wait(self, ms):
+                pass
+
+        with mock.patch("ui.views.etf_flow.EtfFlowRefreshWorker", _FakeWorker):
+            view.start_refresh()
+        self.assertIsNone(view._as_of_date)
+        self.assertEqual(view.btn_history.text(), "历史")
+        self.assertEqual(view._overview.get("target_date"), "2026-11-30")
+        view._worker = None
+        view.btn_refresh.setEnabled(True)
+
+        # C 按需回补：后台 worker 状态切换（失败恢复 / 成功进入历史日期）
+        class _FakeBackfillWorker:
+            progress = _Sig()
+            finished = _Sig()
+            failed = _Sig()
+            instances = []
+
+            def __init__(self, pool=None, target_date="", lookback=45, parent=None):
+                self.target_date = target_date
+                self.lookback = lookback
+                _FakeBackfillWorker.instances.append(self)
+
+            def start(self):
+                pass
+
+            def isRunning(self):
+                return False
+
+            def cancel(self):
+                pass
+
+            def wait(self, ms):
+                pass
+
+        with mock.patch("ui.views.etf_flow.EtfFlowBackfillWorker", _FakeBackfillWorker):
+            view.start_backfill("2026-10-15")
+            self.assertEqual(view.btn_history.text(), "回补中…")
+            self.assertFalse(view.btn_refresh.isEnabled())
+            self.assertFalse(view.btn_history.isEnabled())
+            self.assertEqual(_FakeBackfillWorker.instances[-1].target_date, "2026-10-15")
+            view._on_backfill_failed("网络错误")
+            self.assertTrue(view.btn_refresh.isEnabled())
+            self.assertTrue(view.btn_history.isEnabled())
+            self.assertEqual(view.btn_history.text(), "历史")
+            self.assertIn("历史回补失败", view.lbl_tabs_meta.text())
+
+            view.start_backfill("2026-10-15")
+            view._on_backfill_finished({
+                "ok": True, "start_date": "2026-09-01", "end_date": "2026-10-15",
+                "share_ok": 3, "codes": 3,
+            })
+            self.assertEqual(view._as_of_date, "2026-10-15")
+            self.assertEqual(view.btn_history.text(), "历史 · 10-15")
+            self.assertIn("已回补历史", view.lbl_tabs_meta.text())
+            self.assertTrue(view.btn_refresh.isEnabled())
+        view._as_of_date = None
+        view.refresh_page()
         view.close()
         view.deleteLater()
 

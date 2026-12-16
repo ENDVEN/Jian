@@ -8,7 +8,7 @@ verified: 2026-12-16
 
 # 宽基 ETF 份额专题 · 后续更新计划
 
-> **现状（2026-12-16 核对）**：**M1 首期已实现（工作区，待用户实机验收）**；用户已拍板入口/数据口径/自研评分 v1/默认池/首期范围（§9、§13）；数据源验证 spike 已完成（§12）；实施记录见 §14。M2（②-⑤）待验收后推进。
+> **现状（2026-12-16 核对）**：**M1 + UI 重设计 + 历史回看 B/C 已实现（工作区，待用户实机验收）**；用户已拍板入口/数据口径/评分/默认池/首期范围（§9、§13、§16）；数据源验证 spike 已完成（§12）；实施记录见 §14/§15/§16。M2（②-⑤）待验收后推进。
 > **2026-12-16 UI 追加**：用户反馈国家队跟踪子页面设计需重做（仪表重叠/排行榜条弱/顶部交易系统占版面/明细表像 Excel），样式稿见 `design/2.30-etf-flow-ui/`（浅/深色截图 + README）。**用户 2026-12-16 已确认设计语言**：① 放量热区用暖橙；② 概览保留核心池速览前 6 行 + 查看全部链接；③ 页签改为「概览 / 成分明细 / 数据来源」；④ 明细表用 `QTableView + model + delegate` 重做；⑤ 全局深色 S2-3 另立项（`THEME-DARK.md`，排在 DATA-PACK 之后），本期只做 token 层与页面 token 化；⑥ 管理排序移到页签栏右侧（子分类 >1 时显示）。**已按确认样式落地（工作区，待实机验收），见 §15。**
 > 2026-12-16 新增参考站 **stockmap.net「国家队 ETF 跟踪器」** 分析并整合进本计划（见 §11）；用户决定：**入口 = 侧边栏一级「交易系统」→ 子分类「国家队跟踪」（子分类顺序用户可调）**；评分用**自研算法**（参考思路、不照搬）；默认种子池沿用参考站 20 核心 + 4 扩展观察但**可编辑/可添加**；**汇金年报参考份额列删除**（十大持有人不再公布，无意义）；评分有效性回溯**后置**；涨跌配色沿用本软件现有约定。
 > 数据源：先用外部 provider（不靠本地手工导入）；“离线数据包（SD卡/换电）”构想另立 `docs/plans/active/DATA-PACK.md`，未来可把 ETF 份额/估值等数据纳入数据包。
@@ -634,7 +634,7 @@ cum_log_return_t      = ln(close_t / close_start)
 
 ---
 
-## 16. 历史回看功能（2026-12-16 用户拍板，待实现）
+## 16. 历史回看功能（2026-12-16 用户拍板；B+C 已实现，工作区待实机验收）
 
 > 用户反馈：在「编辑池 / 刷新数据」左侧加「历史」按钮；点击弹出日历框，选择日期回溯当天数据。
 
@@ -642,7 +642,7 @@ cum_log_return_t      = ln(close_t / close_start)
 
 1. **历史范围：先 B 后 C**
    - **B（首期）**：首次刷新把份额/净值历史拉长到约 **6 个月（≈120 个交易日）**，改善初始体验；刷新仍支持进度/取消。
-   - **C（后续必须做）**：日历选到本地没有的更早日期时，支持按需后台回补历史；数据全部补齐必须依赖 C。
+   - **C（已实现，工作区）**：日历允许选早于本地缓存的日期，确认后后台按需回补（约 45 个交易日窗口）；数据全部补齐依赖 C。
    - 不采用 A（只支持当前 45 个交易日缓存）。
 2. **日期选择：只向前回退**
    - 选到非交易日或无数据日期，自动跳到**往前最近有数据的交易日**（`max(date <= selected)`），**绝不往后跳**；若该日期之前没有任何可用数据，给出明确提示。
@@ -660,3 +660,29 @@ cum_log_return_t      = ln(close_t / close_start)
 | service | `load_cached_overview(..., as_of_date=)`；`load_pool_overview_and_meta(..., as_of_date=)` 返回 `history_dates`；默认 lookback 45→120（B） |
 | UI | 新 `HistoryDateDialog`（QCalendarWidget + token QSS + 可用日期高亮 + 回到最新）；`EtfFlowView` 历史按钮/状态/重算；刷新退出历史；编辑池提示 |
 | tests | unit：历史回溯无未来数据泄漏、只向前回退、可用日期；ui_smoke：日历弹窗、选择/回退、回到最新、按钮文案、刷新退出历史 |
+
+### 16.3 实施记录（2026-12-16 工作区）
+
+| 文件 | 内容 |
+|---|---|
+| `core/etf_flow_metrics.py` | `compute_overview(..., as_of_date=)`：按所选日回溯、历史模式下 `latest_share_date` 只取 ≤ target、历史备注（不使用未来数据/向前回退）；新增 `available_overview_dates()`、`resolve_history_date()`（只向前） |
+| `core/etf_flow_state.py` | 默认 `lookback_days` 45→120（B：约 6 个月）；旧默认 45 自动迁移 |
+| `data/etf_flow_service.py` | `load_cached_overview(..., as_of_date=)`；`load_pool_overview_and_meta(..., as_of_date=)` 返回 `history_dates`；`available_history_dates()`；刷新默认 120；SSE/SZSE/NAV 抓取透传进度/取消回调 |
+| `ui/dialogs/etf_flow_history.py`（新） | 历史日历弹窗：可用交易日高亮、点击非交易日/无数据日自动向前回退、`回到最新`、`回看`；token QSS |
+| `ui/views/etf_flow.py` | 「历史」按钮置于「编辑池」左侧；历史模式按钮文案 `历史 · MM-DD`；刷新直接退出历史回看并拉最新；编辑池允许并按当前池重算提示；`history_dates` 缓存 |
+| `tests/unit/test_etf_flow_metrics.py` | 新增历史可用日/只向前回退、历史回看无未来数据泄漏、向前回退、服务层历史读取；默认 lookback 120/旧 45 迁移 |
+| `tests/ui_smoke/test_etf_flow_ui.py` | 新增历史日历弹窗（非交易日回退/早于范围禁用/回到最新/绘制）、页面历史模式、按钮文案、刷新退出历史 |
+
+**2026-12-16 工作区实测**：unit **257 / 0** · integration **3 / 0** · ui_smoke **34 / 0** · smoke_boot **8 / 0** · smoke_chart **1080 / 0** · smoke_pages_overlay **1291 / 0**；`check_docs.py` 通过。
+
+### 16.4 C 按需回补实施记录（2026-12-16 工作区）
+
+| 文件 | 内容 |
+|---|---|
+| `data/etf_flow_contracts.py` | `HISTORY_EARLIEST_DATE = "2018-01-02"`（实测沪深份额 2018 起可查） |
+| `data/etf_flow_service.py` | 新增 `backfill_history(pool, target_date, lookback=45, progress_cb, cancel_cb)`：检查/补日线 → 抓取窗口内 SSE 按日 / SZSE 分块份额 + 东财净值 → 合并落盘；新增 `_merge_share_rows`（保留已有更早历史，刷新/回补都不丢旧日期）；`refresh_pool` 改为合并写份额分区；页面元数据额外返回 `trading_dates`（本地日线覆盖日）与 `calendar_dates`（本机交易日历缓存，只读不联网） |
+| `ui/workers_etf_flow.py` / `ui/workers.py` | 新增并导出 `EtfFlowBackfillWorker`（进度/完成/失败/取消）；`EtfFlowRefreshWorker` 默认 lookback 120 |
+| `ui/dialogs/etf_flow_history.py` | 日历下限 2018-01-02；本地可用日高亮；**早于本地范围、本地范围内缺失的交易日、本地最新之后的交易日**都显示「回看并补历史」；仅明确非交易日（交易日历/周末兜底）才向前回退 |
+| `ui/views/etf_flow.py` | 历史弹窗返回需回补时调用 `start_backfill`；回补中按钮显示「回补中…」并禁用操作；成功进入历史模式并按实际生效日显示 `历史 · MM-DD`，失败恢复原状态并提示；关闭/退出取消回补 |
+| `tests/unit/test_etf_flow_metrics.py` | 新增回补合并/保留旧历史/刷新不丢旧日期/取消回补测试 |
+| `tests/ui_smoke/test_etf_flow_ui.py` | 新增历史范围外/范围内缺失交易日/最新之后交易日「回看并补历史」、明确休市日只向前回退、回补 worker 成功/失败状态切换测试 |

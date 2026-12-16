@@ -37,7 +37,7 @@ from ui.workers_core import JobGuard
 from ui.workers_download import (CacheCleanWorker, DailySnapshotWorker,
                                  FuturesSyncWorker, NetSelfCheckWorker,
                                  SyncWorker, UpdateCheckWorker)
-from ui.workers_etf_flow import EtfFlowRefreshWorker
+from ui.workers_etf_flow import EtfFlowBackfillWorker, EtfFlowRefreshWorker
 from ui.workers_imports import FuturesImportWorker
 from ui.workers_repair import RepairWorker
 from ui.workers_scan import (CalendarWorker, ConstituentsWorker,
@@ -57,7 +57,7 @@ __all__ = [
     "SpotValuationWorker", "FundamentalsWorker", "IndustryMapWorker", "IndustryPoolWorker",
     "NetSelfCheckWorker", "CacheCleanWorker", "UpdateCheckWorker",
     "BacktestRunWorker", "ParamSweepWorker", "PoolSweepWorker",
-    "EtfFlowRefreshWorker",
+    "EtfFlowRefreshWorker", "EtfFlowBackfillWorker",
     "ConstituentsWorker", "FuturesImportWorker", "CrossSectionWorker",
     "ReadinessWorker", "QualityAuditWorker", "RepairWorker", "CalendarWorker",
     "StartupCheckWorker", "JobGuard", "RateGovernor",

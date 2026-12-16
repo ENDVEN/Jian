@@ -9,8 +9,9 @@ from unittest import mock
 import pandas as pd
 
 from config import settings
-from core.etf_flow_metrics import (METRICS, SIGNAL_V1, compute_overview,
-                                   get_metric, metric_registry_snapshot,
+from core.etf_flow_metrics import (METRICS, SIGNAL_V1, available_overview_dates,
+                                   compute_overview, get_metric,
+                                   metric_registry_snapshot, resolve_history_date,
                                    score_signal_v1)
 from core.etf_flow_state import EtfFlowFilterState
 from data.etf_flow_contracts import (DEFAULT_POOL, default_pool,
@@ -102,6 +103,10 @@ class TestStateAndRegistry(unittest.TestCase):
         self.assertEqual(st.lookback_days, 20)
         self.assertEqual(EtfFlowFilterState.from_dict(st.to_dict()).to_dict(),
                          st.to_dict())
+        # 历史回看 B：默认 120 交易日；旧默认 45 自动迁移
+        self.assertEqual(EtfFlowFilterState().lookback_days, 120)
+        self.assertEqual(EtfFlowFilterState.from_dict({"lookback_days": 45}).lookback_days, 120)
+        self.assertEqual(EtfFlowFilterState.from_dict({"lookback_days": 200}).lookback_days, 200)
 
     def test_metric_registry(self):
         self.assertIn("volume_ratio_20d", METRICS)
@@ -248,6 +253,66 @@ class TestComputeOverview(unittest.TestCase):
         self.assertEqual(ov["signal"]["verdict"], "数据不足")
         self.assertEqual(ov["items"], [])
 
+    def test_history_available_dates_and_backward_only_resolve(self):
+        pool, daily, shares, _quotes = self._build()
+        dates = available_overview_dates(pool, daily, shares)
+        self.assertTrue(dates)
+        self.assertEqual(dates, sorted(dates))
+        self.assertNotIn("2026-11-03", dates)  # 无前一份额，不能作为可回看日
+        self.assertEqual(dates[-1], "2026-11-23")
+        self.assertEqual(resolve_history_date("2026-11-23", dates), "2026-11-23")
+        # 只向前回退：可用日之间的空隙回退到更早的可用日，绝不向后取
+        sparse = ["2026-11-10", "2026-11-12"]
+        self.assertEqual(resolve_history_date("2026-11-11", sparse), "2026-11-10")
+        self.assertEqual(resolve_history_date("2026-11-12", sparse), "2026-11-12")
+        self.assertIsNone(resolve_history_date("2026-11-09", sparse))
+        self.assertEqual(resolve_history_date("2026-11-30", dates), dates[-1])
+        self.assertIsNone(resolve_history_date("2026-11-01", dates))
+        # 深交所时滞：11-23 覆盖率不足，可用日最后为 11-22
+        pool_lag, daily_lag, shares_lag, _ = self._build(lag_szse=True)
+        dates_lag = available_overview_dates(pool_lag, daily_lag, shares_lag)
+        self.assertEqual(dates_lag[-1], "2026-11-22")
+
+    def test_history_as_of_no_future_leak_and_backward_snap(self):
+        pool, daily, shares, quotes = self._build()
+        ov = compute_overview(pool, daily, shares, quotes, as_of_date="2026-11-20")
+        self.assertTrue(ov["ok"])
+        self.assertTrue(ov["is_history"])
+        self.assertEqual(ov["requested_date"], "2026-11-20")
+        self.assertEqual(ov["target_date"], "2026-11-20")
+        # 未来行情（quotes 日期 11-23）不得用于历史日
+        self.assertIsNone(ov["summary"]["active_net_buy_yi"])
+        self.assertTrue(any("历史回看" in n and "不使用未来数据" in n for n in ov["notes"]))
+        for it in ov["items"]:
+            if it.get("latest_share_date"):
+                self.assertLessEqual(it["latest_share_date"], "2026-11-20")
+        # 修改 11-20 之后的份额/净值，不得影响 11-20 的历史回看结果
+        shares_future = {k: v.copy() for k, v in shares.items()}
+        for code, df in shares_future.items():
+            mask = df["date"] > "2026-11-20"
+            df.loc[mask, "shares"] = df.loc[mask, "shares"] * 9.0
+            df.loc[mask, "nav"] = 99.0
+        ov2 = compute_overview(pool, daily, shares_future, quotes, as_of_date="2026-11-20")
+        self.assertEqual(ov["signal"]["score"], ov2["signal"]["score"])
+        self.assertEqual(ov["summary"]["net_subscription_yi"],
+                         ov2["summary"]["net_subscription_yi"])
+        self.assertEqual([it["shares_yi"] for it in ov["items"]],
+                         [it["shares_yi"] for it in ov2["items"]])
+        # 非交易日/无数据日：只向前回退（11-23 在深交所时滞下回退到 11-22）
+        pool_lag, daily_lag, shares_lag, quotes_lag = self._build(lag_szse=True)
+        ov3 = compute_overview(pool_lag, daily_lag, shares_lag, quotes_lag,
+                               as_of_date="2026-11-23")
+        self.assertTrue(ov3["ok"])
+        self.assertEqual(ov3["requested_date"], "2026-11-23")
+        self.assertEqual(ov3["target_date"], "2026-11-22")
+        self.assertTrue(any("向前回退" in n for n in ov3["notes"]))
+        # 早于所有可用日：明确无数据，不往后借数据
+        ov4 = compute_overview(pool, daily, shares, quotes, as_of_date="2026-11-01")
+        self.assertFalse(ov4["ok"])
+        self.assertTrue(ov4["is_history"])
+        self.assertEqual(ov4["target_date"], "")
+        self.assertTrue(any("暂无足够历史数据" in n for n in ov4["notes"]))
+
 
 class TestParsers(unittest.TestCase):
     def test_parse_tencent_quotes(self):
@@ -286,7 +351,9 @@ class TestRefreshService(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_refresh_pool_with_mocked_sources(self):
-        from data.etf_flow_service import load_cached_overview, refresh_pool
+        from data.etf_flow_service import (load_cached_overview,
+                                           load_pool_overview_and_meta,
+                                           refresh_pool)
         dates = [f"2026-12-{d:02d}" for d in range(1, 16)]
         daily = pd.DataFrame({
             "date": pd.to_datetime(dates),
@@ -322,6 +389,100 @@ class TestRefreshService(unittest.TestCase):
             receipts = load_source_receipts()
             self.assertEqual(receipts["sse_share"]["status"], "ok")
             self.assertEqual(receipts["tencent_quote"]["rows"], 1)
+            # 历史回看：服务层返回可回看日 + 按所选日计算
+            meta = load_pool_overview_and_meta(pool=pool, as_of_date=dates[-2])
+            self.assertEqual(meta["history_dates"][-1], dates[-1])
+            self.assertIn(dates[-1], meta["trading_dates"])
+            self.assertNotIn(dates[0], meta["history_dates"])
+            hist = meta["overview"]
+            self.assertTrue(hist["ok"])
+            self.assertTrue(hist["is_history"])
+            self.assertEqual(hist["target_date"], dates[-2])
+            self.assertIsNone(hist["summary"]["active_net_buy_yi"])
+            self.assertTrue(any("历史回看" in n for n in hist["notes"]))
+
+    def test_backfill_history_merges_and_refresh_preserves_older(self):
+        from data.etf_flow_feed import EtfFlowCancelled
+        from data.etf_flow_service import (available_history_dates,
+                                           backfill_history,
+                                           load_cached_overview,
+                                           refresh_pool)
+        from data.market_db import get_lake
+        ds = [d.strftime("%Y-%m-%d")
+              for d in pd.bdate_range("2026-01-05", periods=65)]
+        lake = get_lake()
+        daily = pd.DataFrame({
+            "date": ds,
+            "open": [4.0] * len(ds), "high": [4.1] * len(ds),
+            "low": [3.9] * len(ds), "close": [4.0] * len(ds),
+            "volume": [1e8] * len(ds), "symbol": ["510300"] * len(ds),
+            "amount": [100e8] * len(ds), "pct": [0.0] * len(ds),
+        })
+        self.assertTrue(lake.save_data("etf_daily", "510300", daily))
+        recent = ds[-25:]
+        local_shares = pd.DataFrame({
+            "date": recent,
+            "shares": [200e8 + i * 1e8 for i in range(len(recent))],
+            "nav": [4.0] * len(recent),
+            "nav_source": ["eastmoney"] * len(recent),
+            "shares_source": ["sse"] * len(recent),
+            "fetched_at": ["2026-12-15 20:00:00"] * len(recent),
+        })
+        self.assertTrue(lake.save_data("etf_share_daily", "510300", local_shares))
+        pool = [{"symbol": "510300", "name": "沪深300ETF", "index": "沪深300",
+                 "group": "core", "enabled": True}]
+        target = ds[20]  # 早于本地份额缓存；日线已覆盖
+        seen = {}
+
+        def fake_sse(dates, codes, progress_cb=None, cancel_cb=None):
+            seen["sse_dates"] = list(dates)
+            return ({d: {"510300": 100e8 + i * 1e8}
+                     for i, d in enumerate(dates)}, [])
+
+        def fake_nav(codes, start_date, end_date, progress_cb=None, cancel_cb=None):
+            ds_range = [d for d in ds if start_date <= d <= end_date]
+            return ({"510300": {d: 4.0 for d in ds_range}}, [])
+
+        def fake_daily(_code):
+            raise AssertionError("本地日线已覆盖，不应再抓日线")
+
+        with mock.patch("data.etf_flow_service.fetch_sse_shares", side_effect=fake_sse), \
+                mock.patch("data.etf_flow_service.fetch_szse_shares",
+                           return_value=({}, [])), \
+                mock.patch("data.etf_flow_service.fetch_etf_nav", side_effect=fake_nav), \
+                mock.patch("data.etf_flow_service.fetch_etf_daily_adjusted",
+                           side_effect=fake_daily):
+            res = backfill_history(pool=pool, target_date=target, lookback=45)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["target_date"], target)
+            self.assertEqual(res["share_ok"], 1)
+            self.assertIn(target, seen["sse_dates"])
+            merged = lake.load_data("etf_share_daily", "510300")
+            dates_after = [str(x)[:10] for x in merged["date"].tolist()]
+            self.assertIn(target, dates_after)
+            self.assertIn(ds[-1], dates_after)  # 原有较新历史未被覆盖丢失
+            self.assertGreater(len(dates_after), len(recent))
+            hist = load_cached_overview(pool=pool, as_of_date=target)
+            self.assertTrue(hist["ok"])
+            self.assertTrue(hist["is_history"])
+            self.assertEqual(hist["target_date"], target)
+            dates_avail = available_history_dates(pool)
+            self.assertIn(target, dates_avail)
+            self.assertIn(ds[-1], dates_avail)
+
+            # 之后刷新最近 15 日，不得抹掉已回补的更早历史
+            with mock.patch("data.etf_flow_service.fetch_tencent_quotes",
+                            return_value={}):
+                res2 = refresh_pool(pool=pool, lookback=15)
+            self.assertEqual(res2["share_ok"], 1)
+            after_refresh = lake.load_data("etf_share_daily", "510300")
+            dates2 = [str(x)[:10] for x in after_refresh["date"].tolist()]
+            self.assertIn(target, dates2)
+            self.assertIn(ds[-1], dates2)
+            # 取消回补
+            with self.assertRaises(EtfFlowCancelled):
+                backfill_history(pool=pool, target_date=target,
+                                 cancel_cb=lambda: True)
 
 
 if __name__ == "__main__":

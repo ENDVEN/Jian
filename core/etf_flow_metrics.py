@@ -19,6 +19,7 @@ __all__ = [
     "MetricSpec", "METRICS", "get_metric",
     "SIGNAL_RULES", "SIGNAL_V1", "score_signal_v1",
     "compute_overview", "metric_registry_snapshot",
+    "available_overview_dates", "resolve_history_date",
 ]
 
 
@@ -187,6 +188,8 @@ def _empty_overview(reason: str = "暂无数据") -> dict:
         "ok": False,
         "reason": reason,
         "target_date": "",
+        "requested_date": "",
+        "is_history": False,
         "signal": {
             "score": None, "verdict": "数据不足", "tone": "idle",
             "desc": reason, "components": {}, "base": None, "bonus": 0.0,
@@ -205,10 +208,51 @@ def _empty_overview(reason: str = "暂无数据") -> dict:
     }
 
 
+def _coverage_for_date(d: str, core_codes, daily_maps: dict, share_maps: dict) -> float:
+    if not core_codes:
+        return 0.0
+    valid = 0
+    for code in core_codes:
+        dm = daily_maps.get(code, {})
+        sm = share_maps.get(code, {})
+        if d not in dm or d not in sm:
+            continue
+        if sm and min(sm) < d:
+            valid += 1
+    return valid / len(core_codes)
+
+
+def available_overview_dates(pool, daily_map: dict, share_map: dict,
+                             min_core_coverage: float = 0.9) -> list[str]:
+    """返回核心池覆盖率达到阈值的可回看交易日（升序）。"""
+    entries = [e for e in (pool or []) if isinstance(e, dict) and e.get("enabled", True)]
+    if not entries:
+        return []
+    daily_maps = {str(e.get("symbol")): _frame_rows(daily_map.get(e.get("symbol")))
+                  for e in entries}
+    share_maps = {str(e.get("symbol")): _frame_rows(share_map.get(e.get("symbol")))
+                  for e in entries}
+    core_entries = [e for e in entries if e.get("group") == "core"] or entries
+    core_codes = [str(e.get("symbol")) for e in core_entries]
+    all_dates = sorted({d for dm in daily_maps.values() for d in dm})
+    return [d for d in all_dates
+            if _coverage_for_date(d, core_codes, daily_maps, share_maps) >= min_core_coverage]
+
+
+def resolve_history_date(requested, available_dates) -> str | None:
+    """只向前回退：取 <= requested 的最近可用交易日；没有则返回 None。"""
+    req = _date(requested)
+    if not req:
+        return None
+    candidates = [str(d) for d in (available_dates or []) if str(d) <= req]
+    return max(candidates) if candidates else None
+
+
 def compute_overview(pool, daily_map: dict, share_map: dict,
                      quotes: dict | None = None,
                      rule_version: str = "signal_v1",
-                     min_core_coverage: float = 0.9) -> dict:
+                     min_core_coverage: float = 0.9,
+                     as_of_date: str | None = None) -> dict:
     """从缓存/抓取的数据计算 ① 概览。
 
     pool: [{symbol,name,index,group,enabled}]
@@ -235,30 +279,35 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
     all_dates = sorted({d for dm in daily_maps.values() for d in dm})
     if not all_dates:
         return _empty_overview("尚无日线/成交额数据，请先刷新数据")
+    available_dates = [d for d in all_dates
+                       if _coverage_for_date(d, core_codes, daily_maps, share_maps)
+                       >= min_core_coverage]
+    requested = _date(as_of_date) if as_of_date else ""
+    is_history = bool(requested)
     best_date = ""
     best_cov = -1.0
     target_date = ""
-    for d in reversed(all_dates):
-        valid = 0
-        for code in core_codes:
-            dm = daily_maps.get(code, {})
-            sm = share_maps.get(code, {})
-            if d not in dm or d not in sm:
-                continue
-            prev = [x for x in sm if x < d]
-            if prev:
-                valid += 1
-        cov = valid / core_total if core_total else 0.0
-        if cov > best_cov:
-            best_cov = cov
-            best_date = d
-        if cov >= min_core_coverage:
-            target_date = d
-            break
-    if not target_date:
-        target_date = best_date
-    if not target_date:
-        return _empty_overview("尚无份额数据，请先刷新数据")
+    if is_history:
+        resolved = resolve_history_date(requested, available_dates)
+        if resolved is None:
+            ov = _empty_overview(f"{requested} 及之前暂无足够历史数据")
+            ov["requested_date"] = requested
+            ov["is_history"] = True
+            return ov
+        target_date = resolved
+    else:
+        for d in reversed(all_dates):
+            cov = _coverage_for_date(d, core_codes, daily_maps, share_maps)
+            if cov > best_cov:
+                best_cov = cov
+                best_date = d
+            if cov >= min_core_coverage:
+                target_date = d
+                break
+        if not target_date:
+            target_date = best_date
+        if not target_date:
+            return _empty_overview("尚无份额数据，请先刷新数据")
 
     # 2) 逐只明细（按目标日；缺份额/净值的显示 — 不补 0）
     items: list[dict] = []
@@ -270,7 +319,11 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
         drow = dm.get(target_date)
         srow = sm.get(target_date)
         share_dates = sorted(sm)
-        latest_share_date = share_dates[-1] if share_dates else ""
+        if is_history:
+            # 历史回看：绝不把 target_date 之后的份额日期当作“最新”
+            latest_share_date = max((x for x in share_dates if x <= target_date), default="")
+        else:
+            latest_share_date = share_dates[-1] if share_dates else ""
         share_date = target_date if srow else latest_share_date
         # 日线/成交额
         amount_yi = None
@@ -491,6 +544,13 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
     if max_share_date and max_share_date > target_date:
         notes.append(
             f"部分交易所份额尚未更新到 {max_share_date}；为保持口径一致，概览使用共同可得日 {target_date}。")
+    if is_history:
+        notes.append(
+            f"历史回看：仅使用截至 {target_date} 的数据计算（不使用未来数据）；"
+            "主动净买入仅最新交易日可得，历史日显示 —。")
+        if requested and requested != target_date:
+            notes.append(
+                f"所选日期 {requested} 无足够数据，已向前回退到最近有数据日 {target_date}。")
     fallback_n = sum(1 for it in core_items if it["nav_source"] == "close_fallback")
     if fallback_n:
         notes.append(f"{fallback_n} 只核心成分缺净值，已用收盘价计算净申购并标注 close_fallback。")
@@ -503,6 +563,8 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
         "ok": bool(signal_ok),
         "reason": "" if signal_ok else "数据不足",
         "target_date": target_date,
+        "requested_date": requested,
+        "is_history": is_history,
         "signal": sig,
         "summary": {
             "total_amount_yi": total_amount_yi,

@@ -18,6 +18,7 @@ from core.etf_flow_state import EtfFlowFilterState
 from core.preferences import preferences
 from data.etf_flow_service import load_pool_overview_and_meta
 from data.etf_flow_store import load_pool
+from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
 from ui.theme import theme_tokens
 from ui.widgets.etf_flow_parts import (CompCard, MetricCard, RankList,
@@ -26,7 +27,7 @@ from ui.widgets.etf_flow_parts import (CompCard, MetricCard, RankList,
 from ui.widgets.etf_flow_specs import visible_views
 from ui.widgets.etf_flow_table import (DETAIL_COLUMNS, SNAPSHOT_COLUMNS,
                                        EtfFlowTableModel, EtfFlowTableView)
-from ui.workers import EtfFlowRefreshWorker
+from ui.workers import EtfFlowBackfillWorker, EtfFlowRefreshWorker
 
 __all__ = ["EtfFlowView", "UI_PREFS_KEY"]
 
@@ -72,7 +73,14 @@ class EtfFlowView(QWidget):
         self._pool: list[dict] = []
         self._overview: dict = {}
         self._receipts: dict = {}
+        self._history_dates: list[str] = []
+        self._trading_dates: list[str] = []
+        self._calendar_dates: list[str] = []
+        self._as_of_date: str | None = None
         self._worker: EtfFlowRefreshWorker | None = None
+        self._backfill_worker: EtfFlowBackfillWorker | None = None
+        self._pending_backfill_date = ""
+        self._backfill_prev_date: str | None = None
         self._detail_group = "all"
         self._detail_query = ""
         self._source_cards: list[QWidget] = []
@@ -119,6 +127,12 @@ class EtfFlowView(QWidget):
         actions = QHBoxLayout()
         actions.setSpacing(8)
         actions.addStretch(1)
+        self.btn_history = QPushButton("历史")
+        self.btn_history.setObjectName("EtfGhostBtn")
+        self.btn_history.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_history.setToolTip("选择历史日期回看当天数据（非交易日自动向前回退）")
+        self.btn_history.clicked.connect(self.open_history_dialog)
+        actions.addWidget(self.btn_history)
         self.btn_pool = QPushButton("编辑池")
         self.btn_pool.setObjectName("EtfGhostBtn")
         self.btn_pool.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -404,14 +418,33 @@ class EtfFlowView(QWidget):
 
     def refresh_page(self) -> None:
         try:
-            meta = load_pool_overview_and_meta(state=self.state)
+            meta = load_pool_overview_and_meta(state=self.state,
+                                               as_of_date=self._as_of_date)
         except Exception as exc:  # noqa: BLE001
             meta = {"pool": load_pool(), "overview": {"ok": False, "reason": str(exc)},
-                    "receipts": {}}
+                    "receipts": {}, "history_dates": [], "trading_dates": [],
+                    "calendar_dates": []}
         self._pool = list(meta.get("pool") or [])
         self._overview = dict(meta.get("overview") or {})
         self._receipts = dict(meta.get("receipts") or {})
+        self._history_dates = list(meta.get("history_dates") or [])
+        self._trading_dates = list(meta.get("trading_dates") or [])
+        self._calendar_dates = list(meta.get("calendar_dates") or [])
+        if self._as_of_date:
+            ov = self._overview
+            if ov.get("ok") and ov.get("target_date"):
+                # 回看日期以实际生效日为准（非交易日/无数据日已向前回退）
+                self._as_of_date = str(ov.get("target_date"))
         self._render()
+
+    def _update_history_button(self) -> None:
+        if self._as_of_date:
+            self.btn_history.setText(f"历史 · {self._as_of_date[5:]}")
+            self.btn_history.setToolTip(
+                f"当前回看 {self._as_of_date}；点击切换历史日期或回到最新")
+        else:
+            self.btn_history.setText("历史")
+            self.btn_history.setToolTip("选择历史日期回看当天数据（非交易日自动向前回退）")
 
     def _render(self) -> None:
         t = theme_tokens()
@@ -514,6 +547,7 @@ class EtfFlowView(QWidget):
         notes = ov.get("notes") or []
         self.lbl_notes.setText("　".join(str(n) for n in notes))
         self.lbl_notes.setVisible(bool(notes))
+        self._update_history_button()
 
     def _refresh_group_labels(self) -> None:
         counts = self.detail_model.group_counts()
@@ -620,7 +654,85 @@ class EtfFlowView(QWidget):
         if dlg.exec():
             self._pool = dlg.saved_entries()
             self.refresh_page()
-            self._set_tabs_meta("池已更新；新增标的如无缓存请点「刷新数据」")
+            if self._as_of_date:
+                self._set_tabs_meta("池已更新；历史回看已按当前池重算")
+            else:
+                self._set_tabs_meta("池已更新；新增标的如无缓存请点「刷新数据」")
+
+    def open_history_dialog(self) -> None:
+        if (self._backfill_worker is not None and self._backfill_worker.isRunning()):
+            return
+        dlg = HistoryDateDialog(
+            self, self._history_dates, current=self._as_of_date,
+            trading_dates=self._trading_dates,
+            calendar_dates=self._calendar_dates)
+        if dlg.exec():
+            new_date = dlg.selected_date()
+            if dlg.needs_backfill() and new_date:
+                self.start_backfill(new_date)
+                return
+            if new_date != self._as_of_date:
+                self._as_of_date = new_date
+                self.refresh_page()
+            self._update_history_button()
+
+    # ---------------- 历史回补（C） ----------------
+    def _set_history_busy(self, busy: bool) -> None:
+        for btn in (self.btn_history, self.btn_pool, self.btn_refresh):
+            btn.setEnabled(not busy)
+
+    def start_backfill(self, target_date: str) -> None:
+        if not target_date:
+            return
+        if (self._worker is not None and self._worker.isRunning()):
+            return
+        if (self._backfill_worker is not None and self._backfill_worker.isRunning()):
+            return
+        self._pending_backfill_date = str(target_date)
+        self._backfill_prev_date = self._as_of_date
+        self._set_history_busy(True)
+        self.btn_history.setText("回补中…")
+        self._set_tabs_meta(f"正在回补历史 {target_date}…")
+        self._backfill_worker = EtfFlowBackfillWorker(
+            pool=self._pool or load_pool(),
+            target_date=target_date,
+            lookback=45,
+            parent=self,
+        )
+        self._backfill_worker.progress.connect(self._on_backfill_progress)
+        self._backfill_worker.finished.connect(self._on_backfill_finished)
+        self._backfill_worker.failed.connect(self._on_backfill_failed)
+        self._backfill_worker.start()
+
+    def _on_backfill_progress(self, done: int, total: int, msg: str) -> None:
+        self._set_tabs_meta(f"回补历史 {done}/{total} · {msg}")
+
+    def _on_backfill_finished(self, res: dict) -> None:
+        self._backfill_worker = None
+        target = self._pending_backfill_date
+        prev = self._backfill_prev_date
+        self._pending_backfill_date = ""
+        self._backfill_prev_date = None
+        self._set_history_busy(False)
+        if res.get("ok") and target:
+            self._as_of_date = target
+            self.refresh_page()
+            self._set_tabs_meta(
+                f"已回补历史：{res.get('start_date', '')}~{res.get('end_date', '')} · "
+                f"份额 {res.get('share_ok', 0)}/{res.get('codes', 0)} 只")
+        else:
+            self._as_of_date = prev
+            self.refresh_page()
+            self._set_tabs_meta("历史回补未取得份额数据，请查看来源或稍后重试")
+        self._update_history_button()
+
+    def _on_backfill_failed(self, reason: str) -> None:
+        self._backfill_worker = None
+        self._pending_backfill_date = ""
+        self._backfill_prev_date = None
+        self._set_history_busy(False)
+        self._update_history_button()
+        self._set_tabs_meta(f"历史回补失败：{reason}")
 
     def _set_tabs_meta(self, text: str) -> None:
         t = theme_tokens()
@@ -630,6 +742,12 @@ class EtfFlowView(QWidget):
     def start_refresh(self) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
+        if self._backfill_worker is not None and self._backfill_worker.isRunning():
+            return
+        # 用户决定：刷新直接退出历史回看并拉最新
+        if self._as_of_date is not None:
+            self._as_of_date = None
+            self.refresh_page()
         self.btn_refresh.setEnabled(False)
         self.btn_refresh.setText("刷新中…")
         self._set_tabs_meta("正在刷新数据…")
@@ -666,9 +784,17 @@ class EtfFlowView(QWidget):
             self._worker.cancel()
             self._worker.wait(3000)
 
+    def cancel_backfill(self) -> None:
+        if self._backfill_worker is not None and self._backfill_worker.isRunning():
+            self._backfill_worker.cancel()
+            self._backfill_worker.wait(3000)
+            self._backfill_worker = None
+
     def closeEvent(self, event) -> None:  # noqa: N802
         self.cancel_refresh()
+        self.cancel_backfill()
         super().closeEvent(event)
 
     def shutdown(self) -> None:
         self.cancel_refresh()
+        self.cancel_backfill()
