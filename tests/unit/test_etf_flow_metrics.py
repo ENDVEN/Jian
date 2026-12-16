@@ -9,10 +9,11 @@ from unittest import mock
 import pandas as pd
 
 from config import settings
-from core.etf_flow_metrics import (METRICS, SIGNAL_V1, available_overview_dates,
-                                   compute_overview, get_metric,
-                                   metric_registry_snapshot, resolve_history_date,
-                                   score_signal_v1)
+from core.etf_flow_metrics import (METRICS, SIGNAL_V1, SIGNAL_V2, SIGNAL_V3,
+                                   available_overview_dates, compute_overview,
+                                   get_metric, metric_registry_snapshot,
+                                   resolve_history_date, score_signal_v1,
+                                   score_signal_v2, score_signal_v3)
 from core.etf_flow_state import EtfFlowFilterState
 from data.etf_flow_contracts import (DEFAULT_POOL, default_pool,
                                      normalize_pool)
@@ -107,6 +108,14 @@ class TestStateAndRegistry(unittest.TestCase):
         self.assertEqual(EtfFlowFilterState().lookback_days, 120)
         self.assertEqual(EtfFlowFilterState.from_dict({"lookback_days": 45}).lookback_days, 120)
         self.assertEqual(EtfFlowFilterState.from_dict({"lookback_days": 200}).lookback_days, 200)
+        # 评分 v3：默认七态；旧偏好 v1/v2 自动迁移
+        self.assertEqual(EtfFlowFilterState().signal_version, "signal_v3")
+        self.assertEqual(EtfFlowFilterState.from_dict(
+            {"signal_version": "signal_v1"}).signal_version, "signal_v3")
+        self.assertEqual(EtfFlowFilterState.from_dict(
+            {"signal_version": "signal_v2"}).signal_version, "signal_v3")
+        self.assertEqual(EtfFlowFilterState.from_dict(
+            {"signal_version": "bad"}).signal_version, "signal_v3")
 
     def test_metric_registry(self):
         self.assertIn("volume_ratio_20d", METRICS)
@@ -114,6 +123,124 @@ class TestStateAndRegistry(unittest.TestCase):
         self.assertIsNone(get_metric("nope"))
         snap = metric_registry_snapshot()
         self.assertTrue(any(x["id"] == "signal_score" for x in snap))
+
+    def test_signal_v2_four_states(self):
+        # 1) 大额净赎回：必须识别为离场（对应用户截图场景）
+        exit_sig = score_signal_v2(
+            vol_ratio=3.46, f_ratio=-0.719, p20_ratio=0.43,
+            persistence=0, breadth=0.0, weighted_pct=-0.40,
+            outflow_persistence=5, outflow_breadth=1.0,
+        )
+        self.assertEqual(exit_sig["state"], "exit")
+        self.assertIn("疑似离场", exit_sig["verdict"])
+        self.assertGreaterEqual(exit_sig["score"], 60.0)
+        self.assertLessEqual(exit_sig["score"], 75.0)
+        self.assertIn("no_20d_outflow", exit_sig["caps"])
+
+        # 2) 持续赎回：离场强信号
+        strong_exit = score_signal_v2(
+            vol_ratio=2.0, f_ratio=-0.08, p20_ratio=-0.10,
+            persistence=0, breadth=0.0, weighted_pct=-2.0,
+            outflow_persistence=5, outflow_breadth=1.0,
+        )
+        self.assertEqual(strong_exit["state"], "exit")
+        self.assertGreaterEqual(strong_exit["score"], 80.0)
+
+        # 3) 放量 + 份额净变化很小 + 振幅大：腾挪/做T
+        turn = score_signal_v2(
+            vol_ratio=2.0, f_ratio=0.005, p20_ratio=0.01,
+            persistence=0, breadth=0.4, weighted_pct=0.1,
+            outflow_persistence=0, outflow_breadth=0.3,
+            amplitude_pct=2.2, active_ratio=0.01,
+        )
+        self.assertEqual(turn["state"], "turnover")
+        self.assertIn("腾挪", turn["verdict"])
+        self.assertGreaterEqual(turn["score"], 60.0)
+
+        # 4) 放量 + 真实净申购：进场
+        entry = score_signal_v2(
+            vol_ratio=2.2, f_ratio=0.08, p20_ratio=0.12,
+            persistence=4, breadth=0.8, weighted_pct=-1.0,
+            outflow_persistence=0, outflow_breadth=0.1,
+        )
+        self.assertEqual(entry["state"], "entry")
+        self.assertIn("疑似进场", entry["verdict"])
+        self.assertGreater(entry["entry_score"], entry["exit_score"])
+
+        # 5) 无方向、无放量、无振幅：中性
+        quiet = score_signal_v2(
+            vol_ratio=0.6, f_ratio=0.0, p20_ratio=0.0,
+            persistence=0, breadth=0.0, weighted_pct=0.2,
+            amplitude_pct=0.2, active_ratio=0.01,
+        )
+        self.assertEqual(quiet["state"], "neutral")
+        self.assertLessEqual(quiet["score"], 35.0)
+
+    def test_signal_v3_seven_states(self):
+        # 1) 明确离场：中等门槛下大额赎回直接进 88+
+        exit_sig = score_signal_v3(
+            vol_ratio=3.46, f_ratio=-0.719, p20_ratio=0.43,
+            persistence=0, breadth=0.0, weighted_pct=-0.40,
+            outflow_persistence=5, outflow_breadth=1.0,
+        )
+        self.assertEqual(exit_sig["state"], "exit_strong")
+        self.assertIn("明确离场", exit_sig["verdict"])
+        self.assertGreaterEqual(exit_sig["score"], 88.0)
+
+        # 2) 明确进场：放量 + 大比例净申购 + 广度
+        entry_sig = score_signal_v3(
+            vol_ratio=2.2, f_ratio=0.08, p20_ratio=0.12,
+            persistence=4, breadth=0.8, weighted_pct=-1.0,
+            outflow_persistence=0, outflow_breadth=0.1,
+        )
+        self.assertEqual(entry_sig["state"], "entry_strong")
+        self.assertIn("明确进场", entry_sig["verdict"])
+        self.assertGreaterEqual(entry_sig["score"], 88.0)
+
+        # 3) 疑似离场：有放量但不够强
+        watch = score_signal_v3(
+            vol_ratio=1.5, f_ratio=-0.04, p20_ratio=-0.01,
+            persistence=0, breadth=0.0, weighted_pct=-0.3,
+            outflow_persistence=2, outflow_breadth=0.3,
+        )
+        self.assertEqual(watch["state"], "exit_watch")
+        self.assertIn("疑似离场", watch["verdict"])
+        self.assertTrue(58.0 <= watch["score"] <= 87.0)
+
+        # 4) 腾挪/做T：份额净变化小 + 放量 + 振幅
+        turn = score_signal_v3(
+            vol_ratio=1.8, f_ratio=0.01, p20_ratio=0.0,
+            persistence=0, breadth=0.0, weighted_pct=0.1,
+            amplitude_pct=1.2, active_ratio=0.01,
+        )
+        self.assertEqual(turn["state"], "turnover")
+        self.assertIn("腾挪", turn["verdict"])
+        self.assertGreaterEqual(turn["score"], 60.0)
+
+        # 5) 低置信腾挪：无振幅但有主动对冲
+        turn_low = score_signal_v3(
+            vol_ratio=1.8, f_ratio=0.01, p20_ratio=0.0,
+            persistence=0, breadth=0.0, weighted_pct=0.0,
+            amplitude_pct=None, active_ratio=0.01,
+        )
+        self.assertEqual(turn_low["state"], "turnover")
+        self.assertIn("turnover_low_conf", turn_low["caps"])
+
+        # 6) 常规申赎：有申赎但缺乏放量/广度
+        normal = score_signal_v3(
+            vol_ratio=1.1, f_ratio=0.015, p20_ratio=0.01,
+            persistence=1, breadth=0.2, weighted_pct=0.0,
+        )
+        self.assertEqual(normal["state"], "normal")
+        self.assertLessEqual(normal["score"], 55.0)
+
+        # 7) 中性：无方向
+        neutral = score_signal_v3(
+            vol_ratio=0.6, f_ratio=0.0, p20_ratio=0.0,
+            persistence=0, breadth=0.0, weighted_pct=0.2,
+        )
+        self.assertEqual(neutral["state"], "neutral")
+        self.assertLessEqual(neutral["score"], 24.0)
 
     def test_view_registry_m1_visible(self):
         from ui.widgets.etf_flow_specs import VIEW_SPECS, view_spec, visible_views
@@ -212,7 +339,7 @@ class TestComputeOverview(unittest.TestCase):
         self.assertEqual(sm["persistence"], 5)
         self.assertAlmostEqual(sm["breadth_flow"], 1.0)
         sig = ov["signal"]
-        self.assertIn(sig["verdict"], ("明显动向", "强信号"))
+        self.assertIn("强信号", sig["verdict"])
         self.assertEqual(len(ov["rank_volume"]), 2)
         self.assertEqual(ov["rank_volume"][0]["symbol"], "510300")
         self.assertEqual(len(ov["rank_flow"]), 2)
@@ -222,6 +349,25 @@ class TestComputeOverview(unittest.TestCase):
         self.assertEqual(ext["net_subscription_yi"], 0.0)  # 份额不变 = 0，不是缺失
         # extended 不参与核心评分与榜单
         self.assertNotIn("588000", [x["symbol"] for x in ov["rank_flow"]])
+
+    def test_overview_v3_state_and_amplitude(self):
+        pool, daily, shares, quotes = self._build()
+        daily_hl = {}
+        for code, df in daily.items():
+            df2 = df.copy()
+            df2["high"] = df2["close"] * 1.01
+            df2["low"] = df2["close"] * 0.99
+            daily_hl[code] = df2
+        ov = compute_overview(pool, daily_hl, shares, quotes)
+        sig = ov["signal"]
+        self.assertEqual(sig["rule_version"], "signal_v3")
+        self.assertEqual(sig["state"], "entry_strong")
+        self.assertIn("明确进场", sig["verdict"])
+        self.assertGreaterEqual(sig["score"], 88.0)
+        self.assertIsNotNone(ov["summary"]["avg_amplitude_pct"])
+        self.assertGreater(ov["summary"]["avg_amplitude_pct"], 0)
+        self.assertIn("outflow_persistence", ov["summary"])
+        self.assertIn("breadth_outflow", ov["summary"])
 
     def test_szse_lag_uses_common_date_and_note(self):
         pool, daily, shares, quotes = self._build(lag_szse=True)
@@ -386,6 +532,7 @@ class TestRefreshService(unittest.TestCase):
             self.assertTrue(ov["ok"])
             self.assertEqual(ov["target_date"], dates[-1])
             self.assertEqual(ov["summary"]["net_subscription_yi"], 4.0)
+            self.assertEqual(ov["signal"]["state"], "normal")
             receipts = load_source_receipts()
             self.assertEqual(receipts["sse_share"]["status"], "ok")
             self.assertEqual(receipts["tencent_quote"]["rows"], 1)

@@ -64,6 +64,16 @@ def tone_color(tone: str, tokens: ThemeTokens | None = None) -> str:
         "mild": t.tone_mild,
         "strong": t.tone_strong,
         "very_strong": t.tone_very,
+        # signal_v3 七态语义色
+        "entry": t.positive,            # v2 兼容
+        "exit": t.negative,             # v2 兼容
+        "entry_strong": t.positive,     # 明确进场：绿
+        "exit_strong": t.negative,      # 明确离场：红
+        "entry_watch": t.watch_entry,   # 疑似进场：青蓝
+        "exit_watch": t.watch_exit,     # 疑似离场：琥珀
+        "turnover": t.accent,           # 腾挪/做T：钴蓝
+        "normal": t.normal_flow,        # 常规申赎：石板灰
+        "neutral": t.muted,
     }.get(str(tone or "idle"), t.tone_idle)
 
 
@@ -102,6 +112,7 @@ QLabel#EtfNote {{ font-size: 11px; color: {c['faint']}; }}
 QLabel#EtfEmpty {{ font-size: 12px; color: {c['muted']}; padding: 18px; }}
 QLabel#EtfGaugeLabel {{ font-size: 11px; color: {c['muted']}; font-weight: 600; }}
 QLabel#EtfGaugeFoot {{ font-size: 10.5px; color: {c['faint']}; }}
+QLabel#EtfStateChip {{ font-size: 10.5px; font-weight: 600; border-radius: 9px; padding: 2px 7px; }}
 QLabel#EtfCompName {{ font-size: 11px; color: {c['muted']}; font-weight: 600; }}
 QLabel#EtfCompVal {{ font-size: 14px; font-weight: 700; color: {c['text']}; }}
 QLabel#EtfCompSub {{ font-size: 10px; color: {c['faint']}; }}

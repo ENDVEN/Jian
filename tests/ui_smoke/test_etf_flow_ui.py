@@ -111,7 +111,11 @@ class TestEtfFlowUI(unittest.TestCase):
         self.assertLessEqual(score_rect.bottom(), sub_rect.top())
         self.assertGreater(score_rect.top(), 0)
         self.assertLess(sub_rect.bottom(), view.gauge.height())
-        self.assertEqual(view.lbl_verdict.text(), "小幅异动")
+        self.assertEqual(view.lbl_verdict.text(), "常规净申购 · 常规")
+        sig = view._overview.get("signal") or {}
+        self.assertEqual(sig.get("state"), "normal")
+        self.assertEqual(sig.get("flow_direction"), "in")
+        self.assertEqual(view.lbl_state.text(), "常规申赎")
         self.assertNotEqual(view.card_amount.lbl_value.text(), "—")
         self.assertGreater(view.rank_volume._body.count(), 0)
         self.assertGreater(view.rank_flow._body.count(), 0)

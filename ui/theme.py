@@ -42,6 +42,16 @@ class ThemeTokens:
     warning: str
     warning_soft: str
     warning_border: str
+    # signal_v3 状态色：明确进/离用 positive/negative；以下仅用于疑似/常规
+    watch_entry: str
+    watch_entry_soft: str
+    watch_entry_border: str
+    watch_exit: str
+    watch_exit_soft: str
+    watch_exit_border: str
+    normal_flow: str
+    normal_soft: str
+    normal_border: str
     # 放量热区：填充色与文字色分离（浅色 heat 对比度不足，文字用 heat_text）
     heat: str
     heat_text: str
@@ -93,6 +103,15 @@ LIGHT = ThemeTokens(
     warning="#965A00",
     warning_soft="#FFF5E0",
     warning_border="#F0D7A6",
+    watch_entry="#0F766E",
+    watch_entry_soft="#E9F6F4",
+    watch_entry_border="#B7DFD9",
+    watch_exit="#9A5B00",
+    watch_exit_soft="#FFF5E0",
+    watch_exit_border="#F0D7A6",
+    normal_flow="#475569",
+    normal_soft="#EEF2F7",
+    normal_border="#D5DDE8",
     heat="#E8590C",
     heat_text="#B8420A",
     heat_soft="#FFF1E8",
@@ -137,6 +156,15 @@ DARK = ThemeTokens(
     warning="#F5B942",
     warning_soft="rgba(245,185,66,.12)",
     warning_border="rgba(245,185,66,.34)",
+    watch_entry="#4DD0E1",
+    watch_entry_soft="rgba(77,208,225,.12)",
+    watch_entry_border="rgba(77,208,225,.34)",
+    watch_exit="#FBBF24",
+    watch_exit_soft="rgba(251,191,36,.12)",
+    watch_exit_border="rgba(251,191,36,.34)",
+    normal_flow="#9AAEC7",
+    normal_soft="rgba(154,174,199,.12)",
+    normal_border="rgba(154,174,199,.30)",
     heat="#FF9A5C",
     heat_text="#FF9A5C",
     heat_soft="rgba(255,154,92,.14)",

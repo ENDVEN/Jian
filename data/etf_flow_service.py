@@ -74,7 +74,7 @@ def load_cached_overview(pool=None, state: EtfFlowFilterState | None = None,
     """
     pool, daily_map, share_map = _load_inputs(pool)
     quotes = load_quotes()
-    version = state.signal_version if state is not None else "signal_v1"
+    version = state.signal_version if state is not None else "signal_v3"
     return compute_overview(pool, daily_map, share_map, quotes,
                             rule_version=version, as_of_date=as_of_date)
 
@@ -90,7 +90,7 @@ def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = No
     """页面用：概览 + 当前池 + 来源回执 + 可回看历史交易日。"""
     pool, daily_map, share_map = _load_inputs(pool)
     quotes = load_quotes()
-    version = state.signal_version if state is not None else "signal_v1"
+    version = state.signal_version if state is not None else "signal_v3"
     overview = compute_overview(pool, daily_map, share_map, quotes,
                                 rule_version=version, as_of_date=as_of_date)
     history_dates = available_overview_dates(pool, daily_map, share_map)

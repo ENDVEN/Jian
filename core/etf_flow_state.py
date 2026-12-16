@@ -7,10 +7,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 __all__ = ["EtfFlowFilterState", "DEFAULT_FLOW_CALIBER", "DEFAULT_SIGNAL_VERSION",
-           "DEFAULT_LOOKBACK_DAYS"]
+           "SIGNAL_VERSIONS", "DEFAULT_LOOKBACK_DAYS"]
 
 DEFAULT_FLOW_CALIBER = "share_subscription"
-DEFAULT_SIGNAL_VERSION = "signal_v1"
+DEFAULT_SIGNAL_VERSION = "signal_v3"
+SIGNAL_VERSIONS = ("signal_v1", "signal_v2", "signal_v3")
 # ★2.31 / 历史回看 B：首次刷新默认拉长约 6 个月（≈120 个交易日）
 DEFAULT_LOOKBACK_DAYS = 120
 
@@ -38,6 +39,8 @@ class EtfFlowFilterState:
         if caliber not in ("share_subscription",):
             caliber = DEFAULT_FLOW_CALIBER
         version = str(self.signal_version or DEFAULT_SIGNAL_VERSION)
+        if version not in SIGNAL_VERSIONS:
+            version = DEFAULT_SIGNAL_VERSION
         return EtfFlowFilterState(
             start_date=str(self.start_date or "")[:10],
             end_date=str(self.end_date or "")[:10],
@@ -55,6 +58,10 @@ class EtfFlowFilterState:
     def from_dict(cls, raw) -> "EtfFlowFilterState":
         if not isinstance(raw, dict):
             return cls()
+        # 旧规则 v1/v2 在偏好中迁移到 v3（七态评分）
+        raw_version = str(raw.get("signal_version") or DEFAULT_SIGNAL_VERSION)
+        if raw_version in ("signal_v1", "signal_v2"):
+            raw_version = DEFAULT_SIGNAL_VERSION
         lb = raw.get("lookback_days", DEFAULT_LOOKBACK_DAYS)
         # 旧默认 45 天迁移到新默认 120 天（历史回看 B）
         try:
@@ -68,6 +75,8 @@ class EtfFlowFilterState:
             codes=tuple(raw.get("codes") or ()),
             pool_groups=tuple(raw.get("pool_groups") or ("core", "extended", "user")),
             flow_caliber=str(raw.get("flow_caliber") or DEFAULT_FLOW_CALIBER),
-            signal_version=str(raw.get("signal_version") or DEFAULT_SIGNAL_VERSION),
+            signal_version=(raw_version
+                            if raw_version in SIGNAL_VERSIONS
+                            else DEFAULT_SIGNAL_VERSION),
             lookback_days=lb,
         ).normalized()

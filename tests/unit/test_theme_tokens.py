@@ -25,6 +25,8 @@ class TestThemeTokens(unittest.TestCase):
             ("muted", "surface"), ("faint", "surface"),
             ("accent", "surface"), ("positive", "surface"),
             ("negative", "surface"), ("heat_text", "surface"),
+            ("watch_entry", "surface"), ("watch_exit", "surface"),
+            ("normal_flow", "surface"),
         ]
         for fg, bg in pairs:
             ratio = contrast_ratio(getattr(LIGHT, fg), getattr(LIGHT, bg))
@@ -36,6 +38,8 @@ class TestThemeTokens(unittest.TestCase):
             ("muted", "surface"), ("faint", "surface"),
             ("accent", "surface"), ("positive", "surface"),
             ("negative", "surface"), ("heat_text", "surface"),
+            ("watch_entry", "surface"), ("watch_exit", "surface"),
+            ("normal_flow", "surface"),
         ]
         for fg, bg in pairs:
             ratio = contrast_ratio(getattr(DARK, fg), getattr(DARK, bg))

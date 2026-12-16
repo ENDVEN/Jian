@@ -14,7 +14,7 @@ verified: 2026-12-15
 
 - **是什么**：PyQt6 桌面单体，期货交割单复盘 + A 股/ETF/期货行情、回测、组合。两条链路几乎不交叉。
 - **技术栈**：PyQt6 · pyqtgraph · pandas · SQLite · Parquet 数据湖 · AkShare（行情源）。
-- **代码分布**（2026-12-16 实测非空行）：`ui/` ~46.0k（157 文件）· `data/` ~13.5k（63）· `core/` ~6.8k（28）· `scripts/` ~1.6k（14）· `models/` ~0.1k · `tests/` ~19.9k（57，含旧冒烟 16.4k）。
+- **代码分布**（2026-12-16 实测非空行）：`ui/` ~46.1k（157 文件）· `data/` ~13.5k（63）· `core/` ~7.2k（28）· `scripts/` ~1.6k（14）· `models/` ~0.1k · `tests/` ~20.1k（57，含旧冒烟 16.4k）。
 - **用户数据**（**不在仓库里**）：`~/.jian_data/` —— `jian_trades.db` · `preferences.json` · `portfolios.json` · `watchlist.json` · `formula_library.json` · `backtest_strategies.json` · `scan_strategies.json` · `data_lake/`（12 分区）· `etf_flow_*.json` · `logs/app.log` · `screenshots/` · `library_backups/`。
 
 ## 2. 数据流（记 4 跳就够）

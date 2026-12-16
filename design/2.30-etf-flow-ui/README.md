@@ -150,9 +150,21 @@
 5. **深色模式范围**：全局深色主题 S2-3 一起立项，但排在 DATA-PACK 之后；本期只做 token 层与国家队跟踪页 token 化，预留深色 token，不做全局切换。
 6. **管理排序入口**：移到子分类页签栏右侧（子分类 >1 时显示）。
 
+## 五、signal_v3 七态语义（2026-12-16 追加）
+
+- **明确进场**：放量 + 大比例净申购 + 广度共振 → 绿（`positive`），分数 88–100。
+- **明确离场**：放量 + 大比例净赎回 + 广度共振 → 红（`negative`），分数 88–100。
+- **疑似进场**：有净申购和放量但未达强门槛 → 青蓝（`watch_entry`），分数 58–87。
+- **疑似离场**：有净赎回和放量但未达强门槛 → 琥珀（`watch_exit`），分数 58–87。
+- **疑似腾挪/做T**：放量 + 份额净变化小 + 振幅/主动对冲 → 钴蓝（`accent`），分数 60–85。
+- **常规申赎**：有申赎但缺乏放量/广度共振 → 石板灰（`normal_flow`），分数 25–55。
+- **中性**：无方向性份额流动且未达到腾挪阈值 → 灰（`muted`），分数 0–24。
+- 红绿只给明确大动作；疑似/常规/腾挪使用独立颜色。
+- 仪表环色、结论文字、状态 chip、分项卡均随状态切换；封顶/门槛原因继续单独 chip 显示。
+
 ## 当前状态
 
-- 设计语言已确认（2026-12-16）；**已按样式稿重做 Qt 页面（工作区，未提交，待实机验收）**。
+- 设计语言已确认（2026-12-16）；**已按样式稿重做 Qt 页面，并加入 signal_v3 七态评分（工作区，未提交，待实机验收）**。
 - Qt 落点：`ui/theme.py`（浅/深 token）；`ui/widgets/etf_flow_parts.py`（token QSS/仪表/满宽榜/指标卡/分项卡）；`ui/widgets/etf_flow_table.py`（`QTableView + EtfFlowTableModel + EtfFlowDelegate + EtfHeaderView`）；`ui/views/etf_flow.py`（新页头/概览/成分明细/来源卡片）；`ui/views/trading_system.py`（删外层大标题，单子分类隐藏页签栏，管理排序移到页签栏右侧且 >1 才显示）；`ui/dialogs/etf_flow_pool.py`（token 化）。
 - 深色：已预留 `ui/theme.py` 两套 token 与 `apply_theme()`；全局切换与旧页面迁移按 `docs/plans/active/THEME-DARK.md` 排在 DATA-PACK 之后。
-- 测试：unit 254 / integration 3 / ui_smoke 33 / smoke_boot 8 / chart 1080 / overlay 1291 全绿；`check_docs.py` 通过。
+- 测试：unit 260 / integration 3 / ui_smoke 34 / smoke_boot 8 / chart 1080 / overlay 1291 全绿；`check_docs.py` 通过。

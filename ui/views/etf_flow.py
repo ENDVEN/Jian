@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout,
                              QLabel, QLineEdit, QPushButton, QScrollArea,
                              QSizePolicy, QTabWidget, QVBoxLayout, QWidget)
 
-from core.etf_flow_metrics import SIGNAL_V1
+from core.etf_flow_metrics import SIGNAL_V3
 from core.etf_flow_state import EtfFlowFilterState
 from core.preferences import preferences
 from data.etf_flow_service import load_pool_overview_and_meta
@@ -84,7 +84,7 @@ class EtfFlowView(QWidget):
         self._detail_group = "all"
         self._detail_query = ""
         self._source_cards: list[QWidget] = []
-        self._base_meta = f"规则 {SIGNAL_V1['version']} · 0–100 · 推测标签"
+        self._base_meta = f"规则 {SIGNAL_V3['version']} · 0–100 · 七态 · 推测标签"
         self._build()
         self.refresh_page()
 
@@ -192,7 +192,7 @@ class EtfFlowView(QWidget):
         gcol.addWidget(self.lbl_gauge)
         self.gauge = SignalGauge()
         gcol.addWidget(self.gauge, 0, Qt.AlignmentFlag.AlignHCenter)
-        self.lbl_gauge_foot = QLabel(f"规则 {SIGNAL_V1['version']}")
+        self.lbl_gauge_foot = QLabel(f"规则 {SIGNAL_V3['version']} · 七态")
         self.lbl_gauge_foot.setObjectName("EtfGaugeFoot")
         self.lbl_gauge_foot.setAlignment(Qt.AlignmentFlag.AlignCenter)
         gcol.addWidget(self.lbl_gauge_foot)
@@ -206,6 +206,9 @@ class EtfFlowView(QWidget):
         self.lbl_verdict = QLabel("数据不足")
         self.lbl_verdict.setObjectName("EtfVerdict")
         vline.addWidget(self.lbl_verdict)
+        self.lbl_state = QLabel("方向不明")
+        self.lbl_state.setObjectName("EtfStateChip")
+        vline.addWidget(self.lbl_state)
         self.lbl_spec = make_chip("推测标签 · 非官方持仓", "normal")
         vline.addWidget(self.lbl_spec)
         vline.addStretch(1)
@@ -464,18 +467,51 @@ class EtfFlowView(QWidget):
         # Hero
         score = sig.get("score")
         tone = sig.get("tone") or "idle"
+        state = str(sig.get("state") or "neutral")
         self.gauge.set_data(score, tone)
         self.lbl_verdict.setText(str(sig.get("verdict") or "数据不足"))
         self.lbl_verdict.setStyleSheet(f"color:{qss_color(tone_color(tone, t))};")
+        state_text, state_soft, state_border, state_fg = {
+            "entry_strong": ("明确进场", t.positive_soft, t.positive_border, t.positive),
+            "exit_strong": ("明确离场", t.negative_soft, t.negative_border, t.negative),
+            "entry_watch": ("疑似进场", t.watch_entry_soft, t.watch_entry_border, t.watch_entry),
+            "exit_watch": ("疑似离场", t.watch_exit_soft, t.watch_exit_border, t.watch_exit),
+            "turnover": ("疑似腾挪/做T", t.accent_soft, t.accent_border, t.accent),
+            "normal": ("常规申赎", t.normal_soft, t.normal_border, t.normal_flow),
+            "neutral": ("方向不明", t.surface_alt, t.border, t.muted),
+            # v2 兼容
+            "entry": ("疑似进场", t.watch_entry_soft, t.watch_entry_border, t.watch_entry),
+            "exit": ("疑似离场", t.watch_exit_soft, t.watch_exit_border, t.watch_exit),
+        }.get(state, ("方向不明", t.surface_alt, t.border, t.muted))
+        self.lbl_state.setText(state_text)
+        self.lbl_state.setStyleSheet(
+            f"background:{qss_color(state_soft)}; border:1px solid {qss_color(state_border)};"
+            f" color:{qss_color(state_fg)};")
         desc = str(sig.get("desc") or ov.get("reason") or "尚未抓取数据")
         self.lbl_desc.setText(desc)
         comp = sig.get("components") or {}
-        comp_specs = (
-            ("V", "V 放量", "20%", t.accent),
-            ("F", "F 当日净申购", "30%", t.positive),
-            ("P", "P 持续广度", "30%", t.positive),
-            ("C", "C 逆势承接", "20%", t.accent),
-        )
+        exit_states = {"exit_strong", "exit_watch", "exit", "normal_out"}
+        if state in exit_states or (state == "normal" and sig.get("flow_direction") == "out"):
+            comp_specs = (
+                ("V", "V 放量", "30%", t.accent),
+                ("F", "F 当日净赎回", "40%", t.negative),
+                ("P", "P 广度持续", "20%", t.negative),
+                ("C", "C 方向确认", "10%", t.accent),
+            )
+        elif state == "turnover":
+            comp_specs = (
+                ("V", "V 放量", "30%", t.accent),
+                ("F", "T 腾挪强度", "30%", t.accent),
+                ("P", "A 日内振幅", "25%", t.heat),
+                ("C", "Q 主动对冲", "15%", t.accent),
+            )
+        else:
+            comp_specs = (
+                ("V", "V 放量", "30%", t.accent),
+                ("F", "F 当日净申购", "40%", t.positive),
+                ("P", "P 广度持续", "20%", t.positive),
+                ("C", "C 逆势承接", "10%", t.accent),
+            )
         for key, name, weight, color in comp_specs:
             val = float(comp.get(key, 0) or 0)
             self.comp_cards[key].set_data(
