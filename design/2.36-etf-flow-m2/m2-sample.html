@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>国家队跟踪 · M2 样式样例 v2</title>
+<style>
+:root{
+  --bg:#EEF2F7; --surface:#FFFFFF; --surface-alt:#F5F8FC;
+  --border:#D5DEEB; --border-strong:#B8C4D6;
+  --text:#0B1220; --text-secondary:#2F3B4D; --muted:#4B5A70; --faint:#5F6F84;
+  --accent:#24458A; --accent-hover:#1B3670; --accent-soft:#E5ECF8; --accent-border:#AFC2E4;
+  --positive:#0B6B4B; --positive-strong:#07553B; --positive-soft:#DDF3E9; --positive-border:#8FD0B7;
+  --negative:#B42318; --negative-strong:#8F1B12; --negative-soft:#FCE5E3; --negative-border:#F0ABA4;
+  --warning:#8A5300; --warning-soft:#FAF1DD; --warning-border:#E8D2A6;
+  --track:#E1E8F1; --table-head:#F3F6FB;
+  --shadow:0 1px 2px rgba(11,18,32,.06),0 4px 12px rgba(11,18,32,.04);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text); min-height:100vh; font-size:13px;
+  font-family:"Noto Sans CJK SC","Source Han Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:0 18px 46px}
+.page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;padding:24px 0 14px}
+.eyebrow{font-size:11.5px;font-weight:600;color:var(--muted);letter-spacing:.02em;margin-bottom:4px}
+h1{font-size:24px;font-weight:800;margin:0;letter-spacing:-.01em}
+.sub{font-size:12.5px;color:var(--muted);line-height:1.65;margin:6px 0 0;max-width:780px}
+.head-meta{display:flex;gap:6px;flex-wrap:wrap;padding-bottom:4px}
+.pill{display:inline-flex;align-items:center;justify-content:center;height:26px;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:0 10px;font-size:11.5px;font-weight:600;color:var(--text-secondary);white-space:nowrap}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--border);margin-bottom:16px;flex-wrap:wrap}
+.tab{display:inline-flex;align-items:center;justify-content:center;height:40px;appearance:none;border:0;background:transparent;padding:0 16px;border-radius:9px 9px 0 0;cursor:pointer;
+  font-size:13.5px;font-weight:700;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-1px;line-height:1}
+.tab:hover{color:var(--accent);background:var(--surface-alt)}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent);background:var(--accent-soft)}
+.panel{display:none}
+.panel.active{display:block}
+.kpi-grid{display:grid;gap:12px;margin-bottom:12px}
+.kpi-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.kpi{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);border-top:3px solid var(--border)}
+.kpi.tone-accent{border-top-color:var(--accent)}
+.kpi.tone-positive{border-top-color:var(--positive)}
+.kpi.tone-negative{border-top-color:var(--negative)}
+.kpi-label{font-size:12px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;line-height:1.3}
+.kpi-value{font-size:30px;font-weight:800;line-height:1.2;margin-top:6px;letter-spacing:-.02em;font-variant-numeric:tabular-nums;min-height:38px;display:flex;align-items:baseline;gap:4px;white-space:nowrap}
+.kpi-value small{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:0}
+.kpi-value.pos{color:var(--positive)}
+.kpi-value.neg{color:var(--negative)}
+.kpi-foot{font-size:11.5px;color:var(--faint);margin-top:auto;padding-top:6px;line-height:1.5}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow);margin-bottom:12px}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.card-title{font-size:15px;font-weight:800;line-height:1.3}
+.card-sub{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chip{display:inline-flex;align-items:center;justify-content:center;height:26px;background:var(--surface-alt);border:1px solid var(--border);border-radius:999px;padding:0 10px;font-size:11.5px;font-weight:600;color:var(--text-secondary);white-space:nowrap}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0 8px}
+.seg{display:inline-flex;background:var(--surface-alt);border:1px solid var(--border);border-radius:9px;padding:2px;gap:2px}
+.seg-btn{display:inline-flex;align-items:center;justify-content:center;height:26px;appearance:none;border:0;background:transparent;padding:0 11px;font-size:12px;font-weight:600;color:var(--muted);border-radius:7px;cursor:pointer;line-height:1}
+.seg-btn:hover{color:var(--text)}
+.seg-btn.active{background:var(--surface);color:var(--accent);font-weight:700;box-shadow:0 1px 2px rgba(11,18,32,.1)}
+.btn-ghost{display:inline-flex;align-items:center;justify-content:center;height:28px;appearance:none;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:0 10px;font-size:12px;font-weight:600;color:var(--text-secondary);cursor:pointer;line-height:1}
+.btn-ghost:hover{border-color:var(--accent-border);color:var(--accent)}
+.legend{display:flex;gap:8px 16px;flex-wrap:wrap;margin:8px 0 4px;min-height:22px;align-items:center}
+.legend-item{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer;user-select:none;line-height:1.2}
+.legend-item.off{opacity:.32;text-decoration:line-through}
+.legend-item svg{display:block;flex:none}
+.legend-val{font-weight:800;font-variant-numeric:tabular-nums}
+.readout{min-height:22px;font-size:12px;color:var(--text-secondary);margin:3px 0 2px;line-height:1.5;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+.readout b{font-weight:700;color:var(--text)}
+.chart-box{width:100%;margin-top:2px}
+.chart-box svg{display:block;width:100%;height:auto;overflow:visible}
+.note{font-size:11.5px;color:var(--faint);line-height:1.65;margin-top:10px;border-top:1px solid var(--border);padding-top:9px}
+.group-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:6px 0 2px;font-size:12px;color:var(--muted)}
+.group-panel{margin:10px 0 8px;padding:12px 12px 6px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt);display:none}
+.group-panel.open{display:block}
+.gm-head-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.gm-head-row b{font-size:13px;color:var(--text)}
+.gm-hint{font-size:11.5px;color:var(--faint);margin-left:8px}
+.gm-actions{display:flex;gap:6px;flex-wrap:wrap}
+.gm-row{border-top:1px solid var(--border);padding:9px 0}
+.gm-row-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.gm-name{height:28px;border:1px solid var(--border);border-radius:7px;background:var(--surface);padding:0 8px;font-size:12px;font-weight:700;color:var(--text);min-width:150px}
+.gm-count{font-size:11.5px;color:var(--faint)}
+.gm-del{margin-left:auto;height:24px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--muted);font-size:11px;padding:0 8px;cursor:pointer}
+.gm-del:hover{border-color:var(--negative-border);color:var(--negative)}
+.gm-codes{display:flex;gap:5px;flex-wrap:wrap}
+.code-chip{height:24px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--muted);font-size:11px;font-weight:600;padding:0 7px;cursor:pointer;font-variant-numeric:tabular-nums;line-height:1}
+.code-chip:hover{border-color:var(--accent-border);color:var(--accent)}
+.code-chip.on{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent);font-weight:700}
+.summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.summary-card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);border-top:3px solid var(--border)}
+.summary-card.tone-accent{border-top-color:var(--accent)}
+.summary-card.tone-positive{border-top-color:var(--positive)}
+.summary-card.tone-negative{border-top-color:var(--negative)}
+.summary-label{font-size:12px;font-weight:600;color:var(--muted);line-height:1.3}
+.summary-value{font-size:27px;font-weight:800;margin-top:6px;line-height:1.2;min-height:36px;display:flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.02em}
+.summary-value small{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:0}
+.summary-value.pos{color:var(--positive)}
+.summary-value.neg{color:var(--negative)}
+.summary-value.att-value{display:flex;align-items:center;min-height:36px;margin-top:4px}
+.summary-foot{font-size:11.5px;color:var(--faint);margin-top:auto;padding-top:6px;line-height:1.5}
+.attitude{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:0 12px;border-radius:999px;font-size:14px;font-weight:800;border:1px solid var(--border);line-height:1}
+.attitude.positive{color:var(--positive);background:var(--positive-soft);border-color:var(--positive-border)}
+.attitude.negative{color:var(--negative);background:var(--negative-soft);border-color:var(--negative-border)}
+.attitude.neutral{color:var(--muted);background:var(--surface-alt)}
+.ratio-meter{position:relative;height:8px;background:var(--track);border-radius:4px;margin-top:8px;overflow:hidden}
+.ratio-meter .zero{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--border-strong);z-index:2}
+.ratio-meter .fill{position:absolute;top:0;bottom:0;border-radius:4px}
+.table-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:2px 0 8px;font-size:11.5px;color:var(--muted)}
+.tl-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.tl-swatch{display:inline-block;width:10px;height:10px;border-radius:3px}
+.table-wrap{overflow-x:auto}
+table.data-table{width:100%;border-collapse:collapse;table-layout:auto}
+.data-table th{font-size:11.5px;font-weight:700;color:var(--faint);text-align:left;padding:9px 8px;border-bottom:2px solid var(--border);white-space:nowrap;background:var(--table-head);letter-spacing:.01em}
+.data-table th:first-child{border-radius:7px 0 0 7px;padding-left:10px}
+.data-table th:last-child{border-radius:0 7px 7px 0;padding-right:10px}
+.data-table td{font-size:13px;padding:8px 8px;border-bottom:1px solid #E8EEF5;color:var(--text-secondary);white-space:nowrap;vertical-align:middle;height:36px}
+.data-table td:first-child{padding-left:10px}
+.data-table td:last-child{padding-right:10px}
+.data-table tbody tr:hover{background:var(--surface-alt)}
+.data-table tbody tr.latest{background:#F4F8FE}
+.data-table tbody tr:last-child td{border-bottom:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.date-cell{font-weight:700;color:var(--text);width:118px}
+.tag-latest{display:inline-flex;align-items:center;height:18px;padding:0 5px;border-radius:4px;font-size:10px;font-weight:700;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-border);margin-left:6px;vertical-align:middle;line-height:1}
+.pos{color:var(--positive)!important}
+.neg{color:var(--negative)!important}
+.amt-wrap{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:210px}
+.amt-track{width:120px;height:8px;background:var(--track);border-radius:4px;overflow:hidden;flex:none}
+.amt-track i{display:block;height:100%;background:#9DB7E0;border-radius:4px}
+.amt-val{font-weight:700;color:var(--text);min-width:82px;text-align:right}
+.net-wrap{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.net-arrow{font-size:10px;line-height:1;font-weight:700}
+.net-val{font-size:14px;font-weight:800;min-width:86px;text-align:right}
+.net-track{width:58px;height:7px;background:var(--track);border-radius:4px;overflow:hidden;flex:none}
+.net-track i{display:block;height:100%;border-radius:4px}
+.net-track i.pos{background:var(--positive)}
+.net-track i.neg{background:var(--negative)}
+.ratio-pill{display:inline-flex;align-items:center;justify-content:center;height:26px;min-width:74px;padding:0 8px;border-radius:7px;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.ratio-pill.hot-pos{background:var(--positive-soft);border:1px solid var(--positive-border)}
+.ratio-pill.hot-neg{background:var(--negative-soft);border:1px solid var(--negative-border)}
+.foot{margin-top:18px;border-top:1px solid var(--border);padding-top:12px;font-size:11.5px;color:var(--faint);line-height:1.7}
+.foot b{color:var(--muted);font-weight:700}
+@media (max-width:900px){
+  .kpi-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:620px){
+  .kpi-grid.three,.summary-grid{grid-template-columns:1fr}
+  .amt-track{width:64px}
+  .net-track{display:none}
+  .amt-wrap{min-width:0}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page-head">
+    <div>
+      <div class="eyebrow">交易系统 / 国家队跟踪 · M2 样式样例 v2（评估用）</div>
+      <h1>资金结构 · 资金走势</h1>
+      <p class="sub">v2 重设计：加强数据对比度与视觉引导（大数字、方向箭头、语义色、强弱条、行内热度），修正字体居中与表格对齐；② 资金走势保留归一化份额 + 可编辑分组构成；④ 估值量价、⑤ 历史研究已整体移除。</p>
+    </div>
+    <div class="head-meta">
+      <span class="pill">数据日 2026-12-15</span>
+      <span class="pill">样例评估用 · 非最终实现</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab" data-tab="trend">② 资金走势</button>
+    <button class="tab active" data-tab="structure">③ 资金结构 · 20日全景</button>
+  </nav>
+
+  <main>
+    <section id="panel-structure" class="panel active">
+      <div class="summary-grid">
+        <div class="summary-card tone-accent" id="cardCumAmt">
+          <div class="summary-label">20 日合计成交额</div>
+          <div class="summary-value"><span id="cumAmt">—</span><small>亿</small></div>
+          <div class="summary-foot" id="cumAmtFoot">—</div>
+        </div>
+        <div class="summary-card tone-positive" id="cardCumNet">
+          <div class="summary-label">20 日净申购（主口径）</div>
+          <div class="summary-value" id="cumNet">—</div>
+          <div class="summary-foot">份额净申购 =（期末份额−期初份额）×净值</div>
+        </div>
+        <div class="summary-card tone-positive" id="cardCumRatio">
+          <div class="summary-label">占成交额</div>
+          <div class="summary-value" id="cumRatio">—</div>
+          <div class="ratio-meter"><span class="zero"></span><i class="fill" id="cumRatioFill" style="left:50%;width:0"></i></div>
+          <div class="summary-foot">20 日净申购 ÷ 20 日成交额（中线=0）</div>
+        </div>
+        <div class="summary-card tone-positive" id="cardCumAtt">
+          <div class="summary-label">资金态度</div>
+          <div class="summary-value att-value"><span class="attitude" id="cumAttitude">—</span></div>
+          <div class="summary-foot">按 20 日占比分档（示例阈值）</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">近 20 日资金全景</div>
+            <div class="card-sub">最近 20 个交易日累计 · 20 只核心宽基</div>
+          </div>
+          <span class="chip">最新在上</span>
+        </div>
+        <div class="table-legend">
+          <span class="tl-item"><i class="tl-swatch" style="background:var(--positive)"></i>净申购（绿）</span>
+          <span class="tl-item"><i class="tl-swatch" style="background:var(--negative)"></i>净赎回（红）</span>
+          <span class="tl-item"><i class="tl-swatch" style="background:#9DB7E0"></i>条形 = 成交额相对大小</span>
+          <span class="tl-item"><i class="tl-swatch" style="background:var(--positive-soft);border:1px solid var(--positive-border)"></i>占比 ≥ 20% 高亮</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>日期</th><th class="num">合计成交额</th><th class="num">净申购</th><th class="num">占比</th></tr>
+            </thead>
+            <tbody id="cumBody"></tbody>
+          </table>
+        </div>
+        <div class="note">口径：成交额取日 K 汇总；资金取份额净申购＝（期末份额−期初份额）×净值（缺净值用收盘价并标注 close_fallback）。主动净买入＝（外盘−内盘）×100 份 × 现价，仅最新交易日可得，不进入 20 日历史表。颜色约定：绿=净申购、红=净赎回。</div>
+      </div>
+    </section>
+
+    <section id="panel-trend" class="panel">
+      <div class="kpi-grid three">
+        <div class="kpi tone-positive" id="cardTrendNet">
+          <div class="kpi-label">区间累计净申购</div>
+          <div class="kpi-value" id="trendNet">—</div>
+          <div class="kpi-foot" id="trendNetFoot">—</div>
+        </div>
+        <div class="kpi tone-accent" id="cardTrendAmt">
+          <div class="kpi-label">区间合计成交额</div>
+          <div class="kpi-value"><span id="trendAmt">—</span><small>亿</small></div>
+          <div class="kpi-foot" id="trendAmtFoot">—</div>
+        </div>
+        <div class="kpi tone-positive" id="cardTrendShare">
+          <div class="kpi-label">核心池份额变化</div>
+          <div class="kpi-value" id="trendShare">—</div>
+          <div class="kpi-foot" id="trendShareFoot">—</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">多组归一化份额走势</div>
+            <div class="card-sub">基期=100 · 分组构成可编辑 · 图例点选隐藏 · 悬停看读数</div>
+          </div>
+          <div class="chips">
+            <span class="chip" id="trendRangeChip">—</span>
+            <span class="chip" id="trendBaseChip">基期 —</span>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="seg" id="trendRange">
+            <button class="seg-btn" data-range="60">近 60 日</button>
+            <button class="seg-btn active" data-range="120">近 120 日</button>
+            <button class="seg-btn" data-range="all">全部</button>
+          </div>
+          <button class="btn-ghost" id="btnGroupEdit">编辑分组…</button>
+        </div>
+        <div class="group-summary">
+          <span id="groupSummary">—</span>
+          <span class="chip">分组可增删改 / 成分可选</span>
+        </div>
+        <div class="group-panel" id="groupPanel"></div>
+        <div class="legend" id="trendLegend"></div>
+        <div class="readout" id="trendReadout">移动鼠标查看各曲线读数</div>
+        <div class="chart-box"><svg id="trendSvg" viewBox="0 0 1000 360" role="img" aria-label="资金走势样例图"></svg></div>
+        <div class="note">口径：份额取交易所份额合计；基期=所选区间首日，切换区间后基期随之变化并在上方 chips 常驻显示。分组构成、分组名称可编辑并支持新建/删除分组；正式实现会持久化到配置/偏好，图表按配置重算（本样例仅内存演示，预留变更缺口）。</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <b>样例说明</b>：本页面为 M2 样式评估 v2，不是最终实现；资金走势与 20 日全景使用本机真实缓存计算。配色在「松烟·墨青」基础上加强数据对比度与语义色引导；正式实现将把确认后的语义色/字号规范落入 Qt token 与组件，不照搬 stockmap 的红涨绿跌与汇金年报列。
+  </footer>
+</div>
+
+<script>
+const DATA = {"generated_at": "2026-12-16", "source_note": "资金走势/资金结构来自本机 etf_daily + etf_share_daily 真实缓存", "latest_date": "2026-12-15", "cum": {"days": 20, "amount_yi": 11591.5, "avg_daily_yi": 579.6, "net_yi": 3240.2, "ratio_pct": 27.95, "attitude": "持续净申购", "attitude_tone": "positive", "daily": [{"date": "2026-11-18", "amount_yi": 481.3, "net_yi": 148.7, "ratio_pct": 30.89}, {"date": "2026-11-19", "amount_yi": 852.4, "net_yi": 520.4, "ratio_pct": 61.06}, {"date": "2026-11-20", "amount_yi": 1239.0, "net_yi": 908.4, "ratio_pct": 73.32}, {"date": "2026-11-23", "amount_yi": 470.2, "net_yi": 134.5, "ratio_pct": 28.59}, {"date": "2026-11-24", "amount_yi": 543.4, "net_yi": -57.1, "ratio_pct": -10.51}, {"date": "2026-11-25", "amount_yi": 807.6, "net_yi": 452.6, "ratio_pct": 56.04}, {"date": "2026-11-26", "amount_yi": 424.5, "net_yi": 122.6, "ratio_pct": 28.89}, {"date": "2026-11-27", "amount_yi": 880.6, "net_yi": 401.8, "ratio_pct": 45.63}, {"date": "2026-11-30", "amount_yi": 747.6, "net_yi": -166.6, "ratio_pct": -22.29}, {"date": "2026-12-01", "amount_yi": 545.8, "net_yi": 23.6, "ratio_pct": 4.33}, {"date": "2026-12-02", "amount_yi": 510.8, "net_yi": 2.0, "ratio_pct": 0.38}, {"date": "2026-12-03", "amount_yi": 313.0, "net_yi": 7.5, "ratio_pct": 2.39}, {"date": "2026-12-04", "amount_yi": 830.5, "net_yi": 228.4, "ratio_pct": 27.5}, {"date": "2026-12-07", "amount_yi": 481.8, "net_yi": 124.6, "ratio_pct": 25.86}, {"date": "2026-12-08", "amount_yi": 400.0, "net_yi": 37.6, "ratio_pct": 9.39}, {"date": "2026-12-09", "amount_yi": 466.4, "net_yi": 55.7, "ratio_pct": 11.94}, {"date": "2026-12-10", "amount_yi": 410.6, "net_yi": 17.7, "ratio_pct": 4.31}, {"date": "2026-12-11", "amount_yi": 501.6, "net_yi": 167.4, "ratio_pct": 33.37}, {"date": "2026-12-14", "amount_yi": 324.9, "net_yi": 26.6, "ratio_pct": 8.18}, {"date": "2026-12-15", "amount_yi": 359.5, "net_yi": 83.8, "ratio_pct": 23.32}]}, "trend": {"dates": ["2025-11-20", "2025-11-21", "2025-11-24", "2025-11-25", "2025-11-26", "2025-11-27", "2025-11-28", "2025-12-01", "2025-12-02", "2025-12-03", "2025-12-04", "2025-12-05", "2025-12-08", "2025-12-09", "2025-12-10", "2025-12-11", "2025-12-12", "2025-12-15", "2025-12-16", "2025-12-17", "2025-12-18", "2025-12-19", "2025-12-22", "2025-12-23", "2025-12-24", "2025-12-25", "2025-12-26", "2025-12-29", "2025-12-30", "2025-12-31", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-12", "2026-01-13", "2026-01-14", "2026-01-15", "2026-01-16", "2026-01-19", "2026-01-20", "2026-01-21", "2026-01-22", "2026-01-23", "2026-01-26", "2026-01-27", "2026-01-28", "2026-01-29", "2026-01-30", "2026-02-02", "2026-02-03", "2026-02-04", "2026-02-05", "2026-02-06", "2026-02-09", "2026-02-10", "2026-02-11", "2026-02-12", "2026-02-13", "2026-02-24", "2026-02-25", "2026-02-26", "2026-02-27", "2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-09", "2026-03-10", "2026-03-11", "2026-03-12", "2026-03-13", "2026-03-16", "2026-03-17", "2026-03-18", "2026-03-19", "2026-03-20", "2026-03-23", "2026-03-24", "2026-03-25", "2026-03-26", "2026-03-27", "2026-03-30", "2026-03-31", "2026-04-01", "2026-04-02", "2026-04-03", "2026-04-07", "2026-04-08", "2026-04-09", "2026-04-10", "2026-04-13", "2026-04-14", "2026-04-15", "2026-04-16", "2026-04-17", "2026-04-20", "2026-04-21", "2026-04-22", "2026-04-23", "2026-04-24", "2026-04-27", "2026-04-28", "2026-04-29", "2026-04-30", "2026-05-06", "2026-05-07", "2026-05-08", "2026-05-11", "2026-05-12", "2026-05-13", "2026-05-14", "2026-05-15", "2026-05-18", "2026-05-19", "2026-05-20", "2026-05-21", "2026-05-22", "2026-05-25", "2026-05-26", "2026-05-27", "2026-05-28", "2026-05-29", "2026-06-01", "2026-06-02", "2026-06-03", "2026-06-04", "2026-06-05", "2026-06-08", "2026-06-09", "2026-06-10", "2026-06-11", "2026-06-12", "2026-06-15", "2026-06-16", "2026-06-17", "2026-06-18", "2026-06-22", "2026-06-23", "2026-06-24", "2026-06-25", "2026-06-26", "2026-06-29", "2026-06-30", "2026-07-01", "2026-07-02", "2026-07-03", "2026-07-06", "2026-07-07", "2026-07-08", "2026-07-09", "2026-07-10", "2026-07-13", "2026-07-14", "2026-07-15", "2026-07-16", "2026-07-17", "2026-07-20", "2026-07-21", "2026-07-22", "2026-07-23", "2026-07-24", "2026-07-27", "2026-07-28", "2026-07-29", "2026-07-30", "2026-07-31", "2026-08-03", "2026-08-04", "2026-08-05", "2026-08-06", "2026-08-07", "2026-08-10", "2026-08-11", "2026-08-12", "2026-08-13", "2026-08-14", "2026-08-17", "2026-08-18", "2026-08-19", "2026-08-20", "2026-08-21", "2026-08-24", "2026-08-25", "2026-08-26", "2026-08-27", "2026-08-28", "2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10", "2026-09-11", "2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-08", "2026-10-09", "2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-19", "2026-10-20", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15"], "pool": [{"code": "510300", "name": "沪深300ETF华泰柏瑞", "index": "沪深300", "shares": [893.831, 902.255, 910.292, 908.105, 902.696, 901.823, 901.229, 898.196, 897.611, 898.178, 899.069, 900.428, 902.372, 899.078, 897.017, 895.01, 900.086, 897.8, 897.224, 901.607, 902.489, 900.347, 895.424, 890.402, 891.41, 891.518, 893.129, 890.222, 890.285, 888.296, 890.582, 893.444, 890.294, 891.428, 895.091, 891.545, 888.197, 882.428, 841.01, 797.603, 778.631, 755.339, 719.78, 685.346, 644.153, 605.174, 575.33, 515.048, 492.602, 486.878, 475.07, 475.439, 469.877, 472.28, 474.611, 474.584, 471.29, 470.255, 469.409, 461.237, 459.077, 459.797, 455.963, 456.125, 447.656, 445.739, 449.609, 446.126, 446.063, 446.216, 445.226, 440.942, 440.078, 439.853, 440.978, 443.327, 445.757, 448.223, 449.186, 457.493, 456.71, 452.318, 451.517, 451.607, 449.132, 448.286, 448.124, 447.188, 448.691, 450.527, 451.652, 447.638, 440.771, 438.584, 438.062, 439.205, 436.847, 432.59, 428.207, 424.418, 418.163, 411.188, 409.226, 403.628, 398.606, 393.719, 382.046, 379.328, 361.562, 352.697, 339.458, 333.716, 327.272, 320.918, 321.629, 321.827, 316.625, 310.271, 304.943, 297.959, 284.585, 280.283, 278.969, 279.689, 279.563, 281.993, 282.416, 280.472, 278.6, 279.05, 284.819, 283.316, 285.143, 287.303, 286.241, 283.829, 279.707, 270.824, 265.271, 263.849, 246.767, 228.866, 207.446, 208.004, 199.364, 189.149, 183.956, 185.324, 170.699, 168.215, 170.942, 172.031, 172.148, 171.572, 183.209, 184.82, 183.956, 197.015, 217.166, 244.22, 243.572, 240.449, 240.269, 243.806, 246.416, 253.346, 259.475, 264.839, 264.668, 270.581, 265.307, 259.376, 257.054, 251.285, 248.612, 248.243, 241.682, 236.786, 235.013, 230.441, 226.94, 238.586, 237.434, 234.815, 238.091, 240.53, 238.532, 235.787, 232.952, 235.04, 230.0, 229.568, 231.206, 233.771, 236.489, 234.689, 231.854, 231.908, 233.987, 234.032, 235.427, 237.947, 237.011, 236.597, 237.137, 237.38, 240.053, 239.045, 241.781, 241.646, 241.196, 240.638, 243.923, 245.3, 248.972, 246.902, 254.849, 285.53, 291.956, 294.008, 301.991, 327.299, 352.427, 354.47, 362.381, 363.776, 374.756, 388.67, 414.014, 445.874, 463.631, 464.918, 466.403, 466.682, 463.424, 461.048, 458.177, 456.233, 470.012, 483.431, 496.841, 515.408, 551.849, 555.872, 548.105, 559.247, 561.029, 576.374, 556.637, 561.029, 556.241, 557.312, 579.344, 596.714, 594.536, 593.465, 594.473, 597.758, 598.109, 599.324], "net": [-4.041, 38.44, 36.629, -10.062, -25.037, -4.039, -2.755, -14.222, -2.73, 2.632, 4.151, 6.384, 9.207, -15.522, -9.698, -9.363, 23.836, -10.672, -2.657, 20.59, 4.12, -10.045, -23.304, -23.82, 4.795, 0.515, 7.703, -13.847, 0.301, -9.455, 11.073, 14.077, -15.448, 5.516, 17.898, -17.44, -16.367, -28.094, -202.103, -211.058, -89.961, -110.071, -168.201, -162.893, -194.056, -183.79, -140.673, -284.869, -106.879, -26.984, -54.474, 1.722, -26.174, 11.241, 10.847, -0.128, -15.595, -4.889, -4.002, -38.17, -10.19, 3.417, -18.162, 0.765, -40.132, -8.945, 17.85, -16.221, -0.294, 0.708, -4.638, -20.196, -4.058, -1.053, 5.266, 10.917, 11.343, 11.326, 4.408, 36.775, -3.511, -19.97, -3.594, 0.406, -11.14, -3.773, -0.735, -4.2, 6.688, 8.17, 5.181, -18.367, -31.908, -10.183, -2.459, 5.367, -11.194, -20.175, -20.899, -18.107, -30.111, -33.483, -9.387, -26.789, -23.968, -23.583, -56.3, -13.3, -87.354, -43.334, -65.778, -28.507, -32.329, -31.347, 3.468, 0.961, -25.337, -30.94, -25.589, -33.97, -66.073, -21.37, -6.477, 3.554, -0.619, 11.827, 2.089, -9.646, -9.226, 2.179, 27.339, -7.255, 8.731, 10.267, -5.106, -11.869, -20.248, -44.044, -27.597, -7.235, -84.505, -88.981, -108.111, 2.735, -42.87, -51.235, -25.94, 6.635, -71.39, -12.125, 13.174, 5.222, 0.575, -2.78, 55.186, 7.802, -4.176, 62.011, 92.346, 125.834, -3.106, -14.903, -0.861, 16.64, 12.419, 32.054, 28.542, 24.711, -0.795, 27.215, -24.581, -27.982, -10.939, -27.435, -12.732, -1.744, -31.182, -23.142, -8.383, -21.963, -16.762, 54.156, -5.362, -12.265, 15.156, 11.258, -9.301, -12.891, -13.256, 9.796, -23.579, -1.993, 7.566, 11.837, 12.617, -8.326, -13.154, 0.249, 9.521, 0.205, 6.304, 11.468, -4.241, -1.896, 2.491, 1.122, 12.27, -4.549, 12.075, -0.596, -1.994, -2.445, 14.42, 6.004, 15.965, -8.878, 33.668, 130.167, 27.293, 8.669, 33.414, 103.998, 105.063, 8.539, 32.64, 5.804, 45.211, 56.503, 103.728, 130.129, 74.198, 5.394, 6.135, 1.153, -13.475, -9.867, -11.829, -7.955, 55.872, 54.364, 54.424, 75.371, 146.806, 16.224, -31.365, 44.254, 7.082, 63.524, -82.738, 18.267, -19.884, 4.43, 89.921, 70.687, -8.907, -4.361, 4.126, 13.35, 1.43, 4.941]}, {"code": "510310", "name": "沪深300ETF易方达", "index": "沪深300", "shares": [663.63, 663.657, 664.8, 664.404, 663.648, 663.36, 663.522, 663.126, 662.973, 662.901, 663.216, 663.729, 664.161, 663.315, 662.802, 662.784, 663.621, 663.423, 663.513, 664.26, 664.269, 663.981, 662.073, 661.065, 661.308, 661.164, 661.533, 660.183, 660.021, 658.536, 659.697, 659.832, 659.265, 659.211, 659.346, 658.131, 657.105, 655.053, 641.139, 624.147, 612.186, 597.183, 566.988, 533.553, 488.598, 438.495, 412.323, 349.656, 330.009, 324.753, 323.682, 325.257, 324.465, 325.14, 325.689, 325.698, 324.69, 324.105, 323.736, 322.017, 321.801, 321.81, 319.956, 319.695, 318.012, 316.698, 317.526, 317.697, 317.859, 317.859, 317.292, 316.545, 316.086, 316.194, 316.518, 316.293, 316.329, 317.022, 317.058, 318.705, 318.75, 318.363, 317.994, 318.399, 317.976, 316.995, 316.734, 316.338, 316.374, 316.401, 316.581, 315.654, 313.503, 312.855, 313.197, 313.809, 313.962, 313.341, 312.936, 311.577, 310.551, 308.229, 308.076, 305.988, 304.152, 301.524, 296.934, 291.984, 287.259, 282.192, 274.335, 267.738, 262.671, 258.108, 257.19, 255.831, 251.853, 249.27, 244.464, 239.739, 229.659, 223.206, 221.208, 221.001, 221.091, 221.226, 221.001, 220.497, 218.994, 219.957, 222.999, 222.684, 223.062, 223.197, 222.063, 214.755, 205.656, 195.108, 190.005, 183.804, 170.214, 157.416, 138.687, 138.867, 132.108, 116.007, 113.352, 108.222, 91.752, 91.212, 91.293, 91.698, 91.779, 91.77, 94.281, 96.603, 97.539, 99.699, 106.215, 110.193, 111.444, 111.633, 111.849, 112.812, 113.568, 114.603, 115.746, 116.583, 116.628, 117.96, 117.168, 116.079, 116.313, 115.593, 115.26, 115.197, 114.36, 113.757, 113.739, 113.118, 112.281, 114.333, 115.224, 114.585, 115.053, 115.638, 115.728, 114.657, 114.306, 114.693, 112.947, 112.902, 112.965, 113.532, 114.648, 113.964, 113.847, 113.775, 113.478, 113.739, 113.532, 113.424, 113.442, 113.442, 113.766, 114.567, 118.068, 117.888, 118.131, 118.671, 119.877, 119.958, 120.957, 121.137, 121.623, 121.569, 167.262, 168.792, 169.485, 170.286, 170.628, 171.15, 183.597, 216.015, 219.264, 220.812, 223.161, 226.581, 228.858, 247.524, 258.72, 259.458, 261.609, 261.708, 261.114, 259.404, 258.693, 258.558, 260.7, 265.632, 269.799, 273.552, 284.613, 289.005, 285.441, 308.202, 313.242, 315.987, 314.628, 314.475, 319.983, 320.154, 336.786, 337.524, 335.949, 335.49, 335.625, 335.697, 335.832, 335.994], "net": [-2.838, 0.118, 4.991, -1.746, -3.353, -1.277, 0.72, -1.779, -0.684, -0.32, 1.406, 2.309, 1.96, -3.819, -2.312, -0.08, 3.765, -0.885, 0.398, 3.361, 0.04, -1.294, -8.651, -4.58, 1.107, -0.657, 1.69, -6.16, -0.741, -6.762, 5.387, 0.636, -2.664, -0.252, 0.632, -5.725, -4.805, -9.573, -65.044, -79.149, -55.743, -68.565, -138.124, -152.958, -204.788, -228.445, -119.3, -286.394, -90.467, -23.961, -4.778, 7.109, -3.604, 3.054, 2.471, 0.041, -4.616, -2.673, -1.688, -7.767, -0.986, 0.041, -8.497, -1.192, -7.717, -5.932, 3.695, 0.771, 0.732, 0.0, -2.57, -3.407, -2.086, 0.489, 1.468, -1.012, 0.163, 3.08, 0.159, 7.055, 0.195, -1.703, -1.602, 1.768, -1.842, -4.233, -1.146, -1.72, 0.155, 0.116, 0.802, -4.105, -9.672, -2.92, 1.559, 2.781, 0.703, -2.848, -1.869, -6.285, -4.78, -10.788, -0.708, -9.671, -8.481, -12.274, -21.426, -23.444, -22.485, -23.973, -37.785, -31.702, -24.607, -21.79, -4.335, -6.383, -18.759, -12.177, -22.344, -22.251, -48.218, -31.032, -9.534, -0.989, 0.428, 0.636, -1.075, -2.421, -7.171, 4.514, 13.955, -1.472, 1.749, 0.621, -5.279, -34.837, -43.31, -50.689, -24.581, -30.586, -65.176, -61.679, -91.673, 0.856, -32.536, -78.349, -12.867, -24.133, -77.974, -2.556, 0.38, 1.884, 0.386, -0.042, 11.556, 10.915, 4.392, 9.958, 28.99, 17.968, 5.823, 0.876, 1.003, 4.399, 3.494, 4.649, 5.17, 3.745, 0.203, 5.954, -3.585, -4.99, 1.071, -3.326, -1.54, -0.289, -3.862, -2.767, -0.083, -2.897, -3.891, 9.266, 4.027, -2.906, 2.103, 2.622, 0.407, -4.885, -1.594, 1.763, -7.933, -0.202, 0.283, 2.541, 5.031, -3.073, -0.527, -0.323, -1.321, 1.153, -0.909, -0.477, 0.079, 0.0, 1.451, 3.593, 15.608, -0.789, 1.042, 2.317, 5.191, 0.345, 4.261, 0.763, 2.053, -0.225, 188.091, 6.307, 2.86, 3.288, 1.391, 2.084, 50.572, 131.675, 13.026, 6.259, 9.399, 13.496, 9.056, 74.089, 45.466, 3.006, 8.635, 0.398, -2.388, -6.901, -2.847, -0.537, 8.441, 19.418, 16.435, 14.806, 43.304, 17.215, -13.988, 87.86, 19.465, 11.046, -5.538, -0.619, 22.236, 0.688, 65.991, 2.919, -6.262, -1.817, 0.537, 0.284, 0.534, 0.64]}, {"code": "510050", "name": "上证50ETF华夏", "index": "上证50", "shares": [570.319, 571.975, 576.916, 576.169, 576.052, 578.167, 579.508, 574.585, 573.955, 572.245, 573.649, 575.332, 575.476, 574.207, 571.471, 573.415, 576.25, 575.026, 571.678, 571.624, 571.102, 574.855, 575.089, 570.931, 572.713, 572.191, 576.511, 574.666, 572.515, 566.647, 565.891, 566.836, 564.091, 564.046, 564.991, 563.371, 558.88, 558.331, 529.864, 504.925, 489.49, 471.085, 428.641, 411.847, 388.492, 348.046, 331.576, 282.58, 259.27, 255.562, 251.773, 252.178, 249.937, 251.287, 250.225, 247.597, 245.14, 243.637, 243.871, 238.957, 238.066, 239.065, 237.337, 236.905, 229.516, 226.672, 228.697, 225.691, 229.768, 227.743, 230.281, 229.219, 226.114, 228.319, 231.919, 231.262, 232.801, 232.837, 238.516, 244.006, 242.512, 234.943, 235.105, 234.421, 232.639, 230.227, 230.101, 228.625, 229.759, 230.047, 231.523, 229.633, 227.914, 227.032, 225.601, 224.683, 226.726, 228.832, 228.211, 224.89, 221.218, 211.966, 208.069, 201.553, 192.823, 185.308, 172.348, 163.276, 153.691, 140.965, 129.607, 124.243, 121.156, 117.169, 119.095, 122.344, 110.149, 100.519, 97.963, 95.911, 85.795, 83.257, 78.1, 79.612, 78.109, 84.517, 84.949, 81.529, 78.523, 76.615, 81.151, 76.255, 75.085, 77.389, 81.646, 82.888, 83.302, 77.596, 76.993, 74.176, 73.438, 67.939, 64.681, 63.88, 63.007, 63.925, 63.889, 66.76, 65.374, 64.051, 65.446, 65.959, 65.869, 64.087, 66.679, 68.524, 72.601, 81.502, 82.375, 83.221, 74.761, 74.752, 78.298, 74.401, 76.192, 75.31, 73.402, 71.449, 72.142, 76.777, 76.354, 71.476, 71.08, 68.947, 67.786, 71.467, 70.045, 69.667, 70.819, 69.199, 67.039, 69.406, 72.925, 73.258, 75.211, 76.336, 72.466, 69.1, 68.263, 67.939, 65.338, 64.726, 65.608, 68.11, 70.189, 68.479, 68.47, 67.183, 70.315, 70.468, 71.899, 75.913, 77.902, 79.603, 76.894, 74.761, 73.798, 71.674, 73.636, 72.484, 69.388, 69.352, 71.224, 71.197, 72.988, 73.159, 76.03, 89.161, 96.199, 111.607, 113.902, 129.832, 129.931, 126.574, 127.915, 125.566, 123.199, 123.217, 128.662, 164.608, 163.339, 161.908, 163.267, 166.426, 168.172, 167.11, 163.969, 161.989, 165.265, 164.581, 164.797, 166.606, 241.342, 243.79, 241.432, 254.176, 254.482, 255.949, 250.306, 250.135, 250.36, 252.619, 248.893, 252.133, 249.217, 248.533, 250.495, 250.756, 250.072, 250.063], "net": [1.789, 5.133, 15.288, -2.325, -0.365, 6.592, 4.176, -15.453, -1.967, -5.313, 4.379, 5.298, 0.456, -3.989, -8.568, 6.065, 8.899, -3.835, -10.376, -0.165, -1.6, 11.545, 0.724, -12.889, 5.52, -1.622, 13.477, -5.735, -6.69, -18.218, -2.4, 3.057, -8.843, -0.144, 3.034, -5.217, -14.413, -1.75, -90.562, -78.78, -48.696, -57.967, -133.533, -52.589, -72.636, -126.519, -51.568, -153.803, -74.373, -11.658, -11.665, 1.26, -7.05, 4.233, -3.31, -8.312, -7.785, -4.764, 0.74, -15.305, -2.781, 3.133, -5.383, -1.348, -23.102, -8.797, 6.18, -9.217, 12.52, -6.157, 7.765, -3.253, -9.467, 6.69, 10.911, -1.998, 4.675, 0.108, 16.802, 15.722, -4.338, -22.198, 0.469, -1.99, -5.178, -6.991, -0.372, -4.318, 3.291, 0.836, 4.4, -5.591, -5.111, -2.622, -4.29, -2.762, 6.159, 6.286, -1.868, -9.985, -11.035, -27.776, -11.768, -19.637, -26.408, -22.864, -39.663, -28.135, -29.748, -39.155, -35.388, -16.721, -9.644, -12.251, 5.839, 9.775, -36.924, -29.155, -7.654, -6.148, -30.774, -7.732, -15.516, 4.517, -4.503, 19.021, 1.294, -10.248, -8.915, -5.612, 13.152, -14.282, -3.432, 6.748, 12.673, 3.752, 1.24, -17.205, -1.815, -8.721, -2.219, -16.632, -9.964, -2.4, -2.691, 2.829, -0.111, 8.621, -4.189, -4.035, 4.202, 1.545, -0.278, -5.442, 7.803, 5.633, 12.498, 26.732, 2.557, 2.552, -26.061, -0.028, 10.943, -11.934, 5.477, -2.672, -5.765, -5.923, 2.1, 13.874, -1.263, -14.79, -1.199, -6.546, -3.571, 11.181, -4.332, -1.148, 3.483, -4.947, -6.585, 7.105, 10.514, 0.997, 5.819, 3.358, -11.671, -10.237, -2.54, -0.987, -7.941, -1.851, 2.672, 7.593, 6.283, -5.162, -0.027, -3.885, 9.339, 0.455, 4.234, 11.963, 5.884, 5.063, -8.135, -6.434, -2.89, -6.282, 5.728, -3.368, -9.093, -0.105, 5.467, -0.079, 5.23, 0.494, 8.255, 37.809, 20.319, 44.333, 6.566, 45.208, 0.285, -9.694, 3.843, -6.745, -6.821, 0.051, 15.689, 103.78, -3.717, -4.196, 3.951, 9.19, 5.05, -3.063, -9.081, -5.73, 9.452, -1.975, 0.623, 5.231, 217.048, 7.05, -6.822, 36.564, 0.879, 4.337, -16.774, -0.507, 0.654, 6.554, -10.774, 9.366, -8.425, -1.979, 5.673, 0.749, -1.96, -0.026]}, {"code": "510330", "name": "沪深300ETF华夏", "index": "沪深300", "shares": [472.34, 472.97, 473.699, 473.681, 473.996, 474.077, 474.086, 474.086, 474.338, 474.527, 474.752, 474.86, 474.986, 474.824, 474.716, 474.725, 475.301, 475.301, 475.364, 475.688, 475.751, 475.697, 474.689, 474.23, 474.185, 474.365, 474.824, 474.491, 474.599, 474.248, 474.59, 474.671, 474.068, 474.41, 474.752, 474.248, 473.87, 472.664, 464.735, 420.104, 404.57, 391.394, 362.036, 343.802, 305.723, 275.591, 260.606, 209.891, 196.607, 194.303, 192.269, 193.502, 193.313, 193.448, 193.511, 193.583, 193.493, 193.502, 193.358, 192.845, 192.854, 193.097, 192.539, 192.593, 191.855, 191.873, 192.053, 192.044, 192.116, 191.909, 191.981, 191.036, 190.82, 191.171, 191.261, 191.549, 191.675, 192.404, 192.944, 193.79, 194.834, 194.861, 194.942, 194.969, 194.861, 194.375, 194.15, 194.042, 194.105, 194.204, 194.258, 193.448, 192.611, 192.494, 192.548, 192.521, 192.368, 192.278, 192.125, 191.657, 191.369, 190.595, 190.1, 188.741, 188.102, 187.481, 185.519, 182.126, 178.895, 176.366, 171.92, 168.455, 167.564, 167.015, 166.43, 166.574, 165.251, 163.901, 160.562, 157.754, 146.522, 143.885, 142.13, 142.283, 142.175, 142.292, 142.49, 141.725, 141.572, 141.734, 143.471, 143.156, 143.282, 143.804, 142.652, 137.774, 134.507, 131.708, 128.891, 127.532, 117.272, 105.347, 87.626, 87.545, 82.748, 74.891, 75.035, 75.548, 75.485, 75.206, 75.143, 75.341, 75.503, 75.782, 77.105, 77.492, 77.654, 78.896, 82.523, 83.864, 84.026, 83.801, 84.683, 85.322, 85.943, 86.159, 86.492, 87.122, 87.14, 87.851, 87.626, 87.185, 87.374, 87.266, 87.23, 87.158, 86.582, 85.997, 85.826, 85.376, 83.801, 85.016, 85.016, 83.783, 84.161, 84.377, 84.287, 83.999, 83.927, 84.071, 83.756, 83.522, 83.558, 83.846, 84.359, 83.9, 83.72, 83.621, 83.405, 83.513, 83.396, 83.27, 83.108, 83.171, 83.189, 84.287, 85.781, 85.187, 85.124, 85.088, 85.07, 85.16, 85.493, 85.43, 85.745, 85.754, 86.24, 86.888, 87.194, 96.239, 97.022, 105.329, 119.081, 132.545, 135.074, 136.145, 136.1, 136.406, 138.566, 153.326, 155.108, 155.792, 156.692, 156.665, 156.62, 155.72, 154.973, 153.956, 160.463, 166.835, 174.656, 197.489, 199.523, 199.703, 205.769, 234.38, 234.758, 236.693, 235.541, 235.271, 235.154, 234.776, 234.434, 234.605, 234.749, 234.56, 234.677, 234.686, 234.785, 234.704], "net": [-2.092, 2.916, 3.371, -0.084, 1.479, 0.38, 0.042, 0.0, 1.193, 0.89, 1.063, 0.515, 0.605, -0.774, -0.516, 0.043, 2.743, 0.0, 0.295, 1.544, 0.298, -0.257, -4.84, -2.208, -0.217, 0.87, 2.226, -1.609, 0.523, -1.692, 1.68, 0.404, -2.999, 1.687, 1.695, -2.514, -1.874, -5.957, -39.245, -220.111, -76.651, -64.801, -144.518, -89.764, -186.667, -147.846, -73.506, -249.416, -65.824, -11.302, -9.765, 5.989, -0.926, 0.657, 0.305, 0.354, -0.443, 0.044, -0.709, -2.494, 0.044, 1.2, -2.751, 0.265, -3.64, 0.087, 0.864, -0.044, 0.35, -0.996, 0.351, -4.637, -1.056, 1.709, 0.439, 1.393, 0.612, 3.485, 2.572, 3.898, 4.872, 0.128, 0.378, 0.127, -0.506, -2.256, -1.062, -0.505, 0.292, 0.459, 0.259, -3.858, -4.048, -0.567, 0.265, -0.132, -0.756, -0.444, -0.759, -2.328, -1.443, -3.868, -2.465, -6.769, -3.174, -3.119, -9.849, -17.281, -16.534, -12.867, -22.992, -17.906, -4.653, -2.819, -2.97, 0.727, -6.709, -6.844, -16.693, -14.22, -57.777, -13.638, -9.007, 0.786, -0.553, 0.593, 1.018, -3.952, -0.785, 0.817, 8.569, -1.583, 0.627, 2.583, -5.764, -24.993, -16.714, -14.459, -14.584, -7.204, -52.879, -61.757, -93.207, -0.414, -24.812, -41.08, 0.75, 2.593, -0.32, -1.419, -0.317, 0.989, 0.83, 1.403, 6.539, 1.954, 0.816, 6.148, 17.323, 6.503, 0.81, -1.119, 4.398, 3.134, 3.081, 1.042, 1.617, 3.026, 0.087, 3.411, -1.093, -2.169, 0.928, -0.535, -0.179, -0.355, -2.854, -2.883, -0.843, -2.254, -7.863, 5.891, 0.0, -6.021, 1.823, 1.04, -0.437, -1.41, -0.351, 0.705, -1.537, -1.126, 0.173, 1.386, 2.483, -2.214, -0.871, -0.477, -1.031, 0.512, -0.551, -0.598, -0.765, 0.301, 0.087, 5.288, 7.152, -2.795, -0.29, -0.166, -0.083, 0.411, 1.524, -0.286, 1.428, 0.04, 2.147, 2.867, 1.356, 39.842, 3.417, 35.594, 59.963, 58.686, 10.882, 4.647, -0.193, 1.296, 9.22, 62.872, 7.766, 2.99, 3.878, -0.116, -0.194, -3.898, -3.21, -4.34, 27.517, 26.922, 33.105, 96.668, 8.546, 0.757, 25.55, 118.524, 1.567, 8.356, -5.038, -1.172, -0.507, -1.631, -1.456, 0.726, 0.614, -0.803, 0.5, 0.038, 0.421, -0.344]}, {"code": "159919", "name": "沪深300ETF嘉实", "index": "沪深300", "shares": [404.732, 406.424, 407.999, 407.225, 407.153, 407.126, 407.162, 406.775, 406.064, 406.01, 406.127, 406.397, 406.667, 406.361, 405.65, 405.614, 406.433, 406.361, 406.919, 408.125, 408.305, 408.404, 407.036, 405.56, 406.082, 406.181, 406.946, 406.388, 407.693, 408.188, 408.746, 409.385, 408.764, 408.809, 409.259, 409.088, 409.052, 408.305, 399.341, 385.841, 368.75, 353.819, 326.945, 314.174, 290.333, 262.649, 252.164, 220.709, 209.918, 207.731, 206.678, 207.227, 205.859, 205.598, 206.012, 205.922, 205.103, 204.896, 204.5, 202.241, 202.106, 202.079, 200.927, 200.891, 198.794, 199.145, 199.748, 199.091, 199.217, 198.893, 198.776, 198.038, 197.759, 197.21, 197.264, 197.624, 197.966, 198.56, 199.001, 200.864, 200.828, 200.405, 200.324, 200.351, 199.982, 199.649, 199.433, 198.398, 198.488, 198.902, 198.686, 197.444, 196.256, 196.022, 195.851, 195.797, 195.878, 195.158, 194.69, 193.709, 192.602, 190.82, 190.028, 188.966, 186.68, 184.286, 179.534, 175.322, 172.919, 168.878, 162.677, 159.581, 155.945, 153.047, 152.588, 152.336, 149.006, 145.406, 140.879, 139.088, 130.025, 128.045, 124.922, 123.869, 123.563, 123.815, 124.211, 123.158, 122.627, 122.942, 125.21, 124.805, 124.832, 124.958, 124.13, 120.053, 116.057, 110.432, 105.644, 103.646, 94.925, 85.988, 76.502, 76.088, 69.968, 69.392, 65.549, 63.191, 54.281, 53.615, 53.561, 53.687, 53.435, 53.804, 56.099, 56.144, 55.694, 56.837, 62.39, 63.74, 61.949, 61.823, 61.922, 62.444, 62.903, 63.353, 64.244, 65.441, 66.089, 67.052, 66.125, 65.18, 64.883, 63.785, 63.353, 63.398, 62.849, 62.354, 62.273, 61.724, 61.328, 62.66, 62.714, 62.21, 62.786, 63.002, 63.038, 62.849, 62.624, 62.984, 62.3, 62.264, 62.354, 62.534, 62.876, 62.57, 62.471, 62.435, 62.624, 63.11, 63.371, 63.416, 63.407, 63.29, 63.317, 64.451, 65.189, 65.666, 65.99, 66.188, 68.663, 68.789, 68.564, 68.447, 68.483, 68.393, 68.519, 69.293, 69.86, 73.424, 75.656, 97.679, 99.875, 104.06, 103.961, 107.588, 115.265, 118.712, 123.275, 139.556, 140.591, 140.591, 140.546, 140.114, 139.574, 138.17, 136.739, 135.65, 138.386, 142.004, 141.914, 161.867, 215.678, 216.146, 213.329, 213.32, 213.32, 215.696, 213.905, 213.869, 213.356, 213.563, 212.888, 213.302, 213.068, 212.834, 213.023, 213.149, 212.915, 212.924], "net": [-1.693, 7.965, 7.405, -3.673, -0.344, -0.129, 0.172, -1.872, -3.422, -0.259, 0.562, 1.308, 1.299, -1.465, -3.399, -0.171, 3.908, -0.341, 2.615, 5.756, 0.854, 0.472, -6.579, -7.113, 2.523, 0.479, 3.716, -2.7, 6.331, 2.39, 2.746, 3.193, -3.094, 0.222, 2.234, -0.854, -0.179, -3.696, -44.438, -66.683, -84.467, -73.547, -132.497, -62.973, -117.062, -136.053, -51.515, -154.947, -53.56, -10.747, -5.064, 2.671, -6.711, -1.273, 2.008, -0.444, -4.042, -1.019, -1.953, -10.999, -0.664, -0.134, -5.689, -0.177, -10.359, 1.707, 2.899, -3.19, 0.613, -1.562, -0.571, -3.627, -1.366, -2.678, 0.264, 1.744, 1.664, 2.844, 2.104, 8.598, -0.168, -2.005, -0.379, 0.127, -1.731, -1.548, -1.021, -4.842, 0.417, 1.92, -1.037, -5.924, -5.754, -1.136, -0.84, -0.264, 0.401, -3.557, -2.326, -4.886, -5.554, -8.916, -3.949, -5.297, -11.372, -12.04, -23.887, -21.479, -12.313, -20.586, -32.108, -16.019, -19.011, -14.9, -2.334, -1.274, -16.907, -18.273, -22.66, -9.081, -46.674, -10.252, -16.046, -5.417, -1.568, 1.278, 2.038, -5.446, -2.728, 1.59, 11.202, -2.038, 0.134, 0.624, -4.147, -20.908, -20.464, -29.084, -24.813, -10.601, -44.987, -46.324, -49.934, -2.117, -31.684, -3.014, -20.029, -11.93, -45.369, -3.391, -0.272, 0.63, -1.292, 1.858, 11.353, 0.227, -2.27, 5.663, 26.546, 6.551, -8.958, -0.627, 0.494, 2.562, 2.279, 2.172, 4.33, 5.754, 3.142, 4.625, -4.508, -4.653, -1.46, -5.45, -2.148, 0.222, -2.724, -2.442, -0.4, -2.754, -1.98, 6.468, 0.262, -2.464, 2.782, 1.041, 0.175, -0.927, -1.099, 1.764, -3.341, -0.173, 0.434, 0.867, 1.658, -1.478, -0.48, -0.174, 0.904, 2.308, 1.232, 0.214, -0.043, -0.559, 0.13, 5.467, 3.537, 2.247, 1.493, 0.913, 11.449, 0.576, -1.031, -0.533, 0.163, -0.403, 0.557, 3.428, 2.514, 15.716, 9.752, 94.457, 9.586, 18.262, -0.426, 15.755, 33.004, 14.615, 19.499, 69.429, 4.515, 0.0, -0.194, -1.864, -2.332, -6.088, -6.157, -4.653, 11.584, 15.304, -0.381, 84.575, 226.329, 1.97, -11.875, -0.037, 0.0, 10.269, -7.838, -0.156, -2.224, 0.894, -2.877, 1.759, -0.999, -0.995, 0.808, 0.535, -0.995, 0.038]}, {"code": "512100", "name": "中证1000ETF南方", "index": "中证1000", "shares": [249.952, 257.032, 257.452, 252.232, 250.412, 249.052, 248.772, 247.272, 246.552, 248.052, 249.072, 251.792, 251.472, 251.132, 248.812, 247.812, 250.892, 250.832, 251.352, 252.452, 251.752, 252.612, 251.372, 250.852, 251.852, 253.592, 259.072, 257.392, 258.352, 256.512, 258.672, 260.172, 257.132, 256.992, 262.872, 266.952, 269.592, 268.952, 265.592, 253.292, 237.472, 226.272, 184.232, 169.092, 159.492, 135.012, 127.532, 110.592, 106.512, 107.112, 102.232, 104.312, 99.832, 98.872, 100.512, 105.452, 104.372, 105.912, 108.372, 101.512, 100.192, 100.632, 91.152, 89.392, 82.272, 82.592, 83.552, 78.432, 77.812, 77.212, 77.352, 74.752, 72.312, 72.872, 73.132, 74.092, 75.092, 74.192, 76.932, 81.312, 82.432, 78.212, 76.392, 77.372, 75.272, 75.652, 76.512, 74.192, 75.572, 78.232, 87.752, 81.352, 79.212, 76.352, 74.412, 75.112, 75.252, 74.252, 71.692, 69.312, 67.292, 68.532, 67.552, 60.152, 55.372, 55.592, 43.212, 47.472, 46.312, 42.412, 36.752, 34.752, 35.972, 33.232, 34.632, 33.752, 33.752, 30.412, 34.152, 35.232, 30.092, 31.132, 30.532, 29.432, 36.212, 44.352, 45.132, 37.272, 34.492, 33.592, 42.232, 32.232, 31.572, 32.992, 35.072, 35.772, 31.912, 32.432, 32.332, 31.792, 32.092, 30.352, 29.672, 30.372, 33.692, 30.772, 30.112, 33.952, 34.532, 39.612, 47.392, 57.892, 59.052, 52.592, 71.212, 76.292, 75.452, 87.052, 97.412, 104.472, 106.932, 86.712, 86.252, 83.812, 94.132, 90.512, 110.552, 113.312, 114.012, 117.412, 122.512, 118.732, 105.572, 89.572, 80.292, 77.992, 71.992, 68.872, 66.652, 66.812, 62.772, 73.412, 67.872, 65.712, 64.372, 68.812, 66.232, 67.932, 66.772, 65.472, 62.372, 60.652, 61.112, 65.572, 65.752, 64.392, 62.652, 62.452, 60.872, 58.852, 58.572, 64.492, 63.912, 63.872, 62.992, 65.392, 64.712, 64.532, 70.412, 69.752, 69.512, 72.152, 78.832, 80.652, 82.092, 77.732, 79.432, 80.812, 88.212, 83.332, 84.572, 96.812, 108.772, 110.172, 112.572, 116.712, 112.152, 114.352, 142.472, 169.152, 197.592, 194.312, 195.952, 195.052, 193.132, 196.692, 186.032, 171.352, 171.972, 179.092, 183.672, 205.752, 240.012, 255.012, 255.672, 261.872, 281.172, 332.772, 327.072, 330.072, 335.672, 340.412, 331.192, 331.592, 340.612, 329.672, 330.112, 330.232, 326.652, 326.952], "net": [4.16, 20.261, 1.217, -15.322, -5.341, -3.996, -0.831, -4.486, -2.132, 4.402, 2.994, 8.088, -0.962, -1.016, -6.963, -2.963, 9.207, -0.178, 1.514, 3.25, -2.064, 2.556, -3.724, -1.558, 3.043, 5.347, 16.899, -5.173, 2.957, -5.666, 6.791, 4.784, -9.746, -0.453, 19.384, 13.828, 8.782, -2.143, -11.228, -41.064, -52.372, -36.701, -138.875, -50.372, -32.564, -81.981, -25.104, -56.973, -13.612, 1.983, -15.584, 6.836, -14.718, -3.101, 5.288, 16.288, -3.568, 5.081, 8.191, -22.54, -4.387, 1.484, -32.229, -6.032, -24.167, 1.043, 3.111, -16.745, -2.047, -1.971, 0.468, -8.706, -8.142, 1.842, 0.855, 3.082, 3.241, -2.85, 8.541, 12.992, 3.408, -13.096, -5.567, 3.04, -6.531, 1.159, 2.674, -7.081, 4.165, 8.103, 30.337, -20.305, -6.856, -9.194, -6.328, 2.273, 0.462, -3.329, -8.572, -7.964, -6.866, 4.156, -3.262, -24.737, -15.766, 0.736, -41.623, 14.654, -4.057, -13.685, -20.149, -7.086, 4.389, -9.666, 4.883, -3.085, 0.0, -11.829, 12.808, 3.778, -18.202, 3.635, -2.061, -3.821, 22.918, 27.309, 2.63, -26.66, -9.416, -3.02, 28.101, -33.48, -2.178, 4.664, 6.884, 2.407, -13.473, 1.828, -0.354, -1.934, 1.052, -6.183, -2.426, 2.435, 11.541, -10.401, -2.368, 13.398, 2.023, 17.413, 26.131, 34.494, 3.895, -21.434, 58.685, 16.287, -2.658, 35.835, 30.07, 19.908, 7.23, -58.606, -1.34, -6.912, 30.214, -10.305, 57.623, 7.722, 2.008, 9.759, 15.049, -11.479, -40.158, -49.782, -29.072, -7.175, -18.942, -9.757, -6.986, 0.516, -12.994, 32.428, -17.042, -6.656, -4.068, 13.554, -7.895, 5.331, -3.626, -4.097, -9.673, -5.292, 1.419, 13.588, 0.558, -4.227, -5.401, -0.616, -4.764, -6.123, -0.846, 18.241, -1.778, -0.125, -2.776, 7.566, -2.141, -0.554, 17.432, -1.965, -0.712, 7.66, 19.431, 5.196, 4.112, -12.24, 4.616, 3.749, 20.166, -13.427, 3.42, 32.77, 32.757, 3.777, 6.281, 11.078, -11.836, 5.519, 72.443, 67.57, 75.375, -8.876, 4.343, -2.381, -5.141, 9.663, -28.365, -37.976, 1.555, 17.65, 11.28, 53.352, 78.743, 35.474, 1.557, 13.979, 43.419, 125.625, -14.532, 7.563, 14.312, 12.179, -22.768, 0.973, 22.66, -27.231, 1.108, 0.3, -9.013, 0.758]}, {"code": "588080", "name": "科创50ETF易方达", "index": "科创50", "shares": [508.186, 513.766, 512.536, 512.776, 510.436, 507.436, 505.756, 505.816, 504.766, 505.606, 505.516, 506.086, 505.636, 507.646, 509.926, 513.676, 513.256, 513.706, 517.486, 516.076, 517.246, 518.326, 516.916, 515.386, 513.856, 515.566, 515.986, 515.716, 514.156, 515.116, 516.226, 516.886, 514.006, 510.376, 507.436, 501.166, 501.706, 491.656, 422.416, 344.146, 321.766, 298.726, 284.206, 284.536, 286.066, 285.946, 285.256, 286.756, 288.886, 288.196, 289.066, 290.956, 292.126, 293.716, 294.646, 293.176, 292.006, 291.736, 290.416, 288.766, 288.646, 285.766, 284.806, 283.486, 283.036, 285.646, 286.696, 283.186, 282.286, 283.396, 281.446, 280.306, 280.576, 281.416, 282.586, 282.856, 279.826, 281.086, 282.676, 285.406, 288.436, 287.206, 289.636, 289.876, 290.536, 290.686, 287.806, 289.576, 290.866, 289.456, 284.926, 286.366, 284.386, 282.106, 279.496, 276.826, 273.796, 272.716, 269.986, 270.646, 267.886, 265.546, 260.566, 255.496, 254.716, 253.036, 245.716, 234.496, 228.046, 226.126, 222.556, 219.016, 216.286, 215.146, 212.356, 209.686, 207.286, 205.006, 203.056, 201.406, 198.466, 198.256, 199.906, 198.886, 201.586, 202.546, 202.306, 198.646, 196.486, 198.196, 201.226, 200.326, 198.826, 199.216, 198.766, 196.846, 197.656, 197.116, 193.066, 191.656, 190.516, 188.506, 188.176, 186.856, 186.766, 187.666, 188.746, 195.166, 198.076, 199.576, 200.236, 200.536, 201.376, 203.956, 204.496, 207.166, 210.976, 212.866, 220.516, 226.666, 226.126, 225.376, 228.376, 227.356, 228.646, 232.816, 238.666, 247.666, 242.506, 250.306, 247.996, 242.596, 240.796, 237.046, 237.856, 238.006, 236.806, 235.846, 237.226, 233.776, 233.986, 242.866, 245.716, 246.316, 249.826, 251.836, 249.736, 246.586, 246.316, 247.006, 248.986, 250.486, 252.256, 256.246, 253.966, 256.426, 258.166, 259.216, 265.126, 267.136, 263.476, 260.386, 260.536, 259.546, 259.306, 257.806, 257.116, 258.556, 263.746, 265.606, 271.036, 276.676, 282.046, 284.266, 286.036, 287.386, 288.826, 291.976, 295.846, 295.216, 295.336, 299.416, 304.546, 307.816, 310.876, 308.536, 312.946, 316.396, 318.916, 321.556, 321.016, 332.326, 336.076, 337.036, 342.016, 343.966, 340.426, 341.416, 364.636, 364.576, 361.696, 438.556, 464.656, 467.626, 466.936, 504.586, 505.726, 500.776, 504.166, 526.426, 523.486, 526.576, 573.736, 574.576, 587.326, 631.576, 631.906, 651.046, 678.406, 698.176], "net": [1.906, 7.3, -1.623, 0.318, -3.131, -4.001, -2.269, 0.082, -1.411, 1.119, -0.121, 0.769, -0.619, 2.757, 3.126, 5.062, -0.577, 0.605, 4.983, -1.904, 1.557, 1.441, -1.919, -2.09, -2.109, 2.352, 0.576, -0.371, -2.163, 1.316, 1.588, 0.962, -4.238, -5.385, -4.424, -9.665, 0.809, -15.379, -105.453, -120.81, -34.38, -34.834, -22.728, 0.519, 2.423, -0.188, -1.095, 2.378, 3.274, -1.062, 1.287, 2.834, 1.733, 2.322, 1.349, -2.186, -1.756, -0.401, -1.994, -2.475, -0.179, -4.331, -1.456, -2.006, -0.673, 3.7, 1.482, -5.039, -1.3, 1.576, -2.828, -1.63, 0.381, 1.177, 1.654, 0.373, -4.246, 1.723, 2.14, 3.516, 3.994, -1.652, 3.198, 0.319, 0.869, 0.192, -3.819, 2.282, 1.655, -1.835, -6.258, 1.977, -2.759, -3.203, -3.746, -3.836, -4.402, -1.57, -4.045, 0.962, -4.091, -3.425, -7.396, -7.813, -1.186, -2.564, -11.749, -18.993, -11.064, -3.218, -6.262, -6.235, -4.937, -2.009, -4.835, -4.665, -4.352, -4.267, -3.514, -3.019, -5.696, -0.401, 3.061, -1.922, 4.832, 1.632, -0.415, -6.457, -3.837, 2.916, 4.945, -1.53, -2.534, 0.663, -0.765, -3.43, 1.454, -1.014, -7.9, -2.805, -2.232, -4.086, -0.697, -2.741, -0.196, 2.031, 2.377, 13.039, 5.876, 3.061, 1.35, 0.618, 1.876, 5.445, 1.101, 5.485, 7.495, 3.569, 13.417, 10.809, -1.051, -1.426, 5.49, -1.864, 2.385, 7.223, 10.047, 14.626, -8.638, 12.394, -3.821, -9.357, -3.133, -6.693, 1.441, 0.262, -2.133, -1.688, 2.426, -6.316, 0.385, 15.156, 4.822, 1.016, 5.757, 3.301, -3.508, -5.46, -0.459, 1.19, 3.34, 2.484, 2.92, 6.444, -3.772, 4.008, 2.816, 1.688, 9.404, 3.146, -5.817, -5.113, 0.247, -1.675, -0.407, -2.558, -1.174, 2.393, 8.275, 2.991, 8.515, 8.415, 8.018, 3.246, 2.589, 1.91, 2.006, 4.386, 5.272, -0.867, 0.165, 5.461, 7.076, 4.411, 3.929, -3.078, 5.553, 4.107, 3.093, 3.116, -0.7, 14.916, 4.817, 1.237, 6.457, 2.599, -4.752, 1.299, 28.904, -0.075, -3.683, 100.018, 32.915, 3.736, -0.883, 45.76, 1.367, -6.822, 4.941, 31.304, -4.213, 4.381, 65.783, 1.143, 17.854, 62.68, 0.469, 26.404, 37.294, 27.166]}, {"code": "159915", "name": "创业板ETF易方达", "index": "创业板指", "shares": [330.355, 339.835, 340.005, 331.955, 323.165, 320.785, 321.155, 318.675, 318.385, 318.255, 318.405, 318.775, 315.985, 312.925, 313.165, 311.255, 313.055, 314.455, 316.645, 315.155, 321.375, 322.975, 319.755, 317.355, 318.145, 317.825, 317.455, 314.545, 314.615, 315.025, 314.985, 316.185, 314.075, 317.085, 315.675, 311.335, 307.195, 296.545, 269.425, 244.055, 236.585, 227.475, 226.255, 217.585, 217.835, 212.535, 206.905, 199.275, 194.235, 189.245, 190.835, 192.145, 193.905, 194.225, 194.625, 191.105, 191.415, 194.655, 191.585, 191.535, 189.255, 184.195, 184.895, 183.505, 177.355, 177.875, 180.045, 172.745, 173.175, 172.575, 165.355, 161.735, 163.115, 163.105, 162.945, 165.005, 161.635, 163.665, 156.155, 159.885, 160.435, 155.685, 156.945, 156.185, 158.015, 160.585, 157.775, 159.175, 158.415, 156.365, 152.285, 152.385, 149.525, 149.085, 151.145, 149.145, 146.785, 140.995, 136.845, 132.015, 125.105, 122.525, 124.205, 125.995, 124.815, 123.725, 124.095, 121.435, 120.665, 121.545, 120.675, 119.715, 120.525, 121.565, 119.935, 118.095, 120.075, 119.585, 117.605, 114.135, 111.265, 109.455, 105.695, 105.155, 105.595, 106.045, 102.345, 100.715, 103.315, 106.675, 108.265, 104.105, 105.895, 106.895, 106.425, 105.055, 104.055, 105.235, 105.225, 108.175, 113.635, 111.435, 109.905, 110.295, 109.595, 107.465, 106.945, 111.655, 110.425, 111.435, 115.335, 117.465, 118.005, 118.015, 123.385, 124.695, 124.565, 130.245, 149.205, 176.395, 170.435, 166.265, 166.195, 166.535, 169.735, 189.745, 200.485, 219.965, 203.975, 203.595, 194.045, 189.785, 187.685, 183.395, 185.745, 181.675, 179.815, 176.605, 174.605, 171.145, 171.915, 184.105, 181.605, 177.455, 183.165, 190.045, 187.225, 187.915, 187.625, 189.165, 190.445, 194.805, 198.285, 200.895, 192.915, 193.645, 193.565, 194.485, 196.825, 197.785, 203.055, 202.835, 199.955, 198.595, 196.305, 196.275, 196.485, 199.635, 208.645, 207.305, 206.095, 213.085, 220.225, 222.265, 229.595, 234.975, 254.705, 259.365, 267.365, 273.435, 292.045, 313.055, 337.575, 347.075, 351.445, 349.035, 363.845, 380.015, 391.685, 429.415, 449.095, 449.145, 453.725, 458.625, 455.015, 446.265, 447.835, 452.005, 462.025, 468.595, 490.205, 499.075, 531.745, 539.155, 534.635, 548.865, 569.875, 577.475, 577.285, 579.345, 586.055, 578.175, 584.935, 599.895, 599.385, 599.375, 596.805, 620.275, 627.475, 627.845], "net": [2.902, 27.506, 0.495, -23.847, -26.596, -7.17, 1.123, -7.623, -0.885, -0.392, 0.457, 1.143, -8.847, -9.762, 0.766, -6.008, 5.719, 4.37, 6.693, -4.708, 19.228, 4.97, -10.226, -7.654, 2.539, -1.031, -1.194, -9.333, 0.226, 1.307, -0.131, 3.965, -6.993, 9.895, -4.671, -14.641, -13.693, -35.513, -90.95, -84.913, -24.829, -29.739, -4.004, -28.74, 0.834, -17.522, -18.744, -25.261, -16.59, -16.634, 5.17, 4.339, 5.806, 1.039, 1.29, -11.688, 1.026, 10.606, -10.183, -0.163, -7.521, -16.925, 2.335, -4.588, -20.203, 1.664, 6.847, -23.416, 1.385, -1.92, -23.804, -12.091, 4.565, -0.033, -0.536, 6.741, -11.25, 6.701, -25.112, 12.037, 1.784, -15.716, 4.113, -2.498, 5.975, 8.165, -9.102, 4.43, -2.388, -6.464, -13.624, 0.332, -9.841, -1.526, 7.314, -7.017, -8.543, -21.258, -15.232, -17.788, -25.958, -9.609, 6.169, 6.545, -4.254, -4.028, 1.364, -10.076, -2.959, 3.349, -3.427, -3.788, 3.28, 4.121, -6.423, -7.224, 7.761, -1.927, -7.605, -13.708, -11.576, -7.341, -15.26, -2.235, 1.783, 1.784, -15.06, -6.744, 10.672, 13.349, 6.084, -16.546, 6.928, 3.828, -1.807, -5.544, -4.115, 4.933, -0.043, 12.902, 22.966, -9.386, -6.713, 1.642, -2.963, -9.286, -2.224, 18.995, -4.963, 4.003, 15.32, 8.227, 2.179, 0.039, 20.101, 5.071, -0.497, 21.094, 65.425, 94.235, -22.109, -14.97, -0.252, 1.191, 11.567, 67.034, 36.536, 63.635, -53.83, -1.264, -33.543, -15.158, -7.431, -15.384, 8.358, -14.523, -6.736, -11.573, -7.292, -13.011, 2.869, 42.569, -8.786, -14.793, 19.701, 23.501, -9.682, 2.41, -0.998, 5.324, 4.367, 14.52, 11.59, 8.625, -27.271, 2.466, -0.27, 3.089, 7.817, 3.172, 17.216, -0.733, -9.556, -4.614, -7.833, -0.103, 0.714, 10.425, 28.466, -4.237, -3.818, 21.36, 21.867, 6.086, 21.827, 15.525, 55.276, 13.003, 22.113, 16.735, 50.48, 54.498, 66.248, 25.228, 11.209, -6.392, 37.53, 39.283, 28.881, 90.827, 50.406, 0.129, 11.364, 12.128, -9.065, -22.657, 3.966, 10.185, 23.403, 15.161, 50.289, 20.478, 72.753, 17.012, -10.372, 31.286, 46.323, 18.701, -0.486, 5.121, 16.784, -19.553, 16.022, 34.658, -1.199, -0.023, -6.055, 54.765, 16.842, 0.868]}, {"code": "510500", "name": "中证500ETF南方", "index": "中证500", "shares": [185.302, 190.042, 191.33, 187.118, 184.426, 183.642, 184.054, 184.414, 183.61, 183.382, 183.69, 185.49, 185.53, 184.718, 182.718, 182.562, 185.41, 185.338, 185.238, 186.182, 186.222, 187.338, 186.51, 186.29, 187.562, 188.634, 191.742, 190.33, 190.998, 190.646, 194.318, 195.594, 194.918, 193.586, 195.218, 195.53, 195.394, 195.63, 187.294, 176.206, 172.462, 161.43, 161.882, 161.586, 163.554, 151.906, 150.582, 140.318, 133.606, 126.066, 111.606, 115.91, 113.914, 110.082, 112.826, 115.654, 113.95, 114.394, 115.718, 108.99, 109.106, 110.766, 104.27, 103.034, 98.37, 96.258, 97.522, 93.786, 94.102, 94.126, 95.43, 93.118, 90.998, 91.174, 92.042, 92.414, 93.442, 93.154, 96.718, 96.314, 96.702, 96.102, 94.766, 96.13, 93.834, 94.366, 96.07, 93.154, 94.442, 96.382, 105.758, 101.53, 102.29, 99.662, 97.926, 98.578, 98.978, 97.63, 93.93, 91.502, 89.29, 85.394, 84.354, 81.958, 78.17, 80.45, 74.766, 75.674, 68.158, 60.142, 55.782, 53.73, 52.938, 50.31, 52.354, 51.282, 47.13, 43.95, 45.054, 47.822, 43.582, 43.438, 43.542, 43.322, 43.35, 45.858, 47.43, 47.01, 46.722, 44.934, 45.934, 43.794, 43.274, 43.502, 44.534, 46.986, 45.87, 45.786, 45.822, 44.638, 43.258, 43.214, 42.666, 41.766, 41.394, 41.486, 41.09, 43.486, 43.178, 43.77, 44.65, 46.214, 46.806, 45.366, 52.526, 54.786, 54.366, 57.222, 59.238, 61.726, 61.406, 57.87, 57.338, 56.806, 61.366, 56.542, 62.35, 59.882, 61.882, 63.118, 62.53, 61.05, 57.322, 55.726, 53.662, 53.194, 52.818, 51.534, 50.922, 51.418, 49.486, 51.646, 50.698, 50.51, 49.266, 51.762, 51.734, 54.07, 53.342, 54.026, 51.894, 50.634, 50.594, 52.194, 55.314, 55.01, 53.802, 54.43, 52.322, 52.954, 55.098, 57.034, 56.902, 57.226, 56.07, 57.186, 57.65, 54.874, 55.19, 56.138, 56.114, 55.95, 57.202, 56.778, 57.062, 55.718, 56.598, 57.742, 63.814, 61.106, 60.998, 64.482, 73.014, 70.518, 70.23, 70.89, 67.794, 68.85, 79.102, 88.022, 99.634, 98.954, 98.922, 97.766, 96.294, 97.63, 92.526, 89.382, 90.726, 94.582, 94.242, 106.742, 121.302, 125.102, 125.082, 136.698, 136.862, 149.354, 145.546, 142.542, 140.254, 139.794, 145.558, 144.718, 145.782, 142.898, 143.902, 146.11, 144.074, 145.626], "net": [7.569, 32.8, 8.98, -29.731, -19.031, -5.532, 2.94, 2.595, -5.744, -1.619, 2.193, 12.972, 0.291, -5.87, -14.525, -1.122, 20.76, -0.521, -0.711, 6.847, 0.289, 8.132, -6.106, -1.623, 9.507, 8.077, 23.57, -10.667, 5.066, -2.672, 28.566, 10.139, -5.413, -10.692, 13.37, 2.618, -1.126, 1.975, -69.713, -92.146, -31.329, -91.846, 3.806, -2.506, 17.065, -100.02, -11.426, -89.122, -57.716, -63.721, -117.321, 36.0, -16.719, -31.506, 22.563, 23.723, -14.286, 3.732, 11.259, -56.369, 0.983, 14.288, -56.106, -10.8, -40.747, -17.644, 10.514, -31.292, 2.663, 0.2, 11.059, -19.592, -17.867, 1.462, 7.163, 3.007, 8.391, -2.287, 27.888, -3.03, 2.971, -4.698, -10.292, 10.641, -17.949, 4.086, 13.317, -22.359, 9.787, 14.812, 75.147, -33.687, 6.11, -21.124, -14.165, 5.292, 3.302, -11.173, -30.949, -20.261, -18.696, -32.612, -8.657, -20.067, -31.359, 19.2, -47.908, 7.871, -65.975, -70.332, -38.898, -18.198, -7.13, -23.012, 17.614, -9.258, -36.169, -27.797, 9.393, 23.982, -37.27, -1.259, 0.896, -1.904, 0.237, 20.978, 13.226, -3.551, -2.434, -14.922, 8.058, -17.706, -4.244, 1.854, 8.489, 20.92, -9.639, -0.736, 0.317, -10.665, -12.177, -0.395, -4.976, -7.961, -3.334, 0.845, -3.634, 21.189, -2.74, 5.211, 7.617, 13.358, 5.214, -12.474, 59.34, 19.043, -3.422, 22.721, 15.158, 18.443, -2.498, -27.435, -4.118, -4.011, 35.25, -35.962, 43.778, -18.082, 15.016, 9.181, -4.481, -11.576, -29.233, -12.757, -16.602, -3.735, -3.03, -10.252, -4.899, 4.067, -15.822, 16.848, -7.457, -1.48, -9.617, 19.289, -0.218, 18.605, -5.762, 5.453, -16.798, -9.764, -0.311, 12.278, 24.277, -2.369, -9.412, 4.862, -16.026, 4.799, 16.261, 14.922, -1.014, 2.536, -9.109, 8.772, 3.631, -21.255, 2.349, 7.083, -0.179, -1.194, 9.119, -3.021, 2.022, -9.426, 5.985, 7.786, 41.52, -18.625, -0.743, 23.326, 58.466, -16.847, -1.886, 4.408, -20.098, 6.658, 66.222, 56.792, 77.352, -4.61, -0.212, -7.659, -9.84, 9.021, -33.905, -20.445, 8.512, 24.367, -2.148, 78.618, 87.97, 23.425, -0.123, 68.806, 0.967, 79.339, -25.173, -19.629, -15.123, -3.051, 37.182, -5.367, 6.977, -18.83, 6.622, 14.42, -13.359, 10.239]}, {"code": "159845", "name": "中证1000ETF华夏", "index": "中证1000", "shares": [147.424, 151.004, 151.524, 149.124, 148.484, 147.664, 147.484, 147.044, 147.264, 147.984, 148.484, 150.444, 149.484, 149.424, 148.824, 148.664, 151.244, 151.224, 152.424, 154.304, 153.544, 155.064, 153.984, 153.804, 155.704, 156.764, 159.444, 160.344, 160.684, 159.324, 160.824, 161.364, 158.644, 157.924, 161.844, 162.884, 163.504, 159.524, 159.004, 146.404, 136.304, 128.524, 108.904, 94.064, 86.644, 66.904, 62.484, 49.564, 48.104, 48.304, 44.124, 45.644, 40.964, 40.264, 42.064, 43.584, 43.124, 43.464, 44.964, 41.464, 40.344, 40.084, 35.604, 32.604, 28.764, 29.164, 29.984, 27.104, 27.704, 26.944, 26.724, 25.604, 25.144, 26.264, 26.324, 27.064, 26.724, 26.044, 28.284, 27.224, 26.664, 24.584, 24.224, 24.364, 22.684, 22.764, 23.184, 21.964, 22.984, 22.564, 27.284, 23.784, 23.544, 21.884, 21.004, 21.944, 21.664, 20.504, 18.804, 17.064, 15.364, 16.784, 18.304, 18.604, 19.544, 22.584, 20.044, 22.964, 22.084, 20.824, 15.924, 15.144, 15.724, 13.784, 14.904, 14.684, 14.504, 11.884, 16.024, 14.964, 12.544, 12.804, 11.964, 12.044, 14.504, 21.284, 21.144, 17.044, 15.324, 14.844, 19.064, 13.584, 12.464, 13.364, 13.624, 13.344, 11.464, 12.624, 12.864, 12.964, 14.284, 13.864, 11.484, 12.484, 14.504, 13.264, 10.284, 12.464, 13.424, 15.924, 22.164, 27.884, 28.344, 21.884, 36.704, 36.124, 32.304, 38.904, 42.004, 41.464, 41.254, 32.464, 32.704, 31.804, 35.014, 33.244, 42.994, 46.714, 52.084, 54.244, 57.124, 54.394, 44.254, 36.934, 31.894, 30.214, 26.944, 24.004, 23.554, 23.794, 20.824, 23.944, 22.054, 21.604, 20.914, 21.994, 21.454, 21.844, 21.274, 21.334, 19.804, 18.964, 19.654, 22.144, 24.994, 24.334, 23.164, 23.464, 21.484, 20.854, 21.064, 25.054, 24.904, 24.064, 23.134, 25.054, 25.564, 23.764, 24.814, 25.054, 26.194, 26.764, 27.814, 27.724, 28.774, 26.704, 28.624, 28.144, 31.894, 29.194, 28.834, 27.964, 31.504, 31.624, 32.644, 34.264, 30.964, 30.124, 33.304, 32.584, 42.694, 39.484, 39.604, 39.334, 39.874, 42.184, 36.844, 31.714, 29.584, 27.934, 26.524, 24.754, 23.884, 26.554, 24.304, 23.794, 23.344, 40.594, 38.884, 35.344, 32.404, 31.384, 28.384, 28.144, 30.934, 27.814, 27.124, 27.694, 27.004, 27.874], "net": [3.871, 10.427, 1.533, -7.17, -1.912, -2.452, -0.544, -1.339, 0.663, 2.151, 1.493, 5.932, -2.938, -0.183, -1.833, -0.483, 7.841, -0.06, 3.553, 5.65, -2.279, 4.594, -3.299, -0.549, 5.881, 3.313, 8.406, 2.819, 1.065, -4.26, 4.797, 1.752, -8.87, -2.367, 13.145, 3.585, 2.098, -13.555, -1.768, -42.792, -34.438, -26.257, -66.755, -50.861, -25.925, -68.083, -15.277, -44.746, -5.016, 0.681, -13.743, 5.144, -15.83, -2.328, 5.975, 5.159, -1.565, 1.155, 5.143, -11.841, -3.832, -0.903, -15.679, -10.586, -13.416, 1.343, 2.736, -9.698, 2.04, -2.57, -0.757, -3.861, -1.58, 3.792, 0.203, 2.447, -1.135, -2.217, 7.189, -3.237, -1.754, -6.645, -1.133, 0.447, -5.378, 0.251, 1.344, -3.832, 3.169, -1.317, 15.483, -11.43, -0.791, -5.492, -2.954, 3.142, -0.951, -3.974, -5.859, -5.994, -5.947, 4.899, 5.211, 1.033, 3.192, 10.473, -8.792, 10.341, -3.167, -4.549, -17.942, -2.842, 2.146, -7.039, 4.016, -0.792, -0.655, -9.535, 14.573, -3.809, -8.802, 0.934, -2.968, 0.286, 8.555, 23.409, -0.486, -14.305, -5.992, -1.657, 14.115, -18.865, -3.798, 3.038, 0.884, -0.988, -6.734, 4.183, 0.872, 0.367, 4.748, -1.53, -8.704, 3.565, 7.2, -4.53, -10.962, 7.798, 3.433, 8.789, 21.5, 19.275, 1.585, -21.987, 47.907, -1.908, -12.397, 20.915, 9.23, -1.562, -0.633, -26.134, 0.717, -2.616, 9.653, -5.173, 28.782, 10.683, 15.811, 6.363, 8.723, -8.51, -31.758, -23.377, -16.207, -5.379, -10.597, -9.436, -1.454, 0.795, -9.812, 9.765, -5.971, -1.424, -2.151, 3.385, -1.697, 1.256, -1.829, 0.194, -4.9, -2.653, 2.184, 7.785, 9.066, -2.105, -3.726, 0.948, -6.125, -1.959, 0.651, 12.614, -0.472, -2.691, -3.01, 6.209, 1.647, -5.681, 3.193, 0.733, 3.471, 1.697, 3.133, -0.264, 3.076, -5.962, 5.349, -1.338, 10.481, -7.62, -1.018, -2.389, 9.946, 0.332, 2.737, 4.448, -8.788, -2.161, 8.403, -1.87, 27.487, -8.911, 0.326, -0.733, 1.483, 6.432, -14.576, -13.616, -5.482, -4.197, -3.563, -4.388, -2.052, 6.479, -5.447, -1.18, -1.039, 43.099, -4.474, -9.159, -7.712, -2.69, -7.606, -0.599, 7.196, -7.971, -1.784, 1.464, -1.783, 2.257]}, {"code": "560010", "name": "中证1000ETF广发", "index": "中证1000", "shares": [111.756, 111.876, 111.936, 111.756, 111.666, 111.936, 111.876, 111.816, 111.816, 111.816, 111.906, 111.966, 111.966, 111.996, 111.906, 111.816, 111.966, 112.116, 112.176, 112.296, 112.236, 112.296, 112.356, 112.326, 112.386, 112.416, 113.796, 113.436, 114.846, 114.846, 114.546, 113.436, 113.316, 113.136, 113.916, 114.306, 114.396, 114.006, 113.886, 112.296, 105.696, 104.046, 86.136, 72.156, 52.446, 39.786, 35.436, 23.796, 20.946, 21.156, 19.866, 20.226, 20.106, 20.256, 20.406, 20.846, 20.826, 21.126, 21.646, 21.046, 20.626, 20.486, 19.526, 19.066, 18.186, 18.506, 18.746, 17.586, 17.686, 18.166, 17.706, 17.226, 16.706, 17.066, 16.766, 16.766, 16.606, 16.066, 16.946, 16.366, 16.606, 15.706, 15.226, 16.286, 16.006, 20.206, 18.546, 16.386, 16.986, 17.186, 19.646, 17.826, 18.186, 16.946, 16.506, 17.346, 17.986, 17.766, 17.106, 16.426, 15.806, 15.906, 15.466, 12.766, 12.586, 13.646, 12.866, 12.906, 12.426, 11.426, 9.786, 9.166, 9.406, 8.646, 9.446, 9.386, 9.366, 8.406, 9.586, 9.406, 8.486, 8.286, 8.386, 8.146, 8.426, 9.546, 10.086, 9.086, 8.766, 8.486, 9.706, 8.206, 8.346, 8.366, 8.966, 8.606, 8.986, 9.906, 10.726, 11.406, 11.486, 12.106, 12.946, 15.706, 23.026, 24.206, 18.566, 15.846, 15.526, 15.066, 15.946, 17.606, 18.006, 16.206, 18.326, 18.686, 16.606, 18.626, 19.486, 21.366, 24.026, 21.486, 21.886, 21.886, 22.926, 22.686, 25.286, 25.846, 25.806, 26.386, 27.286, 26.726, 23.786, 22.366, 20.946, 20.806, 19.406, 18.726, 18.566, 18.566, 17.526, 23.786, 19.046, 18.706, 18.626, 18.766, 18.486, 18.586, 18.566, 18.586, 18.306, 18.286, 18.466, 18.746, 18.946, 18.886, 18.626, 18.606, 18.686, 18.646, 18.626, 18.906, 18.846, 18.966, 18.846, 19.366, 20.666, 20.766, 22.566, 22.586, 24.126, 24.446, 25.686, 24.906, 25.206, 24.986, 25.446, 26.286, 27.906, 24.906, 24.646, 24.906, 26.766, 26.626, 28.126, 29.646, 29.406, 30.086, 33.246, 33.746, 40.046, 39.866, 40.086, 39.266, 39.286, 40.926, 39.586, 37.426, 34.406, 30.666, 28.946, 27.646, 26.266, 27.186, 25.986, 25.506, 24.026, 31.846, 32.266, 30.146, 29.666, 29.506, 28.666, 28.986, 31.746, 30.886, 31.726, 53.326, 52.366, 60.606], "net": [0.0, 0.349, 0.177, -0.537, -0.268, 0.806, -0.181, -0.182, 0.0, 0.0, 0.268, 0.181, 0.0, 0.091, -0.274, -0.271, 0.455, 0.451, 0.177, 0.36, -0.179, 0.181, 0.183, -0.091, 0.185, 0.093, 4.316, -1.124, 4.405, 0.0, -0.957, -3.59, -0.39, -0.59, 2.608, 1.341, 0.304, -1.324, -0.407, -5.383, -22.433, -5.552, -60.745, -47.767, -68.666, -43.539, -14.987, -40.177, -9.754, 0.712, -4.226, 1.214, -0.404, 0.497, 0.496, 1.488, -0.068, 1.016, 1.777, -2.023, -1.432, -0.485, -3.348, -1.617, -3.064, 1.07, 0.798, -3.892, 0.339, 1.618, -1.577, -1.649, -1.78, 1.215, -1.012, 0.0, -0.532, -1.755, 2.815, -1.766, 0.749, -2.866, -1.507, 3.374, -0.894, 13.151, -5.295, -6.765, 1.858, 0.625, 8.042, -5.924, 1.183, -4.089, -1.472, 2.798, 2.165, -0.751, -2.267, -2.334, -2.162, 0.344, -1.503, -9.26, -0.609, 3.639, -2.69, 0.141, -1.721, -3.596, -5.982, -2.25, 0.884, -2.747, 2.857, -0.215, -0.072, -3.479, 4.135, -0.644, -3.332, -0.715, 0.352, -0.854, 0.97, 3.853, 1.867, -3.477, -1.111, -0.963, 4.067, -5.147, 0.474, 0.067, 2.035, -1.269, 1.359, 3.313, 2.976, 2.494, 0.287, 2.257, 3.069, 9.833, 26.057, 4.304, -20.725, -9.719, -1.143, -1.615, 3.027, 5.586, 1.376, -6.119, 6.845, 1.182, -6.741, 6.392, 2.557, 5.425, 8.005, -7.538, 1.193, 0.0, 3.123, -0.701, 7.666, 1.606, -0.118, 1.707, 2.723, -1.744, -9.2, -4.531, -4.563, -0.448, -4.534, -2.181, -0.517, 0.0, -3.435, 19.581, -14.966, -1.075, -0.249, 0.438, -0.879, 0.322, -0.064, 0.065, -0.896, -0.063, 0.569, 0.875, 0.636, -0.191, -0.828, -0.063, 0.247, -0.124, -0.062, 0.885, -0.189, 0.384, -0.388, 1.68, 4.195, 0.315, 5.47, 0.061, 4.684, 0.952, 3.697, -2.282, 0.878, -0.633, 1.28, 2.339, 4.524, -8.459, -0.735, 0.713, 5.221, -0.387, 4.023, 4.17, -0.639, 1.748, 8.344, 1.298, 17.115, -0.499, 0.597, -2.223, 0.055, 4.563, -3.655, -5.728, -7.765, -9.503, -4.342, -3.22, -3.252, 2.231, -2.902, -1.109, -3.413, 19.522, 1.098, -5.478, -1.258, -0.421, -2.127, 0.798, 7.109, -2.194, 2.168, 55.382, -2.477, 21.341]}, {"code": "510180", "name": "上证180ETF华安", "index": "上证180", "shares": [56.826, 56.931, 57.016, 57.136, 57.121, 57.151, 57.146, 57.136, 57.126, 57.131, 57.136, 57.206, 56.946, 56.991, 57.056, 57.071, 57.156, 57.116, 57.191, 57.266, 57.166, 57.156, 57.111, 57.076, 57.081, 57.066, 57.091, 57.026, 57.031, 56.911, 56.861, 56.566, 56.336, 56.311, 56.301, 55.886, 56.086, 56.286, 56.246, 56.051, 55.936, 55.916, 55.911, 55.861, 55.866, 55.916, 55.911, 55.881, 55.891, 55.981, 56.066, 56.151, 56.111, 56.091, 56.091, 56.096, 56.071, 56.051, 56.046, 56.031, 56.041, 56.051, 56.026, 56.041, 56.021, 56.166, 56.166, 56.191, 56.206, 56.016, 55.981, 55.976, 55.946, 55.906, 55.926, 55.881, 55.806, 55.791, 55.701, 55.686, 55.671, 55.636, 55.646, 55.661, 55.641, 55.646, 55.636, 55.591, 55.596, 55.616, 55.446, 55.416, 55.381, 55.381, 55.346, 55.306, 55.306, 55.271, 55.271, 55.271, 55.271, 55.241, 55.221, 55.216, 55.226, 55.246, 55.216, 55.211, 55.211, 55.221, 55.011, 54.796, 54.551, 54.541, 54.471, 54.376, 54.091, 53.751, 53.296, 52.751, 51.511, 50.276, 49.421, 49.186, 48.846, 48.896, 48.896, 48.616, 48.446, 48.411, 48.421, 48.376, 48.356, 48.366, 48.251, 47.816, 47.476, 47.101, 46.631, 46.396, 46.041, 45.621, 45.136, 45.106, 44.836, 44.701, 44.586, 44.476, 44.091, 44.146, 44.206, 44.266, 44.291, 44.256, 44.286, 44.281, 44.296, 44.346, 44.461, 44.496, 44.491, 44.411, 44.356, 44.331, 44.326, 44.301, 44.216, 44.221, 44.241, 44.291, 44.296, 44.266, 44.221, 44.181, 44.161, 44.176, 44.166, 44.176, 44.196, 44.186, 44.156, 44.186, 44.186, 44.181, 44.171, 44.201, 44.206, 44.181, 44.171, 44.181, 44.166, 44.156, 44.156, 44.196, 44.211, 44.196, 44.196, 44.201, 44.226, 44.206, 44.216, 44.231, 44.241, 44.281, 44.241, 44.241, 44.246, 44.241, 44.256, 44.271, 44.271, 44.261, 44.266, 44.271, 44.291, 44.296, 44.336, 44.331, 44.346, 44.371, 44.401, 44.441, 44.451, 44.426, 44.451, 44.431, 44.436, 44.436, 44.471, 44.481, 44.471, 44.476, 44.496, 44.496, 44.516, 44.521, 44.521, 44.511, 44.516, 44.611, 44.616, 44.621, 44.606, 44.606, 44.586, 44.571, 44.646, 44.656, 44.601, 44.541, 44.556, 44.626, 44.576, 44.611, 44.626, 44.631, 44.681, 44.676, 44.646, 44.671], "net": [0.061, 0.415, 0.336, 0.477, -0.06, 0.12, -0.02, -0.04, -0.04, 0.02, 0.02, 0.283, -1.057, 0.182, 0.262, 0.06, 0.343, -0.16, 0.297, 0.301, -0.402, -0.04, -0.183, -0.142, 0.02, -0.061, 0.103, -0.266, 0.02, -0.491, -0.208, -1.253, -0.976, -0.106, -0.043, -1.774, 0.851, 0.846, -0.169, -0.815, -0.482, -0.084, -0.021, -0.21, 0.021, 0.21, -0.021, -0.127, 0.042, 0.376, 0.346, 0.35, -0.167, -0.083, 0.0, 0.021, -0.105, -0.084, -0.021, -0.062, 0.042, 0.042, -0.105, 0.063, -0.085, 0.603, 0.0, 0.104, 0.062, -0.781, -0.145, -0.021, -0.124, -0.165, 0.082, -0.184, -0.306, -0.06, -0.356, -0.057, -0.058, -0.138, 0.039, 0.059, -0.078, 0.019, -0.039, -0.176, 0.019, 0.078, -0.679, -0.119, -0.14, 0.0, -0.141, -0.161, 0.0, -0.14, 0.0, 0.0, 0.0, -0.121, -0.081, -0.02, 0.041, 0.082, -0.123, -0.021, 0.0, 0.042, -0.885, -0.905, -1.039, -0.042, -0.287, -0.388, -1.176, -1.405, -1.851, -2.232, -5.155, -5.149, -3.517, -0.962, -1.387, 0.203, 0.0, -1.145, -0.69, -0.14, 0.039, -0.179, -0.079, 0.04, -0.461, -1.776, -1.379, -1.536, -1.923, -0.986, -1.451, -1.729, -2.019, -0.122, -1.123, -0.562, -0.477, -0.446, -1.575, 0.226, 0.243, 0.242, 0.103, -0.143, 0.12, -0.02, 0.06, 0.197, 0.441, 0.137, -0.02, -0.321, -0.221, -0.099, -0.02, -0.098, -0.335, 0.02, 0.079, 0.196, 0.02, -0.12, -0.18, -0.162, -0.081, 0.06, -0.04, 0.04, 0.08, -0.04, -0.121, 0.119, 0.0, -0.02, -0.039, 0.118, 0.02, -0.1, -0.04, 0.04, -0.06, -0.04, 0.0, 0.158, 0.059, -0.059, 0.0, 0.02, 0.098, -0.078, 0.039, 0.058, 0.039, 0.156, -0.158, 0.0, 0.02, -0.019, 0.057, 0.057, 0.0, -0.038, 0.019, 0.019, 0.076, 0.019, 0.149, -0.019, 0.056, 0.093, 0.111, 0.145, 0.037, -0.092, 0.091, -0.073, 0.018, 0.0, 0.127, 0.036, -0.037, 0.019, 0.074, 0.0, 0.074, 0.018, 0.0, -0.037, 0.018, 0.346, 0.018, 0.018, -0.055, 0.0, -0.073, -0.054, 0.268, 0.037, -0.206, -0.223, 0.056, 0.26, -0.184, 0.129, 0.056, 0.019, 0.185, -0.018, -0.111, 0.092]}, {"code": "159629", "name": "中证1000ETF富国", "index": "中证1000", "shares": [40.173, 40.633, 40.713, 40.373, 40.193, 40.153, 40.153, 40.133, 40.213, 40.253, 40.313, 40.513, 40.573, 40.513, 40.293, 40.193, 40.313, 40.293, 40.933, 41.753, 42.133, 42.253, 42.333, 42.333, 42.433, 42.573, 42.873, 42.813, 42.853, 42.573, 42.613, 42.733, 42.393, 42.333, 42.693, 43.093, 43.113, 43.073, 43.033, 41.233, 37.213, 35.173, 28.793, 23.793, 20.953, 16.973, 14.893, 10.953, 9.993, 10.173, 9.493, 9.713, 9.513, 9.453, 9.573, 10.013, 10.033, 10.093, 10.173, 9.693, 9.713, 9.733, 9.253, 9.133, 8.293, 7.953, 8.433, 7.953, 8.093, 7.893, 7.653, 7.393, 7.353, 7.573, 7.653, 7.813, 8.593, 8.453, 8.473, 8.893, 8.673, 7.933, 7.133, 7.213, 6.853, 6.973, 7.053, 6.813, 7.013, 7.013, 7.393, 7.053, 6.693, 6.413, 6.373, 6.493, 6.653, 6.573, 6.413, 6.093, 5.813, 5.693, 5.413, 4.813, 4.493, 5.053, 4.253, 4.813, 4.593, 4.073, 3.573, 3.593, 3.673, 3.673, 3.893, 3.953, 3.893, 3.373, 4.273, 3.913, 3.353, 3.333, 3.513, 3.293, 3.553, 4.493, 4.733, 4.233, 4.073, 3.713, 4.133, 3.553, 3.693, 3.793, 3.953, 3.573, 3.533, 3.553, 3.533, 3.433, 3.553, 3.533, 3.473, 3.553, 3.693, 3.573, 3.533, 3.733, 3.853, 4.033, 4.353, 5.553, 5.513, 4.973, 6.173, 6.773, 6.453, 7.473, 7.813, 9.053, 8.633, 7.433, 7.093, 7.353, 7.273, 6.953, 8.933, 9.453, 9.273, 9.753, 9.933, 9.873, 9.433, 8.953, 8.593, 8.613, 8.573, 8.473, 8.673, 8.593, 8.153, 10.573, 9.653, 9.213, 9.633, 9.953, 9.453, 9.133, 9.053, 9.233, 8.293, 8.253, 8.293, 8.573, 8.913, 8.853, 8.653, 8.553, 8.213, 8.213, 8.173, 8.813, 8.733, 8.533, 7.953, 8.593, 8.713, 7.813, 8.253, 8.313, 8.893, 9.073, 9.153, 9.013, 9.073, 8.733, 8.713, 8.513, 9.253, 8.453, 8.213, 8.313, 8.893, 8.893, 9.853, 10.013, 9.153, 9.253, 10.353, 10.533, 12.033, 11.513, 11.793, 11.853, 11.573, 12.073, 11.033, 9.933, 9.193, 8.673, 8.213, 8.153, 7.953, 8.513, 7.793, 8.093, 7.793, 10.833, 10.373, 10.233, 9.773, 9.633, 9.013, 9.093, 9.753, 9.293, 9.793, 9.913, 9.613, 9.873], "net": [0.0, 1.335, 0.235, -1.012, -0.536, -0.119, 0.0, -0.061, 0.24, 0.119, 0.179, 0.603, 0.183, -0.182, -0.669, -0.3, 0.363, -0.06, 1.886, 2.454, 1.134, 0.361, 0.243, 0.0, 0.308, 0.436, 0.937, -0.187, 0.125, -0.873, 0.127, 0.387, -1.104, -0.196, 1.202, 1.373, 0.067, -0.136, -0.135, -6.084, -13.64, -6.851, -21.597, -17.047, -9.869, -13.655, -7.15, -13.573, -3.281, 0.609, -2.224, 0.741, -0.673, -0.199, 0.396, 1.486, 0.068, 0.203, 0.273, -1.616, 0.068, 0.069, -1.672, -0.421, -2.921, -1.136, 1.594, -1.609, 0.474, -0.673, -0.822, -0.892, -0.137, 0.741, 0.269, 0.527, 2.591, -0.454, 0.064, 1.277, -0.686, -2.353, -2.508, 0.254, -1.147, 0.375, 0.255, -0.751, 0.619, 0.0, 1.241, -1.105, -1.182, -0.922, -0.134, 0.399, 0.541, -0.273, -0.549, -1.098, -0.976, -0.412, -0.956, -2.057, -1.082, 1.921, -2.759, 1.976, -0.789, -1.871, -1.825, 0.073, 0.295, 0.0, 0.787, 0.216, -0.218, -1.887, 3.158, -1.29, -2.031, -0.072, 0.634, -0.784, 0.902, 3.238, 0.831, -1.74, -0.556, -1.24, 1.402, -1.992, 0.474, 0.337, 0.543, -1.341, -0.143, 0.072, -0.073, -0.367, 0.432, -0.073, -0.22, 0.286, 0.5, -0.439, -0.147, 0.717, 0.43, 0.634, 1.105, 4.053, -0.138, -1.843, 3.891, 1.979, -1.041, 3.24, 1.015, 3.595, -1.269, -3.576, -1.018, 0.757, -0.242, -0.939, 5.868, 1.499, -0.532, 1.42, 0.547, -0.188, -1.384, -1.54, -1.163, 0.064, -0.13, -0.322, 0.649, -0.266, -1.461, 7.605, -2.918, -1.398, 1.315, 1.007, -1.576, -1.034, -0.258, 0.585, -3.022, -0.127, 0.127, 0.879, 1.086, -0.192, -0.639, -0.317, -1.056, 0.0, -0.124, 2.031, -0.253, -0.643, -1.884, 2.077, 0.389, -2.851, 1.343, 0.184, 1.772, 0.538, 0.24, -0.411, 0.176, -0.983, -0.056, -0.56, 2.075, -2.266, -0.681, 0.275, 1.635, 0.0, 2.586, 0.441, -2.299, 0.258, 2.917, 0.469, 4.093, -1.449, 0.763, 0.163, -0.772, 1.397, -2.849, -2.931, -1.911, -1.327, -1.167, -0.149, -0.473, 1.364, -1.749, 0.696, -0.695, 7.622, -1.207, -0.363, -1.211, -0.37, -1.577, 0.2, 1.708, -1.179, 1.297, 0.309, -0.778, 0.677]}, {"code": "510230", "name": "金融ETF国泰", "index": "上证180金融", "shares": [34.358, 34.298, 34.328, 34.838, 34.718, 34.698, 33.938, 33.708, 33.638, 33.548, 33.478, 33.508, 33.398, 33.518, 33.608, 33.538, 33.548, 33.488, 33.508, 33.478, 33.438, 33.508, 33.528, 33.488, 33.578, 33.208, 33.358, 33.198, 33.078, 33.038, 32.948, 33.688, 34.078, 33.908, 34.118, 34.168, 33.788, 33.538, 33.508, 33.568, 33.598, 33.568, 33.488, 33.528, 33.508, 33.488, 33.228, 33.348, 33.438, 33.458, 33.588, 33.558, 33.458, 33.888, 34.038, 33.758, 33.868, 33.918, 33.888, 33.598, 33.698, 33.638, 33.658, 33.658, 33.558, 33.188, 33.118, 32.988, 32.948, 32.898, 32.888, 32.748, 32.728, 32.758, 32.818, 32.868, 32.658, 32.558, 32.508, 32.598, 32.558, 32.728, 32.788, 32.798, 32.788, 32.818, 32.978, 32.778, 32.748, 33.018, 33.188, 33.298, 33.118, 32.758, 32.688, 32.728, 32.818, 32.608, 32.518, 32.518, 32.478, 32.448, 32.568, 32.508, 32.488, 32.448, 32.478, 32.438, 32.468, 32.298, 31.998, 31.648, 31.208, 30.678, 30.178, 29.938, 29.048, 28.668, 27.808, 27.158, 26.088, 24.608, 23.628, 23.538, 23.038, 22.968, 22.898, 22.498, 22.138, 22.008, 21.948, 21.898, 21.978, 21.998, 21.748, 21.218, 20.528, 19.628, 19.198, 17.968, 16.158, 14.388, 11.718, 11.668, 9.778, 9.208, 8.758, 8.318, 6.698, 6.718, 6.668, 6.648, 6.628, 6.598, 6.428, 6.448, 6.588, 6.168, 6.158, 6.308, 6.458, 6.458, 6.448, 6.358, 6.408, 6.098, 6.148, 6.268, 6.388, 6.268, 6.268, 6.288, 6.248, 6.268, 6.368, 6.368, 6.338, 6.518, 6.538, 6.568, 6.388, 6.228, 6.128, 6.198, 6.188, 6.138, 6.488, 6.688, 6.668, 6.748, 6.778, 6.648, 6.588, 6.408, 6.658, 6.688, 6.708, 6.508, 6.618, 6.598, 6.768, 6.828, 6.938, 7.028, 6.858, 6.788, 6.808, 6.648, 6.818, 6.788, 6.728, 6.408, 6.358, 6.488, 6.418, 6.278, 6.238, 6.168, 6.088, 6.108, 5.988, 5.828, 5.918, 5.968, 5.838, 5.948, 5.778, 5.748, 5.578, 5.918, 5.778, 5.948, 5.498, 5.378, 5.398, 5.438, 5.668, 5.608, 5.568, 5.568, 5.498, 5.538, 5.268, 5.288, 5.348, 5.448, 5.368, 5.188, 5.188, 5.278, 5.798, 5.868, 5.768, 5.878, 5.838, 5.918, 5.808, 5.698, 5.608, 5.568], "net": [-0.014, -0.083, 0.041, 0.708, -0.166, -0.028, -1.047, -0.319, -0.097, -0.123, -0.096, 0.042, -0.154, 0.167, 0.124, -0.097, 0.014, -0.084, 0.028, -0.042, -0.057, 0.099, 0.028, -0.057, 0.127, -0.526, 0.213, -0.228, -0.17, -0.057, -0.129, 1.084, 0.566, -0.242, 0.297, 0.071, -0.54, -0.349, -0.042, 0.082, 0.041, -0.041, -0.108, 0.054, -0.027, -0.027, -0.349, 0.16, 0.123, 0.027, 0.175, -0.04, -0.136, 0.589, 0.205, -0.386, 0.152, 0.069, -0.041, -0.39, 0.134, -0.08, 0.026, 0.0, -0.132, -0.491, -0.091, -0.171, -0.053, -0.065, -0.013, -0.185, -0.026, 0.04, 0.079, 0.067, -0.28, -0.132, -0.066, 0.114, -0.052, 0.221, 0.077, 0.013, -0.013, 0.039, 0.208, -0.259, -0.039, 0.344, 0.221, 0.141, -0.233, -0.465, -0.091, 0.052, 0.118, -0.273, -0.118, 0.0, -0.052, -0.039, 0.156, -0.078, -0.026, -0.052, 0.039, -0.052, 0.039, -0.219, -0.388, -0.452, -0.564, -0.675, -0.631, -0.3, -1.117, -0.473, -1.07, -0.805, -1.331, -1.848, -1.215, -0.11, -0.624, -0.088, -0.089, -0.503, -0.448, -0.163, -0.076, -0.063, 0.103, 0.026, -0.327, -0.69, -0.891, -1.154, -0.533, -1.57, -2.311, -2.208, -3.343, -0.061, -2.349, -0.696, -0.562, -0.549, -2.024, 0.025, -0.063, -0.025, -0.025, -0.038, -0.216, 0.025, 0.181, -0.538, -0.013, 0.198, 0.195, 0.0, -0.013, -0.119, 0.066, -0.411, 0.066, 0.163, 0.16, -0.161, 0.0, 0.026, -0.052, 0.026, 0.13, 0.0, -0.039, 0.234, 0.026, 0.039, -0.232, -0.208, -0.13, 0.091, -0.013, -0.066, 0.467, 0.265, -0.026, 0.107, 0.041, -0.176, -0.081, -0.246, 0.335, 0.04, 0.027, -0.271, 0.148, -0.027, 0.227, 0.08, 0.146, 0.119, -0.227, -0.093, 0.027, -0.212, 0.223, -0.039, -0.08, -0.426, -0.066, 0.176, -0.094, -0.187, -0.054, -0.094, -0.108, 0.027, -0.159, -0.212, 0.119, 0.067, -0.175, 0.147, -0.23, -0.041, -0.231, 0.464, -0.19, 0.23, -0.611, -0.164, 0.027, 0.054, 0.311, -0.082, -0.056, 0.0, -0.097, 0.056, -0.38, 0.028, 0.084, 0.139, -0.112, -0.251, 0.0, 0.125, 0.719, 0.097, -0.138, 0.152, -0.055, 0.11, -0.151, -0.151, -0.123, -0.054]}, {"code": "159922", "name": "中证500ETF嘉实", "index": "中证500", "shares": [45.207, 46.707, 47.317, 46.147, 46.077, 46.047, 45.877, 45.617, 45.397, 45.367, 45.437, 45.697, 45.837, 45.777, 45.367, 45.467, 48.377, 48.417, 48.837, 49.767, 50.607, 51.107, 50.867, 50.707, 51.497, 51.917, 53.177, 52.807, 52.917, 52.137, 52.497, 53.127, 52.777, 52.597, 52.847, 52.757, 52.427, 52.517, 52.937, 52.997, 53.777, 53.557, 54.927, 54.877, 56.457, 55.667, 56.277, 49.447, 48.147, 47.027, 44.657, 45.207, 45.087, 45.067, 45.587, 46.477, 46.347, 46.567, 47.177, 45.687, 45.817, 46.047, 45.377, 44.997, 43.447, 41.507, 41.647, 40.817, 40.987, 40.987, 41.707, 40.807, 40.247, 40.657, 42.677, 42.077, 43.677, 43.757, 44.197, 43.567, 42.557, 41.477, 41.287, 41.897, 41.147, 41.737, 41.587, 40.407, 40.787, 41.807, 46.477, 44.497, 45.217, 43.667, 42.677, 43.467, 44.037, 42.337, 41.087, 38.887, 37.277, 34.427, 33.697, 31.837, 29.527, 31.017, 29.997, 30.937, 29.707, 28.997, 27.217, 25.447, 25.557, 24.717, 24.297, 24.387, 23.217, 22.417, 22.517, 22.697, 21.837, 22.027, 22.607, 22.097, 21.377, 22.387, 22.437, 22.337, 22.577, 21.777, 22.227, 21.647, 21.457, 21.537, 22.017, 22.747, 22.167, 21.647, 22.017, 21.367, 21.247, 21.877, 23.987, 22.517, 22.307, 22.417, 22.167, 24.317, 24.217, 23.357, 23.717, 23.677, 24.777, 23.547, 26.077, 26.547, 27.687, 32.747, 30.857, 29.417, 29.427, 27.957, 28.237, 28.367, 29.717, 27.877, 30.127, 29.747, 29.737, 30.257, 30.287, 30.297, 29.637, 29.157, 28.067, 27.737, 27.607, 27.347, 27.397, 27.367, 26.737, 27.597, 27.387, 27.327, 26.937, 28.297, 27.967, 28.167, 27.917, 27.887, 26.997, 26.777, 26.997, 26.887, 27.967, 27.687, 27.667, 27.447, 26.367, 26.357, 26.647, 28.197, 28.047, 28.407, 28.327, 28.577, 29.077, 27.527, 27.667, 27.967, 28.027, 27.697, 28.317, 27.877, 28.007, 27.527, 27.177, 27.167, 28.427, 28.547, 28.427, 29.127, 30.757, 30.007, 30.047, 30.747, 29.947, 29.817, 30.637, 31.007, 35.597, 35.607, 36.097, 36.057, 36.377, 36.647, 35.867, 34.977, 34.857, 33.337, 32.867, 32.657, 32.097, 32.267, 31.417, 31.287, 31.367, 33.827, 33.337, 33.087, 32.657, 32.767, 31.917, 32.467, 32.817, 48.897, 50.447, 50.517, 50.267, 55.977], "net": [0.258, 4.145, 1.698, -3.298, -0.198, -0.085, -0.484, -0.748, -0.628, -0.085, 0.199, 0.748, 0.402, -0.171, -1.174, 0.283, 8.371, 0.114, 1.18, 2.663, 2.393, 1.438, -0.699, -0.466, 2.33, 1.249, 3.77, -1.103, 0.329, -2.336, 1.105, 1.975, -1.106, -0.57, 0.808, -0.298, -1.078, 0.297, 1.385, 0.198, 2.593, -0.728, 4.583, -0.168, 5.444, -2.695, 2.092, -23.562, -4.441, -3.76, -7.639, 1.828, -0.399, -0.065, 1.699, 2.966, -0.433, 0.735, 2.061, -4.96, 0.438, 0.787, -2.299, -1.319, -5.382, -6.443, 0.463, -2.765, 0.57, 0.0, 2.428, -3.033, -1.877, 1.355, 6.63, -1.929, 5.194, 0.253, 1.369, -1.88, -3.077, -3.364, -0.582, 1.893, -2.332, 1.802, -0.466, -3.598, 1.148, 3.097, 14.877, -6.27, 2.301, -4.952, -3.21, 2.548, 1.869, -5.599, -4.154, -7.295, -5.407, -9.478, -2.414, -6.189, -7.599, 4.985, -3.415, 3.238, -4.29, -2.476, -6.312, -6.239, 0.394, -2.923, -1.439, 0.309, -4.051, -2.78, 0.338, 0.62, -3.006, 0.661, 1.988, -1.755, -2.419, 3.36, 0.167, -0.336, 0.807, -2.655, 1.442, -1.908, -0.617, 0.259, 1.571, 2.478, -1.993, -1.812, 1.297, -2.329, -0.421, 2.252, 7.623, -5.175, -0.749, 0.402, -0.913, 7.566, -0.354, -3.012, 1.24, -0.136, 3.854, -4.24, 8.345, 1.576, 3.764, 16.317, -5.759, -4.323, 0.032, -4.619, 0.878, 0.397, 4.232, -5.561, 6.876, -1.128, -0.03, 1.566, 0.093, 0.032, -2.099, -1.556, -3.556, -1.068, -0.425, -0.842, 0.162, -0.1, -2.094, 2.722, -0.67, -0.192, -1.224, 4.265, -1.043, 0.646, -0.803, -0.097, -2.845, -0.692, 0.694, -0.342, 3.409, -0.885, -0.063, -0.691, -3.331, -0.031, 0.892, 4.846, -0.467, 1.143, -0.256, 0.797, 1.587, -4.812, 0.422, 0.909, 0.182, -0.974, 1.831, -1.271, 0.375, -1.364, -0.965, -0.028, 3.491, 0.334, -0.334, 1.899, 4.527, -2.052, 0.106, 1.895, -2.105, -0.332, 2.147, 0.954, 12.393, 0.027, 1.318, -0.107, 0.867, 0.739, -2.1, -2.346, -0.308, -3.894, -1.204, -0.535, -1.372, 0.425, -2.119, -0.312, 0.191, 6.337, -1.314, -0.663, -1.153, 0.296, -2.225, 1.426, 0.932, 42.618, 4.15, 0.186, -0.666, 15.291]}, {"code": "512500", "name": "中证500ETF华夏", "index": "中证500", "shares": [41.032, 41.416, 41.6, 41.568, 41.576, 41.488, 40.936, 40.84, 40.808, 40.856, 40.888, 40.952, 41.016, 40.968, 40.92, 41.056, 41.52, 41.496, 41.936, 42.776, 43.32, 43.568, 43.488, 43.408, 43.456, 43.536, 43.848, 43.552, 43.608, 43.4, 43.584, 43.728, 43.672, 43.504, 43.784, 43.76, 43.8, 44.072, 44.536, 44.744, 45.064, 45.192, 45.24, 45.28, 45.704, 45.664, 45.664, 38.96, 38.12, 37.496, 36.344, 36.432, 36.264, 36.072, 36.232, 36.296, 36.28, 36.272, 36.528, 36.272, 36.536, 36.728, 36.488, 36.408, 36.12, 35.0, 35.048, 34.664, 34.672, 34.472, 34.256, 33.832, 33.472, 33.512, 33.488, 32.928, 32.512, 32.104, 31.936, 32.0, 32.128, 32.456, 32.568, 32.584, 32.432, 32.272, 32.696, 32.192, 32.304, 32.552, 33.992, 33.296, 33.384, 33.016, 32.848, 33.128, 33.304, 33.224, 32.848, 32.48, 31.744, 30.424, 30.048, 28.744, 27.232, 26.616, 21.688, 20.864, 20.744, 20.456, 19.264, 17.904, 17.432, 16.24, 16.112, 16.072, 15.816, 15.8, 16.064, 16.376, 15.8, 15.84, 15.92, 15.72, 15.616, 16.312, 16.328, 16.184, 16.264, 16.128, 16.248, 15.872, 15.8, 15.848, 16.128, 16.328, 16.048, 16.216, 16.12, 15.936, 15.888, 15.904, 15.752, 15.72, 15.704, 15.592, 15.624, 16.136, 16.128, 15.984, 16.152, 16.376, 16.648, 16.488, 17.568, 18.152, 17.992, 18.264, 18.824, 19.392, 19.28, 18.704, 18.584, 18.672, 19.256, 18.632, 19.728, 19.568, 19.768, 19.888, 19.952, 19.76, 19.104, 18.96, 18.776, 18.736, 18.736, 18.664, 18.536, 18.376, 17.824, 18.688, 18.36, 18.232, 18.096, 18.376, 18.608, 18.72, 18.504, 18.456, 18.072, 17.448, 17.32, 17.504, 17.928, 17.888, 17.88, 18.008, 17.584, 17.536, 18.048, 18.256, 18.32, 18.416, 18.408, 18.568, 18.784, 18.216, 18.184, 18.232, 18.136, 18.248, 19.176, 19.192, 19.2, 18.672, 18.376, 18.408, 18.92, 18.744, 18.744, 18.888, 19.32, 19.2, 19.264, 19.448, 18.976, 19.056, 19.488, 19.392, 20.528, 20.616, 20.728, 20.592, 20.512, 20.576, 20.296, 20.072, 20.144, 19.92, 19.76, 19.696, 19.648, 19.84, 19.944, 20.08, 20.256, 21.624, 21.456, 21.12, 20.624, 20.6, 20.328, 20.376, 20.52, 20.336, 20.472, 20.84, 20.608, 20.64], "net": [0.0, 1.458, 0.704, -0.124, 0.031, -0.341, -2.161, -0.38, -0.125, 0.187, 0.125, 0.253, 0.256, -0.19, -0.191, 0.536, 1.856, -0.095, 1.719, 3.347, 2.156, 0.992, -0.324, -0.324, 0.197, 0.331, 1.299, -1.228, 0.233, -0.867, 0.786, 0.628, -0.246, -0.74, 1.259, -0.111, 0.182, 1.249, 2.13, 0.956, 1.481, 0.589, 0.224, 0.187, 2.034, -0.19, 0.0, -32.195, -3.995, -2.916, -5.168, 0.407, -0.778, -0.873, 0.728, 0.297, -0.074, -0.037, 1.204, -1.186, 1.237, 0.914, -1.147, -0.387, -1.392, -5.179, 0.221, -1.781, 0.037, -0.924, -1.014, -1.989, -1.68, 0.184, -0.11, -2.506, -1.88, -1.794, -0.728, 0.266, 0.543, 1.422, 0.478, 0.069, -0.658, -0.681, 1.835, -2.14, 0.471, 1.049, 6.39, -3.07, 0.392, -1.638, -0.759, 1.258, 0.804, -0.367, -1.741, -1.7, -3.444, -6.117, -1.733, -6.046, -6.931, -2.872, -22.997, -3.955, -0.583, -1.399, -5.89, -6.679, -2.353, -5.778, -0.611, -0.191, -1.235, -0.077, 1.243, 1.496, -2.803, 0.194, 0.382, -0.959, -0.487, 3.225, 0.075, -0.674, 0.375, -0.629, 0.536, -1.724, -0.326, 0.216, 1.278, 0.946, -1.341, 0.816, -0.469, -0.92, -0.235, 0.08, -0.766, -0.157, -0.08, -0.571, 0.163, 2.513, -0.04, -0.704, 0.807, 1.062, 1.33, -0.769, 4.967, 2.731, -0.736, 1.223, 2.378, 2.379, -0.494, -2.524, -0.525, 0.375, 2.553, -2.63, 4.67, -0.663, 0.849, 0.504, 0.276, -0.849, -2.909, -0.651, -0.837, -0.181, 0.0, -0.325, -0.58, -0.742, -2.558, 3.814, -1.46, -0.57, -0.595, 1.225, 1.022, 0.505, -0.968, -0.217, -1.712, -2.736, -0.563, 0.799, 1.866, -0.176, -0.035, 0.561, -1.824, -0.206, 2.197, 0.907, 0.278, 0.425, -0.036, 0.711, 0.956, -2.461, -0.135, 0.203, -0.406, 0.461, 3.824, 0.064, 0.032, -2.095, -1.139, 0.123, 1.98, -0.684, 0.0, 0.545, 1.674, -0.458, 0.237, 0.695, -1.733, 0.285, 1.578, -0.346, 4.281, 0.337, 0.42, -0.51, -0.303, 0.244, -1.052, -0.824, 0.258, -0.801, -0.572, -0.228, -0.164, 0.67, 0.362, 0.456, 0.587, 4.915, -0.628, -1.242, -1.854, -0.09, -0.993, 0.174, 0.535, -0.68, 0.508, 1.361, -0.862, 0.12]}, {"code": "515800", "name": "中证800ETF汇添富", "index": "中证800", "shares": [42.244, 43.194, 43.574, 43.384, 42.387, 42.197, 42.387, 42.387, 42.529, 42.434, 42.434, 42.719, 42.672, 42.719, 43.052, 43.052, 43.432, 43.717, 40.059, 44.524, 44.479, 44.479, 44.479, 44.524, 44.659, 44.434, 43.714, 42.544, 42.859, 42.904, 42.769, 43.129, 43.219, 43.084, 43.084, 42.769, 42.769, 42.814, 42.589, 42.454, 42.274, 42.184, 42.274, 42.229, 42.319, 42.319, 42.769, 42.859, 43.534, 43.669, 43.669, 43.939, 44.119, 44.659, 44.614, 44.614, 44.524, 44.479, 44.389, 44.299, 44.299, 44.344, 44.344, 44.344, 44.299, 44.254, 43.219, 43.039, 42.949, 43.039, 42.949, 42.904, 42.904, 42.949, 42.949, 42.949, 42.859, 41.149, 41.059, 38.404, 41.419, 41.014, 41.644, 41.374, 41.824, 41.824, 41.824, 41.779, 41.824, 42.454, 41.689, 41.644, 41.509, 41.464, 41.329, 41.194, 41.149, 41.059, 41.104, 40.969, 40.969, 40.969, 40.744, 40.834, 40.834, 40.879, 40.789, 40.789, 39.349, 39.304, 38.944, 38.674, 38.314, 38.089, 38.089, 37.999, 37.594, 36.289, 35.839, 34.444, 33.679, 32.239, 31.564, 31.519, 31.114, 31.204, 30.979, 30.574, 30.124, 29.809, 29.899, 29.944, 30.079, 31.474, 31.474, 30.754, 30.349, 30.439, 31.384, 31.249, 31.159, 31.114, 31.249, 31.114, 30.214, 30.214, 30.034, 30.169, 30.034, 30.529, 31.114, 31.024, 31.069, 31.249, 31.969, 32.104, 32.104, 32.149, 34.894, 36.109, 36.784, 36.784, 38.809, 39.709, 40.294, 40.879, 40.654, 40.699, 40.609, 40.879, 40.879, 40.789, 41.104, 40.969, 40.879, 40.789, 40.699, 40.609, 40.564, 40.294, 40.294, 40.384, 40.384, 40.339, 40.249, 39.934, 39.844, 39.619, 39.619, 39.439, 39.439, 39.304, 39.079, 38.989, 38.674, 38.224, 37.909, 37.954, 38.044, 38.134, 38.224, 38.089, 37.999, 38.044, 37.639, 37.684, 37.684, 37.684, 37.504, 37.324, 37.324, 37.324, 37.324, 37.279, 37.324, 37.504, 37.684, 37.639, 37.819, 37.864, 37.909, 37.954, 38.854, 38.764, 39.034, 39.169, 39.259, 39.259, 39.664, 39.709, 39.844, 40.024, 40.114, 41.239, 41.419, 41.779, 41.554, 41.239, 40.564, 39.394, 39.394, 39.619, 40.159, 40.789, 40.474, 40.699, 41.554, 42.589, 43.129, 44.434, 47.404, 50.149, 53.839, 57.844, 56.854, 56.629, 56.359, 55.054, 54.784, 54.379], "net": [-0.29, 1.127, 0.451, -0.228, -1.202, -0.229, 0.23, 0.0, 0.173, -0.115, 0.0, 0.349, -0.059, 0.058, 0.408, 0.0, 0.466, 0.348, -4.403, 5.475, -0.055, 0.0, 0.0, 0.056, 0.168, -0.282, -0.905, -1.465, 0.396, 0.056, -0.172, 0.468, 0.117, -0.174, 0.0, -0.415, 0.0, 0.059, -0.295, -0.176, -0.236, -0.117, 0.118, -0.059, 0.119, 0.0, 0.592, 0.119, 0.894, 0.177, 0.0, 0.35, 0.235, 0.697, -0.058, 0.0, -0.118, -0.059, -0.118, -0.117, 0.0, 0.059, 0.0, 0.0, -0.06, -0.058, -1.328, -0.233, -0.117, 0.116, -0.117, -0.059, 0.0, 0.058, 0.0, 0.0, -0.116, -2.158, -0.113, -3.211, 3.701, -0.505, 0.775, -0.335, 0.557, 0.0, 0.0, -0.055, 0.055, 0.769, -0.97, -0.057, -0.172, -0.058, -0.175, -0.174, -0.059, -0.118, 0.059, -0.178, 0.0, 0.0, -0.296, 0.119, 0.0, 0.06, -0.12, 0.0, -1.964, -0.061, -0.497, -0.372, -0.502, -0.307, 0.0, -0.121, -0.547, -1.765, -0.598, -1.88, -1.047, -1.975, -0.917, -0.061, -0.546, 0.12, -0.304, -0.55, -0.608, -0.419, 0.117, 0.06, 0.177, 1.817, 0.0, -0.974, -0.549, 0.123, 1.3, -0.19, -0.123, -0.062, 0.189, -0.184, -1.244, 0.0, -0.252, 0.183, -0.184, 0.672, 0.785, -0.12, 0.061, 0.241, 0.942, 0.18, 0.0, 0.059, 3.429, 1.528, 0.88, 0.0, 2.631, 1.147, 0.759, 0.736, -0.285, 0.056, -0.114, 0.338, 0.0, -0.116, 0.407, -0.177, -0.118, -0.117, -0.118, -0.117, -0.059, -0.358, 0.0, 0.115, 0.0, -0.058, -0.114, -0.4, -0.115, -0.292, 0.0, -0.233, 0.0, -0.171, -0.286, -0.114, -0.402, -0.574, -0.402, 0.057, 0.113, 0.113, 0.112, -0.17, -0.113, 0.057, -0.517, 0.057, 0.0, 0.0, -0.219, -0.219, 0.0, 0.0, 0.0, -0.054, 0.053, 0.211, 0.207, -0.052, 0.208, 0.052, 0.052, 0.05, 1.029, -0.102, 0.302, 0.153, 0.1, 0.0, 0.449, 0.05, 0.153, 0.206, 0.101, 1.265, 0.203, 0.408, -0.253, -0.35, -0.74, -1.28, 0.0, 0.246, 0.582, 0.683, -0.341, 0.239, 0.906, 1.153, 0.613, 1.47, 3.351, 3.091, 4.084, 4.412, -1.102, -0.249, -0.301, -1.445, -0.3, -0.45]}, {"code": "159952", "name": "创业板ETF广发", "index": "创业板指", "shares": [75.322, 78.025, 77.668, 76.138, 74.812, 74.489, 74.404, 73.809, 73.86, 74.319, 73.996, 74.472, 73.537, 72.092, 71.548, 71.854, 72.398, 71.667, 72.398, 71.888, 72.279, 73.265, 72.228, 72.857, 73.129, 72.925, 72.755, 71.65, 71.072, 70.715, 71.327, 71.633, 72.075, 72.568, 72.075, 71.701, 71.82, 71.582, 71.65, 71.735, 71.378, 71.752, 71.667, 70.63, 70.63, 70.086, 69.406, 69.219, 63.983, 63.286, 64.204, 64.884, 64.833, 65.173, 65.207, 64.493, 64.527, 64.561, 63.83, 63.592, 63.099, 62.368, 62.861, 62.963, 62.181, 60.94, 61.96, 60.243, 59.988, 60.09, 59.002, 57.88, 57.812, 57.659, 56.503, 56.775, 56.112, 56.35, 55.517, 55.653, 56.078, 55.517, 55.432, 55.466, 55.347, 56.18, 55.058, 54.548, 54.378, 54.089, 54.65, 54.242, 52.95, 50.468, 49.363, 48.53, 48.139, 47.459, 45.555, 44.841, 44.263, 43.481, 44.535, 44.161, 44.467, 44.858, 44.569, 45.096, 44.943, 44.603, 44.705, 43.396, 43.906, 44.229, 43.43, 42.835, 43.209, 43.226, 43.94, 43.515, 40.523, 38.602, 35.61, 34.658, 34.488, 35.015, 34.386, 33.825, 33.91, 34.556, 34.913, 34.284, 34.607, 35.644, 34.845, 34.029, 33.808, 33.842, 34.216, 33.468, 33.825, 34.046, 33.961, 34.267, 34.301, 34.522, 35.1, 35.831, 36.137, 36.375, 38.296, 38.313, 38.602, 38.891, 39.945, 39.639, 39.843, 40.455, 45.487, 46.269, 46.048, 45.946, 47.34, 48.377, 49.074, 53.052, 54.548, 58.917, 55.075, 55.007, 52.95, 53.562, 53.222, 52.695, 53.052, 52.933, 53.358, 53.647, 53.001, 52.066, 52.151, 54.242, 53.341, 52.559, 53.443, 54.667, 55.245, 55.194, 54.395, 54.242, 55.262, 54.803, 55.109, 56.214, 55.585, 55.16, 54.718, 55.16, 56.316, 55.908, 57.472, 57.727, 56.01, 56.061, 55.568, 55.483, 56.435, 57.965, 59.801, 60.702, 60.583, 61.433, 63.048, 63.864, 67.281, 69.406, 74.03, 76.546, 75.492, 77.753, 79.266, 83.448, 86.253, 86.695, 89.415, 89.279, 93.716, 97.371, 98.884, 100.448, 103.593, 106.636, 106.194, 106.449, 105.633, 102.964, 104.018, 103.916, 105.735, 141.656, 141.52, 142.506, 142.506, 142.285, 143.849, 149.204, 152.893, 154.848, 151.499, 151.635, 151.924, 153.522, 155.494, 156.191, 155.817, 168.924, 167.275, 167.598, 168.992, 169.077], "net": [0.376, 4.781, -0.633, -2.762, -2.445, -0.593, -0.157, -1.114, 0.095, 0.844, -0.6, 0.896, -1.806, -2.809, -1.057, 0.586, 1.053, -1.39, 1.361, -0.982, 0.736, 1.866, -2.006, 1.222, 0.532, -0.4, -0.334, -2.158, -1.136, -0.693, 1.222, 0.615, 0.892, 0.986, -0.994, -0.768, 0.24, -0.483, 0.139, 0.173, -0.722, 0.743, -0.17, -2.092, 0.0, -1.094, -1.377, -0.377, -10.483, -1.413, 1.816, 1.37, -0.102, 0.672, 0.067, -1.442, 0.068, 0.068, -1.474, -0.472, -0.988, -1.485, 0.999, 0.204, -1.56, -2.413, 1.955, -3.346, -0.499, 0.198, -2.179, -2.277, -0.137, -0.307, -2.351, 0.54, -1.344, 0.477, -1.692, 0.267, 0.837, -1.127, -0.169, 0.068, -0.236, 1.608, -2.208, -0.98, -0.324, -0.553, 1.138, -0.822, -2.7, -5.228, -2.383, -1.775, -0.86, -1.516, -4.244, -1.597, -1.319, -1.769, 2.352, -0.83, 0.669, 0.877, -0.647, 1.211, -0.357, -0.785, 0.244, -3.134, 1.253, 0.777, -1.911, -1.418, 0.89, 0.041, 1.665, -1.019, -7.326, -4.729, -7.372, -2.392, -0.418, 1.269, -1.554, -1.409, 0.212, 1.558, 0.829, -1.519, 0.759, 2.41, -1.866, -2.005, -0.552, 0.086, 0.969, -1.986, 0.912, 0.572, -0.226, 0.782, 0.087, 0.585, 1.501, 1.79, 0.75, 0.573, 4.58, 0.04, 0.708, 0.677, 2.393, -0.718, 0.473, 1.378, 10.522, 1.643, -0.497, -0.222, 3.042, 2.203, 1.527, 8.078, 3.085, 8.653, -7.84, -0.137, -4.38, 1.32, -0.729, -1.146, 0.771, -0.258, 0.935, 0.633, -1.43, -2.135, 0.192, 4.435, -1.923, -1.693, 1.852, 2.539, 1.205, -0.108, -1.67, -0.321, 2.113, -0.928, 0.619, 2.217, -1.305, -0.872, -0.905, 0.901, 2.345, -0.818, 3.102, 0.516, -3.458, 0.105, -1.024, -0.176, 1.965, 3.073, 3.521, 1.73, -0.228, 1.577, 3.003, 1.478, 6.178, 3.723, 7.866, 4.263, -1.769, 3.785, 2.492, 6.588, 4.602, 0.713, 4.236, -0.219, 6.828, 5.393, 2.274, 2.286, 4.891, 4.774, -0.666, 0.383, -1.244, -4.196, 1.617, -0.151, 2.58, 50.343, -0.192, 1.383, 0.0, -0.308, 2.18, 7.151, 4.94, 2.921, -5.204, 0.205, 0.439, 2.407, 2.838, 0.981, -0.534, 18.47, -2.359, 0.458, 1.98, 0.121]}, {"code": "588050", "name": "科创50ETF工银", "index": "科创50", "shares": [83.692, 85.652, 85.912, 85.632, 84.772, 83.992, 83.772, 83.732, 83.952, 83.992, 83.952, 84.032, 83.712, 84.392, 84.472, 84.672, 84.272, 84.372, 85.292, 84.912, 85.032, 85.312, 84.572, 84.152, 83.892, 84.272, 82.172, 81.932, 81.532, 82.352, 82.072, 83.032, 82.192, 81.432, 80.772, 79.732, 78.912, 77.452, 77.552, 77.132, 77.132, 77.132, 72.772, 67.992, 66.912, 66.432, 65.432, 65.412, 65.612, 65.512, 66.052, 68.052, 68.312, 68.312, 68.352, 68.492, 68.092, 68.092, 67.892, 67.152, 67.332, 66.912, 65.692, 65.212, 65.112, 66.532, 66.512, 66.232, 66.132, 65.972, 65.052, 65.212, 65.472, 65.052, 65.112, 65.172, 63.432, 63.572, 63.892, 64.292, 64.732, 64.312, 64.352, 64.312, 64.232, 64.452, 64.252, 64.712, 64.692, 64.432, 64.212, 64.092, 63.892, 63.572, 63.012, 62.612, 62.472, 61.912, 61.652, 61.592, 61.232, 61.452, 60.992, 61.152, 61.112, 61.132, 59.472, 58.352, 57.552, 57.052, 56.332, 55.352, 53.892, 53.112, 51.972, 51.672, 51.712, 51.272, 49.912, 52.192, 48.572, 47.892, 47.732, 46.952, 45.632, 45.912, 45.132, 44.352, 44.152, 44.372, 44.632, 44.652, 44.392, 44.472, 44.432, 44.412, 44.452, 43.952, 43.292, 43.912, 43.392, 43.532, 45.892, 47.032, 46.812, 43.312, 44.932, 45.652, 45.432, 45.592, 48.192, 48.052, 47.972, 50.332, 50.772, 51.312, 51.272, 51.792, 53.072, 53.972, 54.452, 53.752, 57.512, 58.792, 58.932, 59.452, 64.092, 65.732, 62.712, 63.272, 63.452, 62.652, 62.432, 62.792, 62.552, 62.672, 62.592, 61.912, 62.092, 61.672, 62.812, 64.072, 63.612, 64.252, 64.252, 64.352, 64.332, 63.692, 64.032, 64.272, 64.772, 65.012, 65.512, 66.112, 65.532, 65.832, 66.752, 67.172, 68.192, 68.512, 67.912, 67.312, 67.532, 66.732, 66.612, 66.132, 66.052, 66.552, 67.192, 68.052, 68.452, 69.052, 69.472, 69.732, 69.952, 70.232, 70.232, 70.572, 72.252, 71.812, 69.912, 70.292, 72.372, 73.032, 72.792, 72.772, 73.332, 73.312, 73.252, 74.372, 72.052, 69.272, 68.372, 68.172, 68.652, 68.622, 67.662, 67.992, 69.192, 69.702, 69.462, 67.902, 68.532, 68.262, 69.762, 68.772, 69.042, 70.092, 69.612, 69.642, 69.222, 69.432, 68.742, 68.952, 68.412, 68.352, 68.412, 67.632, 68.292, 68.382], "net": [0.681, 2.586, 0.346, -0.374, -1.16, -1.049, -0.3, -0.055, 0.298, 0.054, -0.054, 0.109, -0.444, 0.94, 0.111, 0.272, -0.555, 0.136, 1.224, -0.518, 0.161, 0.377, -1.016, -0.579, -0.362, 0.527, -2.907, -0.332, -0.559, 1.133, -0.404, 1.411, -1.247, -1.137, -1.002, -1.617, -1.239, -2.253, 0.154, -0.654, 0.0, 0.0, -6.882, -7.575, -1.725, -0.756, -1.599, -0.032, 0.31, -0.155, 0.805, 3.024, 0.388, 0.0, 0.058, 0.21, -0.605, 0.0, -0.304, -1.118, 0.271, -0.636, -1.863, -0.734, -0.151, 2.027, -0.028, -0.404, -0.145, -0.229, -1.343, 0.23, 0.37, -0.593, 0.085, 0.083, -2.453, 0.193, 0.433, 0.518, 0.584, -0.568, 0.053, -0.053, -0.106, 0.284, -0.267, 0.597, -0.026, -0.34, -0.306, -0.166, -0.28, -0.452, -0.808, -0.577, -0.204, -0.818, -0.387, -0.088, -0.536, 0.324, -0.686, 0.248, -0.061, 0.031, -2.676, -1.904, -1.378, -0.842, -1.268, -1.733, -2.651, -1.381, -1.984, -0.526, 0.073, -0.827, -2.462, 4.19, -7.039, -1.303, -0.298, -1.476, -2.373, 0.478, -1.353, -1.382, -0.357, 0.377, 0.426, 0.034, -0.441, 0.137, -0.068, -0.036, 0.072, -0.942, -1.29, 1.236, -1.019, 0.285, 4.987, 2.37, -0.478, -7.902, 3.567, 1.464, -0.445, 0.327, 5.323, -0.289, -0.179, 4.986, 0.898, 1.109, -0.079, 0.982, 2.245, 1.582, 0.934, -1.331, 6.881, 2.339, 0.259, 0.902, 7.98, 2.67, -5.065, 0.892, 0.298, -1.389, -0.384, 0.644, -0.428, 0.21, -0.142, -1.197, 0.317, -0.77, 2.093, 2.155, -0.78, 1.086, 0.0, 0.165, -0.033, -1.112, 0.58, 0.415, 0.845, 0.398, 0.827, 0.971, -0.961, 0.49, 1.492, 0.676, 1.626, 0.502, -0.955, -0.994, 0.362, -1.356, -0.204, -0.82, -0.136, 0.832, 1.022, 1.385, 0.628, 0.897, 0.628, 0.381, 0.322, 0.397, 0.0, 0.474, 2.291, -0.606, -2.618, 0.509, 2.871, 0.891, -0.308, -0.026, 0.706, -0.024, -0.074, 1.324, -3.013, -3.671, -1.158, -0.258, 0.623, -0.04, -1.291, 0.433, 1.495, 0.639, -0.307, -2.035, 0.796, -0.34, 1.925, -1.205, 0.324, 1.451, -0.7, 0.042, -0.602, 0.298, -0.964, 0.286, -0.757, -0.085, 0.085, -1.077, 0.901, 0.124]}, {"code": "159901", "name": "深证100ETF易方达", "index": "深证100", "shares": [20.614, 20.887, 21.006, 20.775, 20.397, 20.362, 20.201, 20.124, 20.103, 20.313, 20.257, 20.607, 20.397, 20.173, 20.138, 20.082, 20.131, 20.145, 20.145, 20.075, 20.215, 20.453, 20.432, 20.313, 20.719, 20.67, 20.593, 20.537, 20.383, 20.425, 20.327, 20.362, 20.299, 20.39, 20.383, 20.348, 20.257, 19.942, 19.648, 19.515, 19.585, 19.55, 19.613, 19.494, 19.634, 19.361, 19.249, 19.284, 19.27, 18.99, 18.885, 18.899, 18.955, 18.955, 19.095, 19.067, 19.032, 19.039, 18.962, 18.787, 18.703, 18.731, 18.64, 18.64, 18.381, 18.318, 18.346, 18.15, 18.178, 18.234, 18.045, 17.975, 18.157, 18.157, 18.269, 18.171, 18.045, 18.052, 18.003, 18.199, 18.15, 17.989, 18.066, 18.262, 18.206, 18.136, 18.129, 18.171, 18.143, 18.024, 17.954, 17.8, 17.548, 17.618, 17.961, 17.933, 18.052, 18.038, 17.842, 17.681, 17.919, 17.639, 17.639, 17.639, 17.863, 18.08, 17.842, 17.667, 17.541, 17.345, 16.988, 16.099, 15.448, 15.28, 14.636, 14.531, 13.943, 13.376, 12.942, 12.032, 11.402, 11.171, 10.583, 9.89, 9.659, 9.876, 9.547, 9.218, 9.246, 9.554, 9.582, 9.414, 9.435, 9.456, 9.526, 9.225, 9.197, 9.232, 9.316, 9.379, 9.435, 9.694, 9.533, 9.505, 9.421, 9.372, 9.428, 9.547, 9.561, 9.505, 9.575, 9.463, 9.477, 9.4, 9.61, 9.645, 9.505, 9.582, 9.932, 10.072, 9.841, 9.68, 9.617, 9.638, 9.638, 9.736, 9.813, 9.946, 9.75, 9.89, 9.785, 9.834, 9.82, 9.911, 9.806, 9.82, 9.876, 9.883, 9.946, 9.904, 9.582, 9.848, 9.876, 9.652, 9.687, 9.722, 9.729, 9.771, 9.729, 9.785, 9.799, 9.981, 10.107, 10.093, 10.037, 10.142, 10.079, 10.233, 10.366, 10.506, 10.66, 10.737, 10.688, 10.681, 10.52, 10.415, 10.499, 10.751, 10.821, 10.821, 10.891, 10.814, 10.87, 10.905, 11.129, 11.157, 11.437, 11.367, 11.612, 11.682, 11.626, 11.899, 11.836, 12.018, 11.92, 11.71, 11.843, 11.983, 12.074, 12.263, 12.326, 12.473, 12.452, 12.655, 12.739, 12.557, 12.536, 12.543, 12.718, 12.697, 12.753, 12.816, 12.949, 13.082, 12.809, 13.117, 12.963, 13.201, 12.704, 12.256, 11.955, 11.85, 11.941, 11.85, 11.913, 11.99, 12.025, 12.053, 11.906, 11.92], "net": [-0.024, 0.892, 0.389, -0.766, -1.275, -0.117, -0.543, -0.263, -0.071, 0.709, -0.19, 1.201, -0.73, -0.777, -0.122, -0.192, 0.169, 0.048, 0.0, -0.241, 0.475, 0.811, -0.073, -0.413, 1.412, -0.171, -0.269, -0.194, -0.537, 0.145, -0.345, 0.124, -0.223, 0.319, -0.025, -0.124, -0.32, -1.108, -1.042, -0.471, 0.247, -0.122, 0.221, -0.419, 0.49, -0.951, -0.39, 0.122, -0.049, -0.974, -0.359, 0.048, 0.195, 0.0, 0.479, -0.098, -0.122, 0.024, -0.268, -0.603, -0.294, 0.099, -0.321, 0.0, -0.905, -0.216, 0.095, -0.674, 0.097, 0.192, -0.662, -0.248, 0.64, 0.0, 0.397, -0.342, -0.445, 0.024, -0.172, 0.665, -0.168, -0.561, 0.265, 0.679, -0.193, -0.238, -0.024, 0.143, -0.094, -0.401, -0.246, -0.54, -0.911, 0.255, 1.267, -0.103, 0.445, -0.053, -0.74, -0.61, 0.916, -1.073, 0.0, 0.0, 0.844, 0.833, -0.911, -0.68, -0.494, -0.764, -1.423, -3.541, -2.636, -0.668, -2.54, -0.412, -2.302, -2.216, -1.672, -3.59, -2.533, -0.936, -2.378, -2.831, -0.935, 0.862, -1.338, -1.351, 0.114, 1.226, 0.108, -0.669, 0.082, 0.081, 0.271, -1.206, -0.113, 0.143, 0.346, 0.265, 0.227, 1.06, -0.674, -0.113, -0.339, -0.203, 0.229, 0.468, 0.056, -0.22, 0.273, -0.43, 0.056, -0.296, 0.79, 0.136, -0.541, 0.293, 1.266, 0.51, -0.879, -0.601, -0.237, 0.077, 0.0, 0.35, 0.279, 0.468, -0.702, 0.496, -0.384, 0.181, -0.051, 0.337, -0.388, 0.052, 0.209, 0.026, 0.234, -0.16, -1.218, 0.96, 0.102, -0.823, 0.126, 0.125, 0.025, 0.152, -0.151, 0.202, 0.05, 0.637, 0.441, -0.049, -0.199, 0.37, -0.223, 0.541, 0.465, 0.483, 0.526, 0.266, -0.169, -0.024, -0.566, -0.369, 0.293, 0.859, 0.23, 0.0, 0.231, -0.249, 0.181, 0.111, 0.711, 0.087, 0.854, -0.214, 0.747, 0.212, -0.167, 0.788, -0.187, 0.536, -0.282, -0.616, 0.38, 0.39, 0.256, 0.527, 0.182, 0.427, -0.059, 0.574, 0.239, -0.526, -0.06, 0.02, 0.478, -0.057, 0.153, 0.172, 0.355, 0.36, -0.738, 0.811, -0.406, 0.668, -1.425, -1.264, -0.848, -0.294, 0.248, -0.245, 0.171, 0.207, 0.095, 0.076, -0.399, 0.038]}], "default_groups": [{"key": "hs300", "name": "沪深300合计", "codes": ["510300", "510310", "510330", "159919"], "color": "#25458A", "dash": ""}, {"key": "zz500", "name": "中证500合计", "codes": ["510500", "159922", "512500"], "color": "#0F7A82", "dash": "7 4"}, {"key": "cyb", "name": "创业板指", "codes": ["159915"], "color": "#5B4BC4", "dash": "2 4"}, {"key": "kc50", "name": "科创50", "codes": ["588080", "588050"], "color": "#C77A00", "dash": "10 4 2 4"}], "core": {"shares": [4977.296, 5028.58, 5047.624, 5020.537, 4994.187, 4985.645, 4983.418, 4969.291, 4964.961, 4967.17, 4971.778, 4985.006, 4981.823, 4972.77, 4963.461, 4964.318, 4988.661, 4986.293, 4990.319, 5004.209, 5012.961, 5022.997, 5004.243, 4987.06, 4995.648, 5000.818, 5020.02, 5003.773, 5004.098, 4991.84, 5004.076, 5015.804, 4995.615, 4993.131, 5006.458, 4992.771, 4981.864, 4944.371, 4735.406, 4448.449, 4299.87, 4149.318, 3880.691, 3701.426, 3495.32, 3227.951, 3103.024, 2773.549, 2658.684, 2624.899, 2580.16, 2599.632, 2580.951, 2582.839, 2593.917, 2596.508, 2584.184, 2586.755, 2586.461, 2545.722, 2537.312, 2532.33, 2499.315, 2488.693, 2441.229, 2434.027, 2448.628, 2413.766, 2417.942, 2414.641, 2405.103, 2383.249, 2373.8, 2378.868, 2387.131, 2392.887, 2391.548, 2395.04, 2405.703, 2430.658, 2436.876, 2407.448, 2405.988, 2409.528, 2399.408, 2403.83, 2397.649, 2386.03, 2394.168, 2399.272, 2425.353, 2398.399, 2377.891, 2357.38, 2347.346, 2346.358, 2342.173, 2324.544, 2298.823, 2273.549, 2241.613, 2209.26, 2196.804, 2160.752, 2128.809, 2116.681, 2043.385, 2013.151, 1954.126, 1902.923, 1833.505, 1792.166, 1769.441, 1739.5, 1737.638, 1731.561, 1697.521, 1656.783, 1640.88, 1618.495, 1533.787, 1508.036, 1485.933, 1480.293, 1487.498, 1520.538, 1518.847, 1488.992, 1476.352, 1477.354, 1516.081, 1482.104, 1481.579, 1493.575, 1496.494, 1476.011, 1446.731, 1414.378, 1392.547, 1376.747, 1328.586, 1264.743, 1190.493, 1192.346, 1173.239, 1131.135, 1111.687, 1129.794, 1088.904, 1093.922, 1124.382, 1149.686, 1155.301, 1140.769, 1216.851, 1236.234, 1237.454, 1301.841, 1390.029, 1472.416, 1461.346, 1413.757, 1427.769, 1428.582, 1461.76, 1485.297, 1557.952, 1603.371, 1584.486, 1614.788, 1601.876, 1569.901, 1531.341, 1485.802, 1464.891, 1459.195, 1435.245, 1415.378, 1410.139, 1394.396, 1375.996, 1445.579, 1433.232, 1420.908, 1434.128, 1458.739, 1444.791, 1438.491, 1430.056, 1434.56, 1419.727, 1419.192, 1429.22, 1452.567, 1455.954, 1450.966, 1444.9, 1446.812, 1455.051, 1457.06, 1465.637, 1482.868, 1478.434, 1476.556, 1467.083, 1473.007, 1483.381, 1478.985, 1510.532, 1512.989, 1520.577, 1537.281, 1569.951, 1576.724, 1599.252, 1597.084, 1684.755, 1744.701, 1793.941, 1818.088, 1850.117, 1968.115, 2085.743, 2146.499, 2177.103, 2186.488, 2216.029, 2263.645, 2366.502, 2563.487, 2677.689, 2683.32, 2698.627, 2705.566, 2701.341, 2694.293, 2658.956, 2630.473, 2690.663, 2763.487, 2807.376, 2990.956, 3274.589, 3320.084, 3302.674, 3451.918, 3503.719, 3630.375, 3588.136, 3610.881, 3616.545, 3622.719, 3706.435, 3749.452, 3769.855, 3822.074, 3825.141, 3894.711, 3922.407, 3960.576], "net": [12.581, 169.87, 82.03, -101.558, -90.908, -23.258, -1.89, -47.258, -17.275, 4.901, 18.427, 49.385, -2.957, -42.334, -46.506, -8.14, 98.637, -12.212, 9.774, 53.035, 26.807, 28.199, -71.771, -64.877, 37.508, 18.839, 83.294, -61.059, 9.981, -47.693, 61.121, 44.818, -72.025, -4.423, 66.407, -38.348, -42.301, -116.888, -718.784, -1049.678, -566.017, -606.49, -1029.807, -728.234, -885.556, -1153.144, -531.397, -1452.796, -511.394, -170.722, -242.41, 83.196, -86.034, -14.425, 52.855, 27.351, -53.867, 8.806, 7.893, -180.669, -30.038, 0.555, -153.347, -39.911, -199.805, -44.008, 59.857, -128.864, 17.426, -13.241, -20.97, -91.122, -45.426, 15.926, 31.756, 22.95, 13.887, 16.506, 48.248, 90.52, 9.827, -97.393, -17.487, 18.406, -48.512, 11.412, -5.924, -56.13, 30.92, 29.465, 140.397, -118.891, -72.373, -75.515, -33.55, 9.11, -10.0, -71.949, -106.518, -107.537, -127.462, -139.765, -41.375, -137.314, -137.531, -40.56, -296.131, -99.886, -267.193, -240.322, -304.956, -174.235, -99.414, -134.456, 9.166, -24.266, -147.806, -167.612, -66.401, -83.601, -366.665, -104.33, -85.253, -19.33, 24.195, 124.988, 3.56, -101.999, -42.095, -2.897, 144.41, -127.864, 2.589, 40.28, 9.039, -81.361, -137.534, -147.178, -97.896, -70.834, -239.112, -294.521, -367.785, 3.057, -102.064, -197.274, -92.624, 60.192, -200.143, 11.858, 106.406, 96.225, 22.115, -62.958, 308.546, 78.69, -4.878, 244.189, 319.142, 313.913, -43.666, -165.106, 29.084, 7.667, 128.076, 59.786, 246.528, 123.242, -38.205, 98.334, -53.91, -113.511, -139.893, -160.04, -82.486, -23.22, -90.678, -79.14, -25.547, -53.297, -81.286, 240.95, -47.738, -50.649, 38.364, 91.763, -44.734, -8.965, -34.915, 21.65, -73.48, -9.947, 31.276, 78.092, 35.453, -24.529, -32.629, 6.774, 6.547, 7.48, 43.728, 70.924, -15.482, -3.295, -32.37, 32.787, 47.649, -32.114, 91.698, 7.975, 19.53, 39.457, 99.567, 15.322, 67.174, -19.992, 314.094, 214.4, 167.388, 80.532, 104.802, 406.309, 421.49, 223.483, 93.05, 42.751, 83.989, 147.045, 354.02, 663.796, 398.017, 0.243, 43.821, 10.477, -29.676, -22.097, -120.088, -95.764, 163.808, 201.406, 148.67, 520.436, 908.4, 134.452, -57.141, 452.627, 122.621, 401.849, -166.623, 23.622, 1.961, 7.474, 228.381, 124.579, 37.57, 55.708, 17.682, 167.389, 26.576, 83.838], "amount": [162.66, 358.92, 241.81, 263.1, 219.49, 155.79, 132.58, 142.45, 110.9, 111.65, 117.78, 173.24, 206.62, 161.52, 160.99, 152.33, 208.26, 144.26, 210.49, 251.02, 172.35, 186.38, 205.32, 174.03, 165.72, 153.91, 231.15, 199.45, 175.02, 198.8, 229.24, 256.98, 245.77, 204.25, 295.5, 358.6, 334.09, 598.51, 1141.6, 1401.9, 888.13, 832.13, 1432.4, 971.51, 1559.24, 1455.67, 938.65, 1966.83, 913.14, 414.39, 604.81, 332.96, 340.42, 277.67, 312.43, 235.62, 164.74, 147.31, 180.58, 350.18, 193.44, 311.96, 277.49, 233.97, 358.96, 344.58, 260.22, 250.34, 164.22, 256.57, 214.74, 185.12, 152.55, 139.58, 188.67, 220.49, 261.44, 246.86, 297.29, 363.2, 292.21, 287.54, 161.62, 185.51, 185.51, 208.16, 190.15, 195.06, 125.1, 153.93, 380.94, 228.5, 233.23, 189.3, 188.52, 211.96, 243.8, 251.79, 310.01, 247.49, 322.22, 351.17, 312.22, 329.41, 319.63, 417.69, 475.16, 593.16, 451.98, 424.27, 528.34, 368.64, 386.71, 383.93, 453.14, 279.24, 374.0, 332.32, 437.21, 427.84, 533.87, 340.1, 346.72, 248.24, 319.1, 284.96, 312.84, 323.58, 234.57, 268.8, 352.64, 279.91, 195.57, 194.72, 269.93, 479.72, 332.49, 357.89, 343.43, 437.7, 570.69, 571.0, 596.07, 285.5, 440.8, 427.53, 306.56, 407.76, 441.95, 279.06, 279.34, 323.46, 425.62, 361.56, 509.56, 521.96, 336.06, 455.02, 766.11, 819.71, 745.99, 494.6, 270.36, 321.01, 334.88, 485.3, 529.96, 547.26, 614.5, 296.48, 407.05, 439.67, 390.44, 357.53, 265.84, 224.22, 233.48, 271.46, 212.67, 240.9, 248.3, 449.73, 284.57, 237.24, 299.32, 275.4, 285.48, 255.24, 209.7, 241.55, 258.05, 240.29, 201.17, 293.35, 330.15, 235.86, 187.07, 172.59, 318.57, 214.35, 223.77, 293.96, 224.71, 260.69, 239.56, 267.65, 236.99, 250.66, 300.56, 204.34, 221.31, 240.72, 420.38, 230.7, 338.12, 275.26, 595.35, 490.67, 351.31, 447.38, 360.56, 721.0, 812.92, 644.57, 389.49, 405.88, 503.29, 480.8, 633.34, 1084.01, 838.83, 589.02, 429.14, 318.36, 352.13, 403.46, 453.14, 413.78, 480.99, 572.31, 481.28, 852.39, 1239.0, 470.23, 543.44, 807.62, 424.49, 880.59, 747.62, 545.84, 510.84, 312.97, 830.53, 481.78, 400.03, 466.37, 410.59, 501.61, 324.94, 359.46]}}};
+const $ = (id) => document.getElementById(id);
+const fmt = (n, d = 1) => {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return '—';
+  return Number(n).toLocaleString('zh-CN', {minimumFractionDigits: d, maximumFractionDigits: d});
+};
+const signed = (n, d = 1) => {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return '—';
+  const v = Number(n);
+  return (v > 0 ? '+' : '') + fmt(v, d);
+};
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const esc = (s) => String(s === null || s === undefined ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// tabs
+function activateTab(name) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+}
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+});
+
+function niceTicks(min, max, count = 4) {
+  if (!isFinite(min) || !isFinite(max)) return [0, 1];
+  if (min === max) { min -= 1; max += 1; }
+  const span = max - min;
+  const step0 = span / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const norm = step0 / mag;
+  let step = mag * (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10);
+  const start = Math.floor(min / step) * step;
+  const ticks = [];
+  for (let v = start; v <= max + step * 0.5; v += step) ticks.push(Number(v.toFixed(6)));
+  return ticks;
+}
+
+function linePath(values, xs, ys) {
+  let d = '';
+  let started = false;
+  values.forEach((v, i) => {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) { started = false; return; }
+    const cmd = started ? 'L' : 'M';
+    d += `${cmd}${xs(i).toFixed(2)},${ys(Number(v)).toFixed(2)} `;
+    started = true;
+  });
+  return d.trim();
+}
+
+function renderChart(cfg) {
+  const svg = $(cfg.svgId);
+  const legend = $(cfg.legendId);
+  const readout = $(cfg.readoutId);
+  const W = 1000, H = 360, padL = 58, padR = 18, padT = 16, padB = 32;
+  const dates = cfg.dates;
+  const n = dates.length;
+  const series = cfg.series;
+  const visible = series.filter(s => !cfg.hidden.has(s.key));
+  const useSeries = visible.length ? visible : series;
+  const allVals = [];
+  useSeries.forEach(s => s.values.forEach(v => { if (v !== null && v !== undefined && !Number.isNaN(Number(v))) allVals.push(Number(v)); }));
+  let yMin = Math.min(...allVals), yMax = Math.max(...allVals);
+  if (!isFinite(yMin) || !isFinite(yMax)) { yMin = 0; yMax = 1; }
+  const pad = (yMax - yMin) * 0.08 || 1;
+  yMin -= pad; yMax += pad;
+  const ticks = niceTicks(yMin, yMax, 4);
+  yMin = Math.min(yMin, ticks[0]); yMax = Math.max(yMax, ticks[ticks.length - 1]);
+  const xs = (i) => n <= 1 ? (padL + W - padR) / 2 : padL + (W - padL - padR) * i / (n - 1);
+  const ys = (v) => H - padB - (H - padT - padB) * (v - yMin) / (yMax - yMin || 1);
+
+  let html = '';
+  ticks.forEach(t => {
+    const y = ys(t);
+    html += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#DCE5F0" stroke-width="1"/>`;
+    html += `<text x="${padL - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="12" font-weight="600" fill="${css('--muted')}">${cfg.yFmt ? cfg.yFmt(t) : fmt(t, 1)}</text>`;
+  });
+  html += `<line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="#B8C4D6" stroke-width="1.2"/>`;
+  const xIdx = [...new Set([0, Math.floor((n - 1) * 0.25), Math.floor((n - 1) * 0.5), Math.floor((n - 1) * 0.75), n - 1])];
+  xIdx.forEach(i => {
+    const x = xs(i);
+    html += `<text x="${x.toFixed(1)}" y="${H - 9}" text-anchor="middle" font-size="12" font-weight="600" fill="${css('--muted')}">${dates[i].slice(5)}</text>`;
+  });
+  if (!visible.length) {
+    html += `<text x="${(padL + W - padR) / 2}" y="${H / 2}" text-anchor="middle" font-size="14" fill="${css('--muted')}">请选择至少一个分组并添加成分</text>`;
+  }
+  series.forEach(s => {
+    if (cfg.hidden.has(s.key)) return;
+    const d = linePath(s.values, xs, ys);
+    if (!d) return;
+    html += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} opacity="0.96"/>`;
+    // 末端圆点，强化当前值位置
+    let lastIdx = -1;
+    for (let i = s.values.length - 1; i >= 0; i--) { if (s.values[i] !== null && s.values[i] !== undefined) { lastIdx = i; break; } }
+    if (lastIdx >= 0) {
+      html += `<circle cx="${xs(lastIdx).toFixed(2)}" cy="${ys(Number(s.values[lastIdx])).toFixed(2)}" r="4.2" fill="${s.color}" stroke="#fff" stroke-width="1.8"/>`;
+    }
+  });
+  html += `<line id="${cfg.svgId}-hover" x1="0" y1="${padT}" x2="0" y2="${H - padB}" stroke="#64748B" stroke-width="1.2" stroke-dasharray="4 4" style="display:none"/>`;
+  svg.innerHTML = html;
+
+  // legend：名称 + 当前值（最新归一化值 / 涨跌%），一眼看出高低
+  legend.innerHTML = series.map(s => `
+    <span class="legend-item ${cfg.hidden.has(s.key) ? 'off' : ''}" data-key="${s.key}">
+      <svg width="24" height="10"><line x1="0" y1="5" x2="24" y2="5" stroke="${s.color}" stroke-width="3" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''}/></svg>
+      <span>${esc(s.name)}</span>
+      ${s.latestText ? `<span class="legend-val" style="color:${s.color}">${s.latestText}</span>` : ''}
+    </span>`).join('');
+  legend.querySelectorAll('.legend-item').forEach(el => {
+    el.onclick = () => {
+      const key = el.dataset.key;
+      if (cfg.hidden.has(key)) cfg.hidden.delete(key); else cfg.hidden.add(key);
+      renderChart(cfg);
+    };
+  });
+
+  const hover = $(cfg.svgId + '-hover');
+  svg.onmousemove = (ev) => {
+    if (n === 0) return;
+    const rect = svg.getBoundingClientRect();
+    const xv = (ev.clientX - rect.left) / rect.width * W;
+    let idx = 0;
+    if (n > 1) idx = Math.round((xv - padL) / (W - padL - padR) * (n - 1));
+    idx = Math.max(0, Math.min(n - 1, idx));
+    const x = xs(idx);
+    hover.setAttribute('x1', x.toFixed(1));
+    hover.setAttribute('x2', x.toFixed(1));
+    hover.style.display = '';
+    const parts = [`<b>${dates[idx]}</b>`];
+    series.forEach(s => {
+      if (cfg.hidden.has(s.key)) return;
+      const v = s.values[idx];
+      parts.push(`<span style="color:${s.color};font-weight:700">${esc(s.name)} ${v === null || v === undefined ? '—' : (cfg.valFmt ? cfg.valFmt(v) : fmt(v, 2))}</span>`);
+    });
+    readout.innerHTML = parts.join('');
+  };
+  svg.onmouseleave = () => {
+    hover.style.display = 'none';
+    readout.textContent = cfg.idleText || '移动鼠标查看读数';
+  };
+}
+
+// ================= ③ 资金结构 =================
+function renderStructure() {
+  const C = DATA.cum;
+  $('cumAmt').textContent = fmt(C.amount_yi, 0);
+  $('cumAmtFoot').textContent = `日均 ${fmt(C.avg_daily_yi, 1)} 亿 · ${C.days} 个交易日`;
+  const netSign = C.net_yi >= 0 ? 'pos' : 'neg';
+  $('cumNet').innerHTML = `<span>${C.net_yi >= 0 ? '▲' : '▼'}</span><span>${signed(C.net_yi, 1)}</span><small>亿</small>`;
+  $('cumNet').className = 'summary-value ' + netSign;
+  $('cardCumNet').className = 'summary-card tone-' + (C.net_yi >= 0 ? 'positive' : 'negative');
+  const ratioSign = C.ratio_pct >= 0 ? 'pos' : 'neg';
+  $('cumRatio').innerHTML = `<span>${C.ratio_pct >= 0 ? '▲' : '▼'}</span><span>${signed(C.ratio_pct, 2)}%</span>`;
+  $('cumRatio').className = 'summary-value ' + ratioSign;
+  $('cardCumRatio').className = 'summary-card tone-' + (C.ratio_pct >= 0 ? 'positive' : 'negative');
+  const w = Math.min(50, Math.abs(C.ratio_pct) / 40 * 50);
+  const fill = $('cumRatioFill');
+  fill.style.width = w.toFixed(1) + '%';
+  fill.style.left = (C.ratio_pct >= 0 ? 50 : 50 - w).toFixed(1) + '%';
+  fill.style.background = C.ratio_pct >= 0 ? css('--positive') : css('--negative');
+  const att = $('cumAttitude');
+  const arrow = C.attitude_tone === 'positive' ? '▲' : (C.attitude_tone === 'negative' ? '▼' : '●');
+  att.textContent = `${arrow} ${C.attitude}`;
+  att.className = 'attitude ' + (C.attitude_tone || 'neutral');
+  $('cardCumAtt').className = 'summary-card tone-' + (C.attitude_tone || 'neutral');
+
+  const maxAmt = Math.max(...C.daily.map(r => r.amount_yi), 1);
+  const maxAbsNet = Math.max(...C.daily.map(r => Math.abs(r.net_yi)), 1);
+  const rows = C.daily.slice().reverse().map((r, idx) => {
+    const wAmt = Math.max(2, Math.min(100, r.amount_yi / maxAmt * 100));
+    const wNet = Math.max(2, Math.min(100, Math.abs(r.net_yi) / maxAbsNet * 100));
+    const sign = r.net_yi >= 0 ? 'pos' : 'neg';
+    const ratioSign = r.ratio_pct >= 0 ? 'pos' : 'neg';
+    const hot = Math.abs(r.ratio_pct) >= 20 ? `hot-${ratioSign}` : '';
+    const latest = idx === 0 ? '<span class="tag-latest">最新</span>' : '';
+    return `<tr class="${idx === 0 ? 'latest' : ''}">
+      <td class="date-cell">${r.date}${latest}</td>
+      <td class="num"><div class="amt-wrap"><div class="amt-track"><i style="width:${wAmt.toFixed(1)}%"></i></div><span class="amt-val">${fmt(r.amount_yi, 1)} 亿</span></div></td>
+      <td class="num"><div class="net-wrap"><span class="net-arrow ${sign}">${r.net_yi >= 0 ? '▲' : '▼'}</span><span class="net-val ${sign}">${signed(r.net_yi, 1)} 亿</span><div class="net-track"><i class="${sign}" style="width:${wNet.toFixed(1)}%"></i></div></div></td>
+      <td class="num"><span class="ratio-pill ${ratioSign} ${hot}">${signed(r.ratio_pct, 2)}%</span></td>
+    </tr>`;
+  }).join('');
+  $('cumBody').innerHTML = rows;
+}
+
+// ================= ② 资金走势 =================
+const T = DATA.trend;
+const poolByCode = Object.fromEntries(T.pool.map(p => [p.code, p]));
+const PALETTE = ['#25458A', '#0F7A82', '#5B4BC4', '#C77A00', '#8A4B8F', '#2E7D32'];
+const DASHES = ['', '7 4', '2 4', '10 4 2 4', '5 3', '12 3'];
+const trendState = {
+  range: 120,
+  hidden: new Set(),
+  groups: JSON.parse(JSON.stringify(T.default_groups)),
+  panelOpen: false,
+};
+
+function trendSlice() {
+  const total = T.dates.length;
+  const n = trendState.range === 'all' ? total : Math.min(trendState.range, total);
+  const start = total - n;
+  return {
+    start, n,
+    dates: T.dates.slice(start),
+    core: {
+      shares: T.core.shares.slice(start),
+      net: T.core.net.slice(start),
+      amount: T.core.amount.slice(start),
+    }
+  };
+}
+
+function groupValues(g, start, n) {
+  const raw = [];
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    let has = false;
+    for (const code of g.codes) {
+      const p = poolByCode[code];
+      if (!p) continue;
+      const v = p.shares[start + i];
+      if (v !== null && v !== undefined) { sum += Number(v); has = true; }
+    }
+    raw.push(has ? sum : null);
+  }
+  let base = null;
+  for (const v of raw) { if (v !== null) { base = v; break; } }
+  if (!base) return raw.map(() => null);
+  return raw.map(v => v === null ? null : v / base * 100);
+}
+
+function renderGroupSummary() {
+  const names = trendState.groups.map(g => g.name).filter(Boolean);
+  $('groupSummary').textContent = names.length
+    ? `分组（${names.length} 组）：${names.join(' / ')}`
+    : '尚未定义分组，点击「编辑分组…」新建';
+}
+
+function renderGroupPanel() {
+  const panel = $('groupPanel');
+  panel.classList.toggle('open', trendState.panelOpen);
+  if (!trendState.panelOpen) { panel.innerHTML = ''; return; }
+  const poolHtml = (g) => T.pool.map(p => {
+    const on = g.codes.includes(p.code);
+    return `<button type="button" class="code-chip ${on ? 'on' : ''}" data-g="${esc(g.key)}" data-code="${esc(p.code)}" title="${esc(p.code)} ${esc(p.name)}">${esc(p.code)}</button>`;
+  }).join('');
+  const rows = trendState.groups.map(g => `
+    <div class="gm-row" data-g="${esc(g.key)}">
+      <div class="gm-row-head">
+        <span class="dot" style="background:${g.color}"></span>
+        <input class="gm-name" data-g="${esc(g.key)}" value="${esc(g.name)}" aria-label="分组名称">
+        <span class="gm-count">${g.codes.length} 只</span>
+        <button type="button" class="gm-del" data-del="${esc(g.key)}">删除分组</button>
+      </div>
+      <div class="gm-codes">${poolHtml(g)}</div>
+    </div>`).join('');
+  panel.innerHTML = `
+    <div class="gm-head-row">
+      <div><b>分组构成</b><span class="gm-hint">点击代码切换成分；改名立即生效；正式实现持久化到配置/偏好</span></div>
+      <div class="gm-actions">
+        <button type="button" class="btn-ghost" id="gmAdd">+ 新建分组</button>
+        <button type="button" class="btn-ghost" id="gmReset">恢复默认</button>
+      </div>
+    </div>
+    <div class="gm-list">${rows || '<div class="gm-hint" style="padding:10px 0">暂无分组，点击「新建分组」开始</div>'}</div>`;
+  panel.querySelectorAll('.code-chip').forEach(btn => {
+    btn.onclick = () => {
+      const g = trendState.groups.find(x => x.key === btn.dataset.g);
+      if (!g) return;
+      const code = btn.dataset.code;
+      if (g.codes.includes(code)) g.codes = g.codes.filter(c => c !== code);
+      else g.codes = [...g.codes, code];
+      renderGroupPanel();
+      renderTrend();
+    };
+  });
+  panel.querySelectorAll('.gm-name').forEach(inp => {
+    inp.onchange = () => {
+      const g = trendState.groups.find(x => x.key === inp.dataset.g);
+      if (!g) return;
+      g.name = inp.value.trim() || g.name;
+      renderTrend();
+    };
+  });
+  panel.querySelectorAll('.gm-del').forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.dataset.del;
+      trendState.groups = trendState.groups.filter(g => g.key !== key);
+      trendState.hidden.delete(key);
+      renderGroupPanel();
+      renderTrend();
+    };
+  });
+  const addBtn = $('gmAdd');
+  if (addBtn) addBtn.onclick = () => {
+    const n = trendState.groups.length + 1;
+    trendState.groups.push({
+      key: 'custom_' + Date.now(),
+      name: '自定义分组 ' + n,
+      codes: [],
+      color: PALETTE[(n - 1) % PALETTE.length],
+      dash: DASHES[(n - 1) % DASHES.length],
+    });
+    renderGroupPanel();
+    renderTrend();
+  };
+  const resetBtn = $('gmReset');
+  if (resetBtn) resetBtn.onclick = () => {
+    trendState.groups = JSON.parse(JSON.stringify(T.default_groups));
+    trendState.hidden = new Set();
+    renderGroupPanel();
+    renderTrend();
+  };
+}
+
+function renderTrend() {
+  const s = trendSlice();
+  const base = s.dates[0];
+  const net = s.core.net.reduce((a, b) => a + Number(b || 0), 0);
+  const amt = s.core.amount.reduce((a, b) => a + Number(b || 0), 0);
+  const share0 = s.core.shares[0] || 1;
+  const shareLast = s.core.shares[s.core.shares.length - 1];
+  const shareChg = (shareLast / share0 - 1) * 100;
+
+  $('trendNet').innerHTML = `<span>${net >= 0 ? '▲' : '▼'}</span><span>${signed(net, 1)}</span><small>亿</small>`;
+  $('trendNet').className = 'kpi-value ' + (net >= 0 ? 'pos' : 'neg');
+  $('cardTrendNet').className = 'kpi tone-' + (net >= 0 ? 'positive' : 'negative');
+  $('trendNetFoot').textContent = `核心池 20 只 · ${s.dates.length} 个交易日累计`;
+  $('trendAmt').textContent = fmt(amt, 0);
+  $('trendAmtFoot').textContent = `日均 ${fmt(amt / Math.max(1, s.dates.length), 1)} 亿`;
+  $('trendShare').innerHTML = `<span>${shareChg >= 0 ? '▲' : '▼'}</span><span>${signed(shareChg, 1)}%</span>`;
+  $('trendShare').className = 'kpi-value ' + (shareChg >= 0 ? 'pos' : 'neg');
+  $('cardTrendShare').className = 'kpi tone-' + (shareChg >= 0 ? 'positive' : 'negative');
+  $('trendShareFoot').textContent = `期初 ${fmt(share0, 0)} 亿份 → 期末 ${fmt(shareLast, 0)} 亿份`;
+  $('trendRangeChip').textContent = `${s.dates[0]} ~ ${s.dates[s.dates.length - 1]}`;
+  $('trendBaseChip').textContent = `基期 ${base} = 100`;
+
+  const series = trendState.groups.map(g => {
+    const values = groupValues(g, s.start, s.n);
+    let lastVal = null;
+    for (let i = values.length - 1; i >= 0; i--) { if (values[i] !== null) { lastVal = values[i]; break; } }
+    const latestText = lastVal === null ? '' : `${fmt(lastVal, 1)}（${signed(lastVal - 100, 1)}%）`;
+    return {key: g.key, name: g.name, color: g.color, dash: g.dash, values, latestText};
+  });
+  renderChart({
+    svgId: 'trendSvg', legendId: 'trendLegend', readoutId: 'trendReadout',
+    dates: s.dates, series, hidden: trendState.hidden,
+    yFmt: (v) => fmt(v, 0),
+    valFmt: (v) => fmt(v, 1),
+    idleText: '移动鼠标查看各曲线读数'
+  });
+  renderGroupSummary();
+}
+
+document.querySelectorAll('#trendRange .seg-btn').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('#trendRange .seg-btn').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    trendState.range = b.dataset.range === 'all' ? 'all' : Number(b.dataset.range);
+    renderTrend();
+  };
+});
+$('btnGroupEdit').onclick = () => {
+  trendState.panelOpen = !trendState.panelOpen;
+  $('btnGroupEdit').textContent = trendState.panelOpen ? '收起分组编辑' : '编辑分组…';
+  renderGroupPanel();
+};
+
+renderStructure();
+renderTrend();
+
+// 支持通过 #trend / #structure 直达页签；?edit=1 时展开分组编辑面板便于预览
+const initTab = (location.hash || '').replace('#', '');
+if (initTab && document.querySelector(`.tab[data-tab="${initTab}"]`)) activateTab(initTab);
+if (location.search.includes('edit=1')) {
+  trendState.panelOpen = true;
+  $('btnGroupEdit').textContent = '收起分组编辑';
+  renderGroupPanel();
+}
+</script>
+</body>
+</html>
