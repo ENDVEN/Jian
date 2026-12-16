@@ -247,11 +247,13 @@ class TrendLegendItem(QFrame):
         self.lbl_name = QLabel(name)
         self.lbl_name.setObjectName("EtfLegendName")
         lay.addWidget(self.lbl_name)
-        self.lbl_value = QLabel(latest_text)
+        self.lbl_value = QLabel(latest_text, self)
         self.lbl_value.setObjectName("EtfLegendValue")
         self.lbl_value.setStyleSheet(f"color:{qss_color(color)};")
-        self.lbl_value.setVisible(bool(latest_text))
+        # ★顺序铁律：必须先 addWidget（拿到父件）再 setVisible —— 旧写法在无父件时
+        #   setVisible(True) 会把 QLabel 当成独立顶层窗口弹一下（用户看到的小白窗）。
         lay.addWidget(self.lbl_value)
+        self.lbl_value.setVisible(bool(latest_text))
         self._effect = QGraphicsOpacityEffect(self)
         self._effect.setOpacity(0.35 if hidden else 1.0)
         self.setGraphicsEffect(self._effect)

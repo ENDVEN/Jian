@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -103,6 +104,52 @@ class TestEtfFeed(unittest.TestCase):
         self.assertIs(got, sentinel)
         stock.assert_called_once()
         fund.assert_not_called()
+
+    def test_sina_decode_error_falls_back_to_lenient_source(self):
+        frame = pd.DataFrame({
+            "date": pd.to_datetime(["2026-09-14"]), "open": [9.9], "high": [10.1],
+            "low": [9.8], "close": [10.0], "volume": [1000.0], "amount": [10000.0],
+        })
+        with patch.object(af, "ensure_js_engine", return_value=True), \
+             patch.dict(os.environ, {"JIAN_EM_DIRECT": "0",
+                                     "JIAN_TENCENT_HISTORY": "0"}), \
+             patch.object(af.ak, "stock_zh_a_daily",
+                          side_effect=RuntimeError("No value to decode")), \
+             patch("data.sina_history.fetch_daily", return_value=frame) as lenient, \
+             patch.object(af.AkShareFeed, "_fetch_a_share_via_em",
+                          return_value=pd.DataFrame()):
+            got = af.AkShareFeed.fetch_a_share_daily("601059", "20240101", "20261216")
+        self.assertEqual(len(got), 1)
+        self.assertEqual(str(got.iloc[0]["date"])[:10], "2026-09-14")
+        lenient.assert_called_once()
+        self.assertEqual(af.last_fetch_error(), "")
+
+    def test_sina_clean_empty_is_no_data_not_error(self):
+        with patch.object(af, "ensure_js_engine", return_value=True), \
+             patch.dict(os.environ, {"JIAN_EM_DIRECT": "0",
+                                     "JIAN_TENCENT_HISTORY": "0"}), \
+             patch.object(af.ak, "stock_zh_a_daily",
+                          side_effect=RuntimeError("No value to decode")), \
+             patch("data.sina_history.fetch_daily", return_value=pd.DataFrame()), \
+             patch.object(af.AkShareFeed, "_fetch_a_share_via_em",
+                          return_value=pd.DataFrame()):
+            got = af.AkShareFeed.fetch_a_share_daily("600005", "20240101", "20261216")
+        self.assertTrue(got.empty)
+        self.assertEqual(af.last_fetch_error(), "")
+
+    def test_sina_true_error_keeps_error_for_retry(self):
+        with patch.object(af, "ensure_js_engine", return_value=True), \
+             patch.dict(os.environ, {"JIAN_EM_DIRECT": "0",
+                                     "JIAN_TENCENT_HISTORY": "0"}), \
+             patch.object(af.ak, "stock_zh_a_daily",
+                          side_effect=ConnectionError("Remote end closed")), \
+             patch("data.sina_history.fetch_daily",
+                   side_effect=ConnectionError("Remote end closed")), \
+             patch.object(af.AkShareFeed, "_fetch_a_share_via_em",
+                          return_value=pd.DataFrame()):
+            got = af.AkShareFeed.fetch_a_share_daily("600000", "20240101", "20261216")
+        self.assertTrue(got.empty)
+        self.assertIn("新浪源", af.last_fetch_error())
 
 
 if __name__ == "__main__":

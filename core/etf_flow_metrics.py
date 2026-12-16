@@ -198,20 +198,48 @@ def _clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, x))
 
 
-def _frame_rows(df) -> dict[str, dict]:
-    """DataFrame → {YYYY-MM-DD: row dict}；空表安全。"""
+def _frame_rows(df, cache: dict | None = None) -> dict[str, dict]:
+    """DataFrame → {YYYY-MM-DD: row dict}；空表安全。
+
+    ★性能：一次页面刷新里同一批 DataFrame 会被概览/历史日/结构/走势各转一遍
+    （实测 184 次 `to_dict("records")` = 2.3s）。传同一个 `cache` 就只转一次；
+    缓存项同时握住 df 强引用，id 不会在刷新期间被复用成别的对象的键。
+    """
     if df is None or getattr(df, "empty", True):
         return {}
+    bucket = cache.setdefault('rows', {}) if cache is not None else None
+    if bucket is not None:
+        hit = bucket.get(id(df))
+        if hit is not None and hit[0] is df:
+            return hit[1]
     out: dict[str, dict] = {}
     try:
         records = df.to_dict("records")
     except Exception:  # noqa: BLE001
         return {}
     for rec in records:
-        d = _date(rec.get("date"))
+        value = rec.get("date")
+        d = str(value)[:10] if value is not None else ""
         if d:
             out[d] = rec
+    if bucket is not None:
+        bucket[id(df)] = (df, out)
     return out
+
+
+def _min_rows_date(rows: dict, cache: dict | None = None) -> str:
+    """行字典的最早日期（覆盖率判据要用）—— 同样按对象身份缓存，避免每次 O(n) 重扫。"""
+    if not rows:
+        return ""
+    bucket = cache.setdefault('min', {}) if cache is not None else None
+    if bucket is not None:
+        hit = bucket.get(id(rows))
+        if hit is not None and hit[0] is rows:
+            return hit[1]
+    value = min(rows)
+    if bucket is not None:
+        bucket[id(rows)] = (rows, value)
+    return value
 
 
 def _band_of(score: float) -> tuple[str, str]:
@@ -834,7 +862,8 @@ def _listed_codes_for_date(d: str, core_codes, daily_maps: dict) -> list[str]:
 
 
 def _coverage_for_date(d: str, core_codes, daily_maps: dict, share_maps: dict,
-                       min_listed_ratio: float = 0.5) -> float:
+                       min_listed_ratio: float = 0.5,
+                       cache: dict | None = None) -> float:
     """当日已上市核心成分中，同时具备当日+前一份额的覆盖率。
 
     方案 B：分母 = 当日已上市核心成分（当日有日线）；至少上市
@@ -851,26 +880,28 @@ def _coverage_for_date(d: str, core_codes, daily_maps: dict, share_maps: dict,
         sm = share_maps.get(code, {})
         if d not in sm:
             continue
-        if sm and min(sm) < d:
+        if _min_rows_date(sm, cache) < d:
             valid += 1
     return valid / len(listed)
 
 
 def available_overview_dates(pool, daily_map: dict, share_map: dict,
-                             min_core_coverage: float = 0.9) -> list[str]:
+                             min_core_coverage: float = 0.9,
+                             cache: dict | None = None) -> list[str]:
     """返回核心池覆盖率达到阈值的可回看交易日（升序）。"""
     entries = [e for e in (pool or []) if isinstance(e, dict) and e.get("enabled", True)]
     if not entries:
         return []
-    daily_maps = {str(e.get("symbol")): _frame_rows(daily_map.get(e.get("symbol")))
+    daily_maps = {str(e.get("symbol")): _frame_rows(daily_map.get(e.get("symbol")), cache)
                   for e in entries}
-    share_maps = {str(e.get("symbol")): _frame_rows(share_map.get(e.get("symbol")))
+    share_maps = {str(e.get("symbol")): _frame_rows(share_map.get(e.get("symbol")), cache)
                   for e in entries}
     core_entries = [e for e in entries if e.get("group") == "core"] or entries
     core_codes = [str(e.get("symbol")) for e in core_entries]
     all_dates = sorted({d for dm in daily_maps.values() for d in dm})
     return [d for d in all_dates
-            if _coverage_for_date(d, core_codes, daily_maps, share_maps) >= min_core_coverage]
+            if _coverage_for_date(d, core_codes, daily_maps, share_maps,
+                                  cache=cache) >= min_core_coverage]
 
 
 def resolve_history_date(requested, available_dates) -> str | None:
@@ -948,12 +979,12 @@ def _attitude_for_ratio(ratio: float | None) -> tuple[str, str]:
 
 def compute_structure_series(pool, daily_map: dict, share_map: dict,
                              end_date: str | None = None, days: int = 20,
-                             available_dates=None) -> dict:
+                             available_dates=None, cache: dict | None = None) -> dict:
     """③ 资金结构 · 20 日全景纯计算（按截至 end_date 的可用交易日，不泄漏未来）。"""
     entries, core_entries = _core_entries_for_m2(pool)
     avail = available_dates
     if avail is None:
-        avail = available_overview_dates(pool, daily_map, share_map)
+        avail = available_overview_dates(pool, daily_map, share_map, cache=cache)
     avail = sorted({_date(d) for d in (avail or []) if _date(d)})
     target = _target_available_date(avail, end_date)
     empty_summary = {
@@ -970,11 +1001,11 @@ def compute_structure_series(pool, daily_map: dict, share_map: dict,
     if days and int(days) > 0:
         sel = sel[-int(days):]
     daily_rows_map = {
-        str(e.get("symbol")): _frame_rows(daily_map.get(str(e.get("symbol"))))
+        str(e.get("symbol")): _frame_rows(daily_map.get(str(e.get("symbol"))), cache)
         for e in core_entries
     }
     share_rows_map = {
-        str(e.get("symbol")): _frame_rows(share_map.get(str(e.get("symbol"))))
+        str(e.get("symbol")): _frame_rows(share_map.get(str(e.get("symbol"))), cache)
         for e in core_entries
     }
     share_dates_sorted = {
@@ -1044,12 +1075,12 @@ def compute_structure_series(pool, daily_map: dict, share_map: dict,
 
 def compute_trend_series(pool, daily_map: dict, share_map: dict,
                          end_date: str | None = None, days: int = 260,
-                         available_dates=None) -> dict:
+                         available_dates=None, cache: dict | None = None) -> dict:
     """② 资金走势纯计算：返回截至 end_date 的逐只份额/净申购序列（用于归一化分组折线）。"""
     entries, core_entries = _core_entries_for_m2(pool)
     avail = available_dates
     if avail is None:
-        avail = available_overview_dates(pool, daily_map, share_map)
+        avail = available_overview_dates(pool, daily_map, share_map, cache=cache)
     avail = sorted({_date(d) for d in (avail or []) if _date(d)})
     target = _target_available_date(avail, end_date)
     if not target or not entries:
@@ -1063,11 +1094,11 @@ def compute_trend_series(pool, daily_map: dict, share_map: dict,
         sel = sel[-int(days):]
     dates = sel
     daily_rows_map = {
-        str(e.get("symbol")): _frame_rows(daily_map.get(str(e.get("symbol"))))
+        str(e.get("symbol")): _frame_rows(daily_map.get(str(e.get("symbol"))), cache)
         for e in entries
     }
     share_rows_map = {
-        str(e.get("symbol")): _frame_rows(share_map.get(str(e.get("symbol"))))
+        str(e.get("symbol")): _frame_rows(share_map.get(str(e.get("symbol"))), cache)
         for e in entries
     }
     share_dates_sorted = {
@@ -1218,7 +1249,8 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
                      quotes: dict | None = None,
                      rule_version: str = DEFAULT_RULE_VERSION,
                      min_core_coverage: float = 0.9,
-                     as_of_date: str | None = None) -> dict:
+                     as_of_date: str | None = None,
+                     cache: dict | None = None) -> dict:
     """从缓存/抓取的数据计算 ① 概览。
 
     pool: [{symbol,name,index,group,enabled}]
@@ -1229,9 +1261,9 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
     entries = [e for e in (pool or []) if isinstance(e, dict) and e.get("enabled", True)]
     if not entries:
         return _empty_overview("ETF 池为空或全部停用")
-    daily_maps = {str(e.get("symbol")): _frame_rows(daily_map.get(e.get("symbol")))
+    daily_maps = {str(e.get("symbol")): _frame_rows(daily_map.get(e.get("symbol")), cache)
                   for e in entries}
-    share_maps = {str(e.get("symbol")): _frame_rows(share_map.get(e.get("symbol")))
+    share_maps = {str(e.get("symbol")): _frame_rows(share_map.get(e.get("symbol")), cache)
                   for e in entries}
     quotes = quotes if isinstance(quotes, dict) else {}
     if "quotes" in quotes and isinstance(quotes.get("quotes"), dict):
@@ -1246,8 +1278,8 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
     if not all_dates:
         return _empty_overview("尚无日线/成交额数据，请先刷新数据")
     available_dates = [d for d in all_dates
-                       if _coverage_for_date(d, core_codes, daily_maps, share_maps)
-                       >= min_core_coverage]
+                       if _coverage_for_date(d, core_codes, daily_maps, share_maps,
+                                             cache=cache) >= min_core_coverage]
     requested = _date(as_of_date) if as_of_date else ""
     is_history = bool(requested)
     best_date = ""
@@ -1263,7 +1295,7 @@ def compute_overview(pool, daily_map: dict, share_map: dict,
         target_date = resolved
     else:
         for d in reversed(all_dates):
-            cov = _coverage_for_date(d, core_codes, daily_maps, share_maps)
+            cov = _coverage_for_date(d, core_codes, daily_maps, share_maps, cache=cache)
             if cov > best_cov:
                 best_cov = cov
                 best_date = d

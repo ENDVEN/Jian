@@ -22,6 +22,8 @@ from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
 from ui.dialogs.etf_flow_trend_groups import TrendGroupEditDialog
 from ui.theme import DARK, set_theme
+import ui.views.etf_flow as etf_flow_mod
+from ui.widgets.etf_flow_m2 import TrendLegendItem
 from ui.views.etf_flow import EtfFlowView
 from ui.views.trading_system import PREF_KEY, TradingSystemView
 
@@ -98,6 +100,26 @@ class TestEtfFlowUI(unittest.TestCase):
         preferences.path = self._old_path
         preferences._data = self._old_data
         self._tmp.cleanup()
+
+    def test_trading_system_loads_etf_data_once(self):
+        """切到交易系统只准全量算一次：构造期一次，页签首次选中不再重复。"""
+        real = etf_flow_mod.load_pool_overview_and_meta
+        with mock.patch.object(etf_flow_mod, 'load_pool_overview_and_meta',
+                               side_effect=real) as loader:
+            view = TradingSystemView(None, subpages=[
+                ('etf_flow', '国家队跟踪', lambda: EtfFlowView(None))])
+            self.assertEqual(loader.call_count, 1)
+            view.deleteLater()
+
+    def test_trend_legend_value_is_not_top_level_window(self):
+        """★回归：图例值标签必须先入布局再 setVisible，否则会闪成独立小白窗。"""
+        for text in ("+1.23%", ""):
+            item = TrendLegendItem("g1", "沪深300", "#1976D2", latest_text=text)
+            self.assertFalse(item.lbl_value.isWindow(),
+                             f"latest_text={text!r} 时 EtfLegendValue 仍是顶层窗口")
+            self.assertIs(item.lbl_value.parent(), item)
+            self.assertEqual(item.lbl_value.isVisibleTo(item), bool(text))
+            item.deleteLater()
 
     def test_etf_flow_view_renders_overview_detail_source(self):
         view = EtfFlowView(None)

@@ -18,8 +18,7 @@
   文案不自己拼：任务名 / 进度 / 预计剩余 / 完成回执全部来自 `DownloadJob`。
 """
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
+from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel,
                              QProgressBar, QPushButton, QSizePolicy, QVBoxLayout,
                              QWidget)
 
@@ -28,7 +27,7 @@ from ui.widgets.custom_widgets import (FLAT_QSS,          # ★v6.70 §9-F③ �
                                         SYNC_ACTION_LABEL)
 
 _BAR_QSS = ("QWidget#DownloadBar { background:transparent; }"
-            "QFrame#BarCard { background:#FFFFFF; border:1px solid #E4E9F0;"
+            "QFrame#BarCard { background:#FFFFFF; border:1px solid #DCE3EC;"
             " border-radius:10px; }"
             "QLabel#BarName { font-size:12.5px; font-weight:bold; color:#1F2430; }"
             "QLabel#BarTxt { font-size:12px; color:#8A94A6; }"
@@ -59,8 +58,12 @@ class DownloadBar(QWidget):
         self._hub = hub
         self.setObjectName("DownloadBar")
         self.setStyleSheet(_BAR_QSS)
-        # ★ 整条 = **浮动卡片**：外层只负责"留出边距"，卡片本体（描边/圆角/阴影）在内层。
+        # ★ 整条 = **浮动卡片**：外层只负责"留出边距"，卡片本体（描边/圆角）在内层。
         #   外层隐藏 ⇒ 整块消失，不留一条常驻"皮"（§11.5-81④）。
+        # ⚠ 不再给卡片挂 QGraphicsDropShadowEffect：Qt 6.11.2 下 QProgressBar.setValue()
+        #   会同步触发 repaint，叠加 QGraphicsDropShadowEffect 的源 pixmap 渲染路径，
+        #   曾在高频进度刷新时原生栈溢出（WER: Qt6Widgets.dll c00000fd，
+        #   QWidgetPrivate::paintSiblingsRecursive）；改用描边卡片，视觉保持同一形态。
         self.setFixedHeight(50)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(12, 6, 12, 8)
@@ -68,11 +71,6 @@ class DownloadBar(QWidget):
         card = QFrame(self)
         card.setObjectName("BarCard")
         card.setFixedHeight(36)
-        shadow = QGraphicsDropShadowEffect(card)
-        shadow.setBlurRadius(18)
-        shadow.setOffset(0, 3)
-        shadow.setColor(QColor(31, 36, 48, 30))
-        card.setGraphicsEffect(shadow)
         outer.addWidget(card)
 
         lay = QHBoxLayout(card)
@@ -128,6 +126,10 @@ class DownloadBar(QWidget):
 
         self._shown_id: int | None = None      # 当前显示的是哪条任务（收起判据）
         self._dismissed_id: int | None = None  # 用户✕掉的那条（不再重复弹出来）
+        # 高频进度（一次日快照可达 5000+ 次）下只做真正变化的 Qt 调用：
+        # 旧版每次刷新都重设 stylesheet / setValue / show()，会触发大量同步重绘。
+        self._last_color = "#1976D2"
+        self._last_tip: str | None = None
         self.hide()
         hub.jobs_changed.connect(self.refresh)
         hub.job_progress.connect(lambda *_: self.refresh())
@@ -152,6 +154,12 @@ class DownloadBar(QWidget):
         self._dismissed_id = self._shown_id
         self.hide()
 
+    @staticmethod
+    def _sync_visible(widget: QWidget, flag: bool) -> None:
+        """只在显隐状态真变化时调 setVisible（避免高频无谓布局/重绘）。"""
+        if widget.isHidden() != (not flag):
+            widget.setVisible(flag)
+
     def refresh(self) -> None:
         """投影 hub 的状态。真源全在 hub，这里不存任何任务数据。"""
         hub = self._hub
@@ -166,32 +174,58 @@ class DownloadBar(QWidget):
         queued = max(0, hub.pending_count() - (1 if running else 0))
         icon, color = _ICONS.get(job.status if job.status in _ICONS else STATUS_QUEUED,
                                  _ICONS[STATUS_QUEUED])
-        self.lbl_ico.setText(icon)
-        self.lbl_ico.setStyleSheet(f"font-size:13px; font-weight:bold; color:{color};")
-        self.lbl_name.setText(job.label)
-        self.bar.setValue(job.percent)
-        self.lbl_txt.setText(job.progress_text())
+        if self.lbl_ico.text() != icon:
+            self.lbl_ico.setText(icon)
+        if color != self._last_color:
+            self.lbl_ico.setStyleSheet(f"font-size:13px; font-weight:bold; color:{color};")
+            self._last_color = color
+        if self.lbl_name.text() != job.label:
+            self.lbl_name.setText(job.label)
+        # ★ 进度条只在百分比真变化时 setValue；QProgressBar.setValue() 会同步 repaint()。
+        #   同时恢复 range（show_stopping 会把进度条切到 busy 0,0，回来时必须是 0..100）。
+        pct = int(job.percent)
+        if self.bar.minimum() != 0 or self.bar.maximum() != 100:
+            self.bar.setRange(0, 100)
+        if self.bar.value() != pct:
+            self.bar.setValue(pct)
+        ptx = job.progress_text()
+        if self.lbl_txt.text() != ptx:
+            self.lbl_txt.setText(ptx)
         _eta_txt = job.eta_text()
-        self.lbl_txt.setToolTip(
-            f"#{job.id} {job.label}\n{job.progress_text()}\n"
-            + ((f"预计：{_eta_txt}" if _eta_txt else "") if running
-               else job.receipt_text()))
+        _tip = (f"#{job.id} {job.label}\n{ptx}\n"
+                + ((f"预计：{_eta_txt}" if _eta_txt else "") if running
+                   else job.receipt_text()))
+        if _tip != self._last_tip:
+            self.lbl_txt.setToolTip(_tip)
+            self._last_tip = _tip
         _stopping = bool(getattr(job, "cancel_requested", False))
-        self.lbl_eta.setText("" if _stopping else job.eta_text())
+        _eta = "" if _stopping else _eta_txt
+        if self.lbl_eta.text() != _eta:
+            self.lbl_eta.setText(_eta)
         hint = job.hint_text
         fail = len(job.failures)
-        self.lbl_warn.setVisible(bool(hint or fail))
-        self.lbl_warn.setToolTip(hint or (f"{fail} 只未下载成功 —— 点「详情」看清单与可重试项"))
-        self.lbl_queue.setText(f"· 排队 {queued}" if queued and running else "")
+        warn = bool(hint or fail)
+        self._sync_visible(self.lbl_warn, warn)
+        warn_tip = hint or (f"{fail} 只未下载成功 —— 点「详情」看清单与可重试项")
+        if self.lbl_warn.toolTip() != warn_tip:
+            self.lbl_warn.setToolTip(warn_tip)
+        queue_txt = f"· 排队 {queued}" if queued and running else ""
+        if self.lbl_queue.text() != queue_txt:
+            self.lbl_queue.setText(queue_txt)
         live = running or job.status == STATUS_QUEUED or queued > 0
-        self.btn_stop.setVisible(live)
-        self.btn_stop.setText("正在停止" if _stopping else "中断")
-        self.btn_stop.setEnabled(live and not _stopping)
+        self._sync_visible(self.btn_stop, live)
+        stop_txt = "正在停止" if _stopping else "中断"
+        if self.btn_stop.text() != stop_txt:
+            self.btn_stop.setText(stop_txt)
+        stop_enabled = bool(live and not _stopping)
+        if self.btn_stop.isEnabled() != stop_enabled:
+            self.btn_stop.setEnabled(stop_enabled)
         # ✕ 只在"回执态"给：任务在跑时它按了也收不起来（下一次投影会立刻把条弹回来，
         #   因为运行中的任务不走 `_dismissed_id` 分支）⇒ 给了等于骗用户。
         #   要收起请到队列面板；要停请按「中断」。
-        self.btn_close.setVisible(not live)
-        self.show()
+        self._sync_visible(self.btn_close, not live)
+        if self.isHidden():
+            self.show()
 
     def show_stopping(self, waited_ms: int = 0) -> None:
         """★v6.70 / §9-F①：退出守卫期间的「正在停止…」（取代“整屏冻住、一句话都不说”）。
@@ -203,6 +237,8 @@ class DownloadBar(QWidget):
         """
         self.lbl_ico.setText("⏳")
         self.lbl_ico.setStyleSheet("font-size:13px; font-weight:bold; color:#E65100;")
+        self._last_color = None                 # 归还 refresh 时必须重刷颜色/进度条
+        self._last_tip = None
         self.lbl_name.setText("正在停止后台下载…")
         self.lbl_name.setToolTip("已请求中断，正在等当前这一只把这次网络请求跑完（不硬杀线程）")
         self.lbl_txt.setText(f"已等待 {waited_ms / 1000.0:.1f} 秒")

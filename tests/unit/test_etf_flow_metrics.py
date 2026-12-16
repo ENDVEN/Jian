@@ -10,7 +10,8 @@ import pandas as pd
 
 from config import settings
 from core.etf_flow_metrics import (METRICS, SIGNAL_V1, SIGNAL_V2, SIGNAL_V3,
-                                   SIGNAL_V4, available_overview_dates,
+                                   SIGNAL_V4, _frame_rows,
+                                   available_overview_dates,
                                    build_trend_groups, compute_overview,
                                    compute_structure_series,
                                    compute_trend_series, get_metric,
@@ -826,6 +827,10 @@ class TestRefreshService(unittest.TestCase):
             self.assertEqual(receipts["tencent_quote"]["rows"], 1)
             # 历史回看：服务层返回可回看日 + 按所选日计算
             meta = load_pool_overview_and_meta(pool=pool, as_of_date=dates[-2])
+            # ★性能护栏：同一批 df 传同一个 cache 时行字典按对象身份复用（不再每个计算函数重转）
+            _cache = {}
+            self.assertIs(_frame_rows(daily, _cache), _frame_rows(daily, _cache))
+            self.assertIsNot(_frame_rows(daily), _frame_rows(daily))
             self.assertEqual(meta["history_dates"][-1], dates[-1])
             self.assertIn(dates[-1], meta["trading_dates"])
             self.assertNotIn(dates[0], meta["history_dates"])

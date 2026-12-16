@@ -459,10 +459,15 @@ class JianMainWindow(QMainWindow):
         if lay is not None:
             # 关键一步：不解除这一条，Qt 会把"内容区最小宽"写成窗口最小宽 ⇒ 窄屏必然越界
             lay.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        w = min(settings.MAIN_WINDOW_WIDTH, avail.width())
+        h = min(settings.MAIN_WINDOW_HEIGHT, avail.height())
         self.setMinimumSize(min(self._MIN_WINDOW_W, avail.width()),
                             min(self._MIN_WINDOW_H, avail.height()))
-        self.resize(min(settings.MAIN_WINDOW_WIDTH, avail.width()),
-                    min(settings.MAIN_WINDOW_HEIGHT, avail.height()))
+        self.resize(w, h)
+        # ★S2-3a 修复：全局缩放后窗口管理器可能把**无框窗**放到屏幕外（任务栏有图标却看不见）。
+        # 这里显式把窗口中心钉进可用区 —— 正常缩放下只是"居中"，不再依赖系统记住位置。
+        self.move(avail.x() + max(0, (avail.width() - w) // 2),
+                  avail.y() + max(0, (avail.height() - h) // 2))
 
     # ==========================================
     # 页面切换 + 函数配方互送（P7 · §7-B3 P7）

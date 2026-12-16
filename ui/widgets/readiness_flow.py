@@ -558,10 +558,13 @@ class ReadinessFlow:
         stats = stats or {}
         ok = int(stats.get('ok', 0))
         skipped = int(stats.get('skipped', 0))
+        no_data = int(stats.get('no_data', 0) or 0)
         fail = int(stats.get('fail', 0))
         aborted = bool(stats.get('aborted'))
         text = (f'{self._sync_label}结束（{SYNC_CALIBER_LABEL}）：'
-                f'成功 {ok} · 已最新 {skipped} · 失败 {fail}')
+                f'成功 {ok} · 已最新 {skipped}'
+                + (f' · 无数据 {no_data}' if no_data else '')
+                + f' · 失败 {fail}')
         if aborted:
             # 中断原因要说清（§7-E2）：代理全灭 ⇒ "请检查代理软件"；否则只是"被限流/已中断"
             _why = abort_reason_text(stats)

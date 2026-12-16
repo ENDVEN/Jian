@@ -8,6 +8,9 @@
 """
 from __future__ import annotations
 
+import logging
+import time
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame,
                              QGridLayout, QHBoxLayout, QHeaderView, QLabel,
@@ -37,6 +40,8 @@ from ui.workers import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
                         EtfFlowRefreshWorker)
 
 __all__ = ["EtfFlowView", "UI_PREFS_KEY"]
+
+logger = logging.getLogger(__name__)
 
 UI_PREFS_KEY = "etf_flow_ui"
 _SOURCE_ORDER = ("pool", "sse_share", "szse_share", "eastmoney_nav",
@@ -120,6 +125,7 @@ class EtfFlowView(QWidget):
         self._detail_query = ""
         self._source_cards: list[QWidget] = []
         self._base_meta = f"规则 {DEFAULT_RULE_VERSION} · 0–100 · 七态 · 推测标签"
+        self._skip_next_tab_refresh = True   # ★构造期已加载一次，页签首次选中不再重复全量算
         self._build()
         self.refresh_page()
 
@@ -706,6 +712,7 @@ class EtfFlowView(QWidget):
         self._render()
 
     def refresh_page(self) -> None:
+        _t0 = time.perf_counter()
         try:
             meta = load_pool_overview_and_meta(state=self.state,
                                                as_of_date=self._as_of_date)
@@ -729,6 +736,9 @@ class EtfFlowView(QWidget):
                 # 回看日期以实际生效日为准（非交易日/无数据日已向前回退）
                 self._as_of_date = str(ov.get("target_date"))
         self._render()
+        _cost = time.perf_counter() - _t0
+        if _cost > 0.15:                      # 卡顿可观测：日志里直接看到每次刷新的真实耗时
+            logger.info("国家队跟踪刷新耗时 %.2fs", _cost)
 
     def _update_history_button(self) -> None:
         if self._as_of_date:

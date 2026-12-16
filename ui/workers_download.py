@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -96,8 +97,9 @@ class SyncWorker(QThread):
         policy = inject_expected_latest(self._policy, calendar=calendar)
         # ★v1.45 / §7-B11 后续：daily qfq job 且非盘中 ⇒ 1 次全市场快照，秒补“只差当天”那根
         self._spot_ctx = self._build_spot_ctx(service, policy, calendar)
-        stats = {"ok": 0, "fail": 0, "skipped": 0, "added": 0, "spot_hit": 0,
+        stats = {"ok": 0, "fail": 0, "no_data": 0, "skipped": 0, "added": 0, "spot_hit": 0,
                  "aborted": False, "aborted_by": "", "symbols_failed": [],
+                 "symbols_no_data": [],
                  # ★v6.70 / §9-F②：**真正跑过一只请求**的清单（含“已最新跳过”）——
                  #   它是“中断后还剩哪些没碰”的**唯一正确依据**：`done` 只是计数，
                  #   并发下与提交顺序无关 ⇒ 拿 `symbols[done:]` 切会同时漏抓与重抓。
@@ -189,6 +191,12 @@ class SyncWorker(QThread):
                     stats["spot_hit"] = stats.get("spot_hit", 0) + 1
                 consecutive_fail = 0
                 consecutive_proxy = 0
+            elif str(result.get("reason") or "") == "no_data":
+                # ★2.38：源端正常返回空（退市 / 长期停牌 / 区间内无数据）= 没有这只票的数据，
+                #   单独记账，**不算失败、不计连续失败熔断**（旧版按失败计 ⇒ 全 A 排序列表
+                #   遇到退市股密集段必触发 "连续失败过多" 中断）。
+                stats["no_data"] += 1
+                stats["symbols_no_data"].append(symbol)
             else:
                 stats["fail"] += 1
                 consecutive_fail += 1
@@ -242,6 +250,10 @@ class SyncWorker(QThread):
                     if result.get("reason") == "spot":
                         stats["spot_hit"] = stats.get("spot_hit", 0) + 1
                     consec["fail"] = consec["proxy"] = 0
+                elif str(result.get("reason") or "") == "no_data":
+                    # ★2.38：无数据不是失败（退市/停牌/区间空）—— 不计失败、不触发熔断
+                    stats["no_data"] += 1
+                    stats["symbols_no_data"].append(symbol)
                 else:
                     stats["fail"] += 1
                     consec["fail"] += 1

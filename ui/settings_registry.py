@@ -23,7 +23,7 @@ import logging
 from dataclasses import dataclass, field
 
 from core.backtest import DEFAULT_START_DATE   # ★1.69：末档「全部(…起)」与评估窗下沿同源
-from core.preferences import preferences
+from core.preferences import UI_SCALE_OPTIONS, preferences
 
 logger = logging.getLogger(__name__)
 
@@ -363,6 +363,21 @@ _ITEMS_V1 = (
               '不传 timeout 的调用全被套上；连 TLS 握手一起管）；② 进程级 socket 默认超时（兜非 requests 通道）。\n'
               '⚠ 实测提醒：**只设 socket 默认超时是没用的** —— requests/urllib3 会 `settimeout(None)` 覆盖它。\n'
               '调大 = 容忍更慢的源（坏连接也拖得更久）；调小 = 更早判失败（但慢源会被误判成失败）。'),
+    # ---- ★S2-3a：外观的第一枚真项 —— **全局比例尺**（不动页面 QSS，整体等比缩放）----
+    Item('appearance.ui_scale', 'appearance', '界面缩放', KIND_ENUM, default='auto',
+         where='ui_scale', restart=True,
+         choices=tuple((v, {'auto': '自动（宽屏跟随系统缩放）', '1.0': '100%（不变）',
+                            '1.25': '125%', '1.5': '150%', '2.0': '200%'}[v])
+                       for v in UI_SCALE_OPTIONS),
+         tip='全界面统一放大字号、间距与控件尺寸；改完**重启软件**生效。',
+         help='这是**全局比例尺**，不是单独把字号拉大 —— 字号、卡片、表格行高、按钮内边距一起'
+              '按同一系数放大，原有版式比例不变。\n'
+              '「自动」：1080p 保持原样；4K 且 Windows 缩放 150% 时补足到 150%（原来的'
+              ' RoundPreferFloor 会把 150% 归到 100%，所以字显得小）；200% 不重复放大。\n'
+              '4K 但系统缩放是 100% 时，手动选 150% 即可看到效果；1080p 建议保持 100%/自动。\n'
+              '★小屏保护：1080p 若手动选 150%/200%，启动时会**自动回落到 125%**（窗口最小 1180×700 '
+              '装不下更大的倍率，否则会只留在任务栏里）；偏好本身不改，换到 4K 后仍按你选的生效。\n'
+              'Qt 的 DPR 只在启动时读取 ⇒ **必须重启软件**；运行中只改偏好，不会立刻重排。'),
     # ---- ★v6.73 S2-1：东财登录（凭据只落本机、加密保存；**日志/界面永不回显值**）----
     # ---- ★v6.76 S2-7：关于与更新（版本 / 检查更新 / 发布页 / 反馈 / 诊断 / 日志目录）----
     Item('about.version', 'about', '当前版本', KIND_READONLY, default='—',

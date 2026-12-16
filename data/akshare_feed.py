@@ -754,15 +754,41 @@ class AkShareFeed:
         _order = history_order(start_date)
 
         sina_symbol = AkShareFeed._to_sina_stock_symbol(symbol)
+        sina_error = ""
         if sina_symbol:
+            sina_network_fail = False
             try:
                 df = ak.stock_zh_a_daily(symbol=sina_symbol, start_date=start_date,
                                          end_date=end_date, adjust=adjust or "")
                 if df is not None and not df.empty:
                     return AkShareFeed._normalize_ohlcv(df, KLINE_CN_RENAME, symbol)
             except Exception as e:
+                # ⚠ 不要把异常对象 `e` 存进外层变量：traceback 会连帧里的
+                #   akshare `js_code = MiniRacer()` 一起攥住不释放（事件循环线程泄漏）。
+                #   这里只需要一个"是不是网络类失败"的布尔判据。
+                sina_network_fail = isinstance(e, OSError)
                 logging.warning(f"A股日线新浪源失败 [{sina_symbol}]: {e}")
-                note_fetch_error(f"新浪源: {e}")   # ★1.92：真报错 ⇒ 上层值得重试
+                sina_error = f"新浪源: {e}"
+            # ★2.38 下载可靠性：akshare 的 stock_zh_a_daily 在 amount.js 返回 (null) 时抛
+            #   "No value to decode"（停牌 / 退市 / CDR 等），但 klc_kl.js 的 OHLCV+成交额是齐的。
+            #   非网络类失败（解码/数据类异常，或静默回空）⇒ 走同源容错直取：
+            #   口径与 akshare 一致；股本/换手是可选列，缺了留空不填 0；
+            #   拿到数据 ⇒ 正常返回；源端正常返回空（区间内没有数据）⇒ 不是报错，按 no_data 处理。
+            #   ⚠ 真网络失败（OSError / requests 异常）不重打一遍同源，保留错误交上层重试。
+            if not sina_network_fail:
+                try:
+                    from data.sina_history import fetch_daily as _sina_daily
+                    lenient = _sina_daily(sina_symbol, start_date, end_date,
+                                          adjust=adjust or "")
+                    if lenient is not None and not lenient.empty:
+                        note_fetch_error("")
+                        return AkShareFeed._normalize_ohlcv(lenient, KLINE_CN_RENAME, symbol)
+                    sina_error = ""       # 源端正常空响（退市/区间无数据）≠ 网络错误
+                except Exception as e:  # noqa: BLE001 —— 容错源也失败 ⇒ 仍按真报错交给上层
+                    logging.warning(f"A股日线新浪容错源失败 [{sina_symbol}]: {e}")
+                    sina_error = sina_error or f"新浪源: {e}"
+            if sina_error:
+                note_fetch_error(sina_error)   # ★1.92：真报错 ⇒ 上层值得重试
 
         # 2) 近年/增量：登录档东财直连（带 Cookie；受每日预算保护）
         #    默认关：东财 qfq 是加法复权，与新浪比例前复权不同；开启前必须先做一致性校验。
@@ -796,7 +822,11 @@ class AkShareFeed:
             note_fetch_error("")                   # 兜底成功 ⇒ 清掉主源那笔错误
             return AkShareFeed._normalize_ohlcv(em_df, KLINE_CN_RENAME, symbol)
 
-        logging.error(f"A股日线拉取失败: {symbol} (主源与兜底源均未返回数据)")
+        if sina_error:
+            logging.error(f"A股日线拉取失败: {symbol} (主源与兜底源均未返回数据): "
+                          f"{str(sina_error)[:160]}")
+        else:
+            logging.info(f"A股日线无数据: {symbol}（源端正常返回空：退市/停牌/区间内无数据）")
         # ⚠ 这里**不动** error：两源都"正常返回空" ⇒ 保持空串（= 真的没有这只票），
         #   上层据此**不重试**；只有真的抛过错才留下错误文本。
         return pd.DataFrame()

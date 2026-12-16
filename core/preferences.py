@@ -17,6 +17,7 @@
 import json
 import logging
 import os
+import sys
 
 from config import settings
 
@@ -33,6 +34,13 @@ TIME_PRECISION_OPTIONS = (TIME_PRECISION_DATE, TIME_PRECISION_FILL)
 TIME_SOURCE_DATE_ONLY = "DATE_ONLY"   # 交割单无时分，或用户选择忽略
 TIME_SOURCE_STATEMENT = "STATEMENT"   # 交割单原生成交时间
 TIME_SOURCE_MANUAL = "MANUAL"         # 用户手工补录
+
+# 界面比例尺（S2-3a）：**全局**缩放系数（字号 / 间距 / 控件几何同比放大），
+# 不是"只把字号改大"。取值走 `ui_scale_factor()` → `main.py` 在 QApplication 之前写
+# `QT_SCALE_FACTOR`；进程运行中改不了 Qt 的 DPR ⇒ 界面提示"重启后生效"。
+UI_SCALE_AUTO = "auto"
+UI_SCALE_OPTIONS = (UI_SCALE_AUTO, "1.0", "1.25", "1.5", "2.0")
+UI_SCALE_DEFAULT = UI_SCALE_AUTO
 
 # 默认偏好：time_precision 留空，代表"尚未询问过用户"
 DEFAULTS = {
@@ -111,6 +119,10 @@ DEFAULTS = {
     #   {"start_date": "", "end_date": "", "codes": [], "flow_caliber": "share_subscription",
     #    "signal_version": "signal_v1", "lookback_days": 45}
     "etf_flow_ui": None,
+    # ★S2-3a：界面比例尺（设置页「外观与个性化」唯一入口）。**重启生效**：
+    #   "auto" = 宽屏(≥2560px)按 Windows 缩放补足 RoundPreferFloor 的归整；
+    #   "1.0"/"1.25"/"1.5"/"2.0" = 全局 QT_SCALE_FACTOR（字号与几何同比，不是只改字号）。
+    "ui_scale": UI_SCALE_DEFAULT,
 }
 
 
@@ -175,6 +187,100 @@ class Preferences:
     def use_fill_time(self) -> bool:
         """当前是否启用精确时分（未选择时按"仅日期"保守处理）"""
         return self.get("time_precision") == TIME_PRECISION_FILL
+
+
+def _windows_applied_dpi() -> float:
+    """Windows 的系统缩放 DPI（96=100% / 120=125% / 144=150% / 192=200%）。"""
+    if sys.platform != "win32":
+        return 96.0
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Control Panel\Desktop\WindowMetrics") as key:
+            value, _ = winreg.QueryValueEx(key, "AppliedDPI")
+            dpi = float(value)
+            return dpi if dpi >= 96.0 else 96.0
+    except Exception as e:                                   # noqa: BLE001 —— 探测失败就当 100%
+        logger.debug(f"读取系统缩放 DPI 失败，按 96 处理：{type(e).__name__}: {e}")
+        return 96.0
+
+
+def _primary_monitor_size_px() -> tuple[int, int]:
+    """最宽显示器的物理尺寸（不受进程 DPI 感知影响；探测不到返回 (0, 0)）。"""
+    if sys.platform != "win32":
+        return 0, 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", wintypes.LONG), ("top", wintypes.LONG),
+                        ("right", wintypes.LONG), ("bottom", wintypes.LONG)]
+
+        found: list[tuple[int, int]] = []
+        callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE,
+                                           wintypes.HDC, ctypes.POINTER(RECT),
+                                           wintypes.LPARAM)
+
+        def _collect(_monitor, _dc, rect, _param):
+            r = rect.contents
+            found.append((int(r.right - r.left), int(r.bottom - r.top)))
+            return True
+
+        ctypes.windll.user32.EnumDisplayMonitors(None, None, callback_type(_collect), 0)
+        return max(found) if found else (0, 0)
+    except Exception as e:                                   # noqa: BLE001 —— 探测失败一律不自动放大
+        logger.debug(f"读取显示器尺寸失败，跳过自动放大：{type(e).__name__}: {e}")
+        return 0, 0
+
+
+def _primary_monitor_width_px() -> int:
+    """兼容旧调用/测试的宽度取口。"""
+    return _primary_monitor_size_px()[0]
+
+
+def _safe_scale_options(size_px: tuple[int, int]) -> list[float]:
+    """屏幕装得下的档位：窗口最小 1180×700 DIP，再给任务栏留 80 物理像素。"""
+    width, height = size_px
+    if width <= 0 or height <= 0:
+        return [float(v) for v in UI_SCALE_OPTIONS if v != UI_SCALE_AUTO]
+    usable_h = max(1, height - 80)
+    ceiling = min(2.0, width / 1180.0, usable_h / 700.0)
+    return [v for v in (1.0, 1.25, 1.5, 2.0) if v <= ceiling + 1e-9] or [1.0]
+
+
+def ui_scale_factor() -> float:
+    """把偏好 `ui_scale` 解析成安全的 `QT_SCALE_FACTOR`（1.0=不改；上限 2.0）。
+
+    `auto` 只在**宽屏**（≥2560 物理像素）按系统缩放补足 `RoundPreferFloor` 归整掉的那部分：
+    150% → 1.5（原策略归到 1.0）；200% → 1.0（原策略已经是 2.0，不重复放大）。
+    小屏一律 1.0，守住 §10-16「窗口必须装得下」的既有取舍。
+
+    ★修复：手动档也要过"屏幕装得下"闸门 —— 1080p 选 200% 会把可用 DIP 砍到 960×≈500，
+    窗口仍在任务栏却落到屏幕外 ⇒ 自动回落到最大可容纳档位并写日志（偏好本身不改）。
+    """
+    raw = preferences.get("ui_scale", UI_SCALE_DEFAULT)
+    safe = _safe_scale_options(_primary_monitor_size_px())
+    if str(raw) != UI_SCALE_AUTO:
+        try:
+            value = round(min(max(float(raw), 1.0), 2.0), 2)
+        except (TypeError, ValueError):
+            logger.warning(f"非法界面比例尺 {raw!r}，回落 1.0")
+            return 1.0
+        if value not in safe:
+            fallback = max(safe)
+            logger.warning(
+                f"界面缩放 {value:g} 超出屏幕可用范围（窗口最小 1180×700 装不下，"
+                f"会只剩任务栏图标），本次启动回落到 {fallback:g}；偏好未改，可在设置页重选")
+            return fallback
+        return value
+
+    if _primary_monitor_size_px()[0] < 2560:
+        return 1.0
+    os_scale = min(max(_windows_applied_dpi() / 96.0, 1.0), 2.0)
+    effective = max(1, int(os_scale + 0.499))   # Qt RoundPreferFloor 的整数化近似（.5 向下）
+    wanted = round(os_scale / effective, 2)
+    return wanted if wanted in safe else max(safe)
 
 
 # 进程级单例：全程序共享同一份偏好快照

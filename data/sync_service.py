@@ -627,6 +627,7 @@ class MarketSyncService:
         etf_meta = {}
         last_err = "未返回数据"
         last_reason = ""
+        _src_err = ""
         attempts = 1 if incremental else (policy.max_retries + 1)
         for attempt in range(attempts):
             try:
@@ -655,7 +656,14 @@ class MarketSyncService:
                 sleep_fn(policy.backoff_base * (2 ** attempt))
 
         if new.empty:
-            if incremental:
+            # ★2.38 修复：源层把异常吞掉时只留了线程本地的 `last_fetch_error()`，
+            #   `last_reason` 仍是空串 —— 旧版直接落成 reason="no_data"（真网络/代理错误
+            #   被伪装成"退市/无数据"，既误导 UI 也让熔断/批处理判断失真）。这里先归类。
+            if _src_err and not last_reason:
+                last_reason = _classify_error(_src_err)
+                last_err = _src_err
+            if incremental and not last_reason:
+                # 只有"源正常返回空"才是空增量（休市/未发布）；有报错必须如实失败
                 old_last = self._last_day(old) or ""
                 result.update(ok=True, skipped=True, rows=old_rows,
                               first=self._first_day(old), last=old_last,
@@ -664,7 +672,8 @@ class MarketSyncService:
                                       "若长期如此，该股可能已退市或长期停牌）")
                 return result
             result["reason"] = last_reason or "no_data"
-            result["message"] = last_err
+            result["message"] = last_err if last_reason else (
+                "源端正常返回空（代码有误 / 已退市 / 长期停牌 / 区间内无数据）")
             return result
 
         # ---- 3) 合并去重（新数据优先，便于顺带修正前复权漂移）----

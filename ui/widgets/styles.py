@@ -77,7 +77,7 @@ def ui_painter_font(point_size: int, bold: bool = False, italic: bool = False) -
     """
     font = QFont()
     font.setFamilies(list(UI_FONT_STACK))
-    font.setPointSize(int(point_size))
+    font.setPointSize(max(1, int(point_size)))   # 防 Qt 警告：Point size <= 0 (-1)
     font.setBold(bool(bold))
     font.setItalic(bool(italic))
     return font

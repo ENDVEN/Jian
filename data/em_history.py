@@ -86,6 +86,8 @@ def fetch_daily(symbol: str, start_date: str | None = None,
                                   billable=not allow_over_budget)
         rows = (((obj or {}).get("data") or {}).get("klines") or [])
         out = parse_klines(rows, symbol)
+        if out.empty:
+            return out                       # 源端正常返回空（退市/无数据）⇒ 不当作质量失败
         problems = check_ohlcv(out)
         if problems:
             logger.warning("东财历史质量拒收 [%s]: %s", symbol, "；".join(problems[:3]))

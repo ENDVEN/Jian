@@ -135,6 +135,15 @@ def setup_env():
 def main():
     setup_env()
 
+    # ★S2-3a：界面比例尺（设置页「外观与个性化」）—— 同样必须在 `QApplication` **之前**写。
+    # 这是**全局** scale（字号/间距/几何同比），不是把字号单独放大；运行中改不了 Qt 的 DPR，
+    # 所以设置页明确标注"重启生效"。用户若自己设过 QT_SCALE_FACTOR，一律以环境变量为准。
+    from core.preferences import ui_scale_factor
+    _scale = ui_scale_factor()
+    if "QT_SCALE_FACTOR" not in os.environ:
+        os.environ["QT_SCALE_FACTOR"] = f"{_scale:g}"
+    logging.info(f"界面比例尺：{_scale:g}（偏好 ui_scale；环境变量优先；重启后生效）")
+
     # ★1.69 / §10-16：高 DPI **分数缩放归整** —— 必须在 `QApplication` 构造**之前**设，晚一行无效。
     #
     # 【为什么必须做】用户实测（2026-10-11，2048x1280 屏 + Windows 125% 缩放）暴露两个后果：

@@ -83,52 +83,61 @@ def load_cached_overview(pool=None, state: EtfFlowFilterState | None = None,
     quotes = load_quotes()
     version = state.signal_version if state is not None else DEFAULT_RULE_VERSION
     return compute_overview(pool, daily_map, share_map, quotes,
-                            rule_version=version, as_of_date=as_of_date)
+                            rule_version=version, as_of_date=as_of_date,
+                            cache={})
 
 
 def available_history_dates(pool=None, state: EtfFlowFilterState | None = None) -> list[str]:
     """返回本地缓存中可回看的历史交易日（升序，按核心池覆盖率）。"""
     pool, daily_map, share_map = _load_inputs(pool)
-    return available_overview_dates(pool, daily_map, share_map)
+    return available_overview_dates(pool, daily_map, share_map, cache={})
 
 
 def load_structure_data(pool=None, as_of_date: str | None = None,
                         days: int = 20) -> dict:
     """③ 资金结构 · 20 日全景（只读本地缓存；as_of_date 历史回看不泄漏未来）。"""
     pool, daily_map, share_map = _load_inputs(pool)
-    avail = available_overview_dates(pool, daily_map, share_map)
+    cache: dict = {}
+    avail = available_overview_dates(pool, daily_map, share_map, cache=cache)
     return compute_structure_series(pool, daily_map, share_map,
                                     end_date=as_of_date, days=days,
-                                    available_dates=avail)
+                                    available_dates=avail, cache=cache)
 
 
 def load_trend_data(pool=None, as_of_date: str | None = None,
                     days: int = 260) -> dict:
     """② 资金走势：逐只份额/净申购序列（只读本地缓存；分组由配置聚合）。"""
     pool, daily_map, share_map = _load_inputs(pool)
-    avail = available_overview_dates(pool, daily_map, share_map)
+    cache: dict = {}
+    avail = available_overview_dates(pool, daily_map, share_map, cache=cache)
     return compute_trend_series(pool, daily_map, share_map,
                                 end_date=as_of_date, days=days,
-                                available_dates=avail)
+                                available_dates=avail, cache=cache)
 
 
 def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = None,
                                 as_of_date: str | None = None) -> dict:
-    """页面用：概览 + 当前池 + 来源回执 + 可回看历史交易日 + M2 数据。"""
+    """页面用：概览 + 当前池 + 来源回执 + 可回看历史交易日 + M2 数据。
+
+    ★性能：一次刷新只建一个 `cache`，四个计算函数共用 —— 同一批 DataFrame 的
+    行字典 / 日期集合 / 最早份额日只算一次（实测 6.6s → 见 `tests/unit/test_etf_flow_metrics.py`）。
+    """
     pool, daily_map, share_map = _load_inputs(pool)
+    cache: dict = {}
     quotes = load_quotes()
     version = state.signal_version if state is not None else DEFAULT_RULE_VERSION
     overview = compute_overview(pool, daily_map, share_map, quotes,
-                                rule_version=version, as_of_date=as_of_date)
-    history_dates = available_overview_dates(pool, daily_map, share_map)
-    trading_dates = sorted({d for df in daily_map.values() for d in _df_dates(df)})
+                                rule_version=version, as_of_date=as_of_date,
+                                cache=cache)
+    history_dates = available_overview_dates(pool, daily_map, share_map, cache=cache)
+    trading_dates = sorted({d for df in daily_map.values() for d in _df_dates(df, cache)})
     target_for_m2 = str(overview.get("target_date") or as_of_date or "")
     structure = compute_structure_series(
         pool, daily_map, share_map, end_date=target_for_m2 or None, days=20,
-        available_dates=history_dates)
+        available_dates=history_dates, cache=cache)
     trend = compute_trend_series(
         pool, daily_map, share_map, end_date=target_for_m2 or None, days=260,
-        available_dates=history_dates)
+        available_dates=history_dates, cache=cache)
     return {
         "pool": pool,
         "overview": overview,
@@ -137,20 +146,37 @@ def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = No
         "history_dates": history_dates,
         "trading_dates": trading_dates,
         "calendar_dates": _local_calendar_dates(),
-        "coverage": _coverage_summary(pool, daily_map, share_map, history_dates),
+        "coverage": _coverage_summary(pool, daily_map, share_map, history_dates,
+                                      cache=cache),
         "structure": structure,
         "trend": trend,
     }
 
 
-def _df_dates(df) -> list[str]:
+def _df_dates(df, cache: dict | None = None) -> list[str]:
+    """日期集合（同一批 DataFrame 在一次刷新里只扫一遍）。"""
     if df is None or getattr(df, "empty", True) or "date" not in getattr(df, "columns", []):
         return []
-    return sorted({_date_str(x) for x in df["date"].tolist() if _date_str(x)})
+    bucket = cache.setdefault('dates', {}) if cache is not None else None
+    if bucket is not None:
+        hit = bucket.get(id(df))
+        if hit is not None and hit[0] is df:
+            return hit[1]
+    found = set()
+    for x in df["date"].tolist():
+        if x is None:
+            continue
+        s = str(x)[:10]
+        if s:
+            found.add(s)
+    dates = sorted(found)
+    if bucket is not None:
+        bucket[id(df)] = (df, dates)
+    return dates
 
 
 def _coverage_summary(pool, daily_map: dict, share_map: dict,
-                      available_dates=None) -> dict:
+                      available_dates=None, cache: dict | None = None) -> dict:
     """历史覆盖摘要（本地日线 / 份额 / 可回看交易日 / 缺失区间）。"""
     entries = [e for e in (pool or []) if isinstance(e, dict) and e.get("enabled", True)]
     earliest = HISTORY_EARLIEST_DATE
@@ -163,14 +189,14 @@ def _coverage_summary(pool, daily_map: dict, share_map: dict,
             "missing_first": "", "missing_last": "", "missing_by_year": {},
             "pool_size": 0,
         }
-    daily_dates = {str(e.get("symbol")): set(_df_dates(daily_map.get(e.get("symbol"))))
+    daily_dates = {str(e.get("symbol")): set(_df_dates(daily_map.get(e.get("symbol")), cache))
                    for e in entries}
-    share_dates = {str(e.get("symbol")): set(_df_dates(share_map.get(e.get("symbol"))))
+    share_dates = {str(e.get("symbol")): set(_df_dates(share_map.get(e.get("symbol")), cache))
                    for e in entries}
     all_daily = sorted({d for ds in daily_dates.values() for d in ds})
     all_share = sorted({d for ds in share_dates.values() for d in ds})
     if available_dates is None:
-        available_dates = available_overview_dates(pool, daily_map, share_map)
+        available_dates = available_overview_dates(pool, daily_map, share_map, cache=cache)
     available = sorted({_date_str(d) for d in (available_dates or []) if _date_str(d)})
     avail_set = set(available)
     target_dates = [d for d in all_daily if d >= earliest]
@@ -215,15 +241,17 @@ def _coverage_summary(pool, daily_map: dict, share_map: dict,
 def history_coverage(pool=None, start_date: str = "", end_date: str = "") -> dict:
     """页面用：计算本地历史份额/可回看覆盖与缺失区间（只读，不联网）。"""
     pool, daily_map, share_map = _load_inputs(pool)
-    avail = available_overview_dates(pool, daily_map, share_map)
-    cov = _coverage_summary(pool, daily_map, share_map, avail)
+    cache: dict = {}
+    avail = available_overview_dates(pool, daily_map, share_map, cache=cache)
+    cov = _coverage_summary(pool, daily_map, share_map, avail, cache=cache)
     if not start_date and not end_date:
         return cov
     start = max(_date_str(start_date) or HISTORY_EARLIEST_DATE, HISTORY_EARLIEST_DATE)
     end = _date_str(end_date) or cov.get("daily_end") or ""
     if not end:
         return cov
-    all_daily = sorted({d for code in (daily_map or {}) for d in _df_dates(daily_map.get(code))})
+    all_daily = sorted({d for code in (daily_map or {})
+                        for d in _df_dates(daily_map.get(code), cache)})
     target = [d for d in all_daily if start <= d <= end]
     avail_set = set(avail)
     missing = [d for d in target if d not in avail_set]

@@ -17,24 +17,24 @@ verified: 2026-12-16
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.37**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.37 M2 资金走势 资金结构 分组编辑` |
+| 版本 | **2.38**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.38 下载容错 进度防崩 界面缩放 M2提速` |
 | 推送 | ⬜ 本版已提交、待推送 |
-| 工作区 | 🟡 工作区有未提交改动（2026-12-16：M2 ② 资金走势 / ③ 资金结构 已落 Qt；④ 估值量价 / ⑤ 历史研究移除；待实机验收） |
-| 最近三版 | `2.36` M2 资金结构 资金走势 样例确认 · `2.35` 松烟墨青 两层评分 历史批量回补 · `2.34` 国家队跟踪 七态评分 阈值校准 |
+| 工作区 | ✅ 无未提交改动（2.38 已纳入：下载容错·新浪缺股本列不再误判失败·无数据不计熔断；进度条/队列面板去 graphics effect 防 Qt6.11 栈溢出；S2-3a 界面比例尺；M2 缓存提速与首切单次加载等） |
+| 最近三版 | `2.37` M2 资金走势 资金结构 分组编辑 · `2.36` M2 资金结构 资金走势 样例确认 · `2.35` 松烟墨青 两层评分 历史批量回补 |
 
 ---
 
-## 2. 冒烟基线（2026-12-16 实测 · 2.36 + M2 资金走势/资金结构工作区）
+## 2. 冒烟基线（2026-12-17 实测 · 2.38 工作区）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
-| `python -u tests/smoke_pages_overlay.py` | **1290 / 1**（唯一失败为真实数据湖 `000004.parquet` 仅 4.9KB 导致的本机就绪度环境断言；其余全过） |
+| `python -u tests/smoke_pages_overlay.py` | **1291 / 1**（唯一失败为真实数据湖 `000004.parquet` 仅 4.9KB 导致的本机就绪度环境断言；其余全过） |
 | `py tests/run_smoke.py`（并行） | chart **1080 / 0**；overlay 同上环境相关 1 失败 |
-| `py -m unittest discover -s tests/unit -q` | **267 / 0**（含主题 token、signal_v4 两层模型、历史覆盖方案 B、批量回补续传/取消、M2 资金结构/走势与分组配置） |
+| `py -m unittest discover -s tests/unit -q` | **289 / 0**（含主题 token、signal_v4 两层模型、历史覆盖方案 B、批量回补续传/取消、M2 资金结构/走势与分组配置、S2-3a 界面比例尺、新浪容错解析与空增量错误分类） |
 | `py -m unittest discover -s tests/integration -t . -v` | **3 / 0**（临时种子湖 → 读门面 → 期货独立分区 → 质量审计） |
-| `py -m unittest discover -s tests/ui_smoke -t . -v` | **36 / 0**（含覆盖卡片、批量回补、M2 资金走势/资金结构页签与分组编辑弹窗） |
+| `py -m unittest discover -s tests/ui_smoke -t . -v` | **44 / 0**（含覆盖卡片、批量回补、M2 资金走势/资金结构页签与分组编辑弹窗、交易系统首切单次加载、图例值标签非顶层窗、下载进度条防崩与无数据不计熔断） |
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；unit 不联网、不读用户目录、不装 Qt；ui_smoke 用 `tests/seed_data.py` |
 

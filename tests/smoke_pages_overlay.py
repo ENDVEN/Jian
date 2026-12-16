@@ -6116,7 +6116,7 @@ from config import settings  # noqa: E402
 #   两级都不满足才 FAIL（真污染仍然抓得住）。
 _AFTER_LIB = _real_lib_fingerprint()
 _OUR_KEYS = ("desk_ui", "scan_ui", "breadth_ui", "review_ui", "download_prefs", "hub_ui",
-             "sweep_ui", "backtest_prefs", "portfolios_ui")
+             "sweep_ui", "backtest_prefs", "portfolios_ui", "ui_scale")
 for _name in ("annotations.json", "formula_library.json", "watchlist.json",
               "backtest_strategies.json", "preferences.json", "trade_calendar.json",
               "scan_strategies.json", "industry_map.json", "backtest_results",
@@ -9554,9 +9554,17 @@ try:
     check("★ S2-0：**注册表加一行 ⇒ 页面自动多一行**（这才是「预留接口」；S2-1…S2-7 全靠它）",
           _n73b == _n73 + 1 and _view73.count_rows('download') == _n73)
     check("★ S2-0：左列表分组 = 注册表分组（视图不另造一份清单）",
-          len(_view73._btns) == len(_sr73.groups()) and _view73.count_rows('appearance') == 0)
+          len(_view73._btns) == len(_sr73.groups()) and _view73.count_rows('appearance') == 1)
     check("★ S2-0：还没接的分组显示「哪一步接进来」，**不放假控件**",
           all(g.todo for g in _g73 if not _sr73.items(g.gid)))
+    from core.preferences import UI_SCALE_OPTIONS as _SCALE_OPTS73  # noqa: E402
+    _scale_item73 = _sr73.find('appearance.ui_scale')
+    _scale_ctl73 = _view73.control_of('appearance.ui_scale')
+    check("★ S2-3a：比例尺设置项落点唯一（appearance 组 / ui_scale / 重启生效 / 枚举同源）",
+          _scale_item73 is not None and _scale_item73.group == 'appearance'
+          and _scale_item73.where == 'ui_scale' and _scale_item73.restart is True
+          and tuple(v for v, _ in _scale_item73.choices) == _SCALE_OPTS73
+          and _scale_ctl73 is not None and '重启' in (_scale_item73.help or ''))
 except Exception as _e73:  # noqa: BLE001
     check(f"§7-B13 设置页 S2-0 断言整段抛异常: {type(_e73).__name__}: {_e73}", False)
 

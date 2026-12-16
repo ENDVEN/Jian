@@ -602,7 +602,9 @@ class BulkDownloadDialog(QDialog):
         tail = f"（{_why}）" if _why else ""
         self.lbl_status.setText(
             f"{tail}完成：成功 {stats.get('ok', 0)} · 跳过 {stats.get('skipped', 0)} · "
-            f"失败 {stats.get('fail', 0)} · 新增 {stats.get('added', 0)} 行")
+            + (f"无数据 {int(stats.get('no_data', 0) or 0)} · "
+               if int(stats.get('no_data', 0) or 0) else "")
+            + f"失败 {stats.get('fail', 0)} · 新增 {stats.get('added', 0)} 行")
         if stats.get("fail"):
             # 后台任务的失败**不再弹窗打断**（用户可能正在别的页面做事）；
             # 原因与清单留在本弹窗与队列面板里（文案单出口 `failure_hint`）。

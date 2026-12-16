@@ -223,6 +223,11 @@ class TradingSystemView(QWidget):
     def _on_tab_changed(self, idx: int) -> None:
         w = self.tabs.widget(idx)
         if w is not None and hasattr(w, "refresh_page") and idx >= 0:
+            # ★构造页签时会发一次 currentChanged，子页在其 __init__ 里已 refresh_page() ——
+            # 这里再调一次 = 同一批 parquet 全量读两遍（用户实测"点交易系统卡一下"）。
+            if getattr(w, "_skip_next_tab_refresh", False):
+                setattr(w, "_skip_next_tab_refresh", False)
+                return
             try:
                 w.refresh_page()
             except Exception:  # noqa: BLE001

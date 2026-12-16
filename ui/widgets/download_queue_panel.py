@@ -14,12 +14,10 @@
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect,
-                             QHBoxLayout, QHeaderView, QLabel, QProgressBar,
-                             QPushButton, QSizePolicy, QTableWidget,
-                             QTableWidgetItem, QVBoxLayout, QWidget)
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QHeaderView,
+                             QLabel, QProgressBar, QPushButton, QSizePolicy,
+                             QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ui.views.settings_view import open_group   # ★v6.74 S2-2：旧「⚙ 下载设置」→ 跳设置页
 from ui.download_jobs import (STATUS_CANCELLED, STATUS_DONE, STATUS_LABELS,
@@ -105,12 +103,9 @@ class DownloadQueuePanel(QFrame):
         self.setObjectName("QueuePanel")
         self.setStyleSheet(_PANEL_QSS)
         self.setFixedWidth(PANEL_WIDTH)
-        # 浮层质感（样板 `box-shadow: 0 10px 30px rgba(31,36,48,.16)`）
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(24)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(31, 36, 48, 40))
-        self.setGraphicsEffect(shadow)
+        # ⚠ 不再给浮层挂 QGraphicsDropShadowEffect：面板里含迷你 QProgressBar，
+        #   Qt 6.11.2 下 graphics effect + 子控件同步 repaint 曾触发原生栈溢出
+        #   （详见 download_bar.py 同款说明）。描边/圆角已由 QSS 保证。
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -185,10 +180,23 @@ class DownloadQueuePanel(QFrame):
         self.btn_stop.clicked.connect(self._stop_all)
         self.table.itemSelectionChanged.connect(self._sync_buttons)
 
+        self._progress_timer = QTimer(self)
+        self._progress_timer.setSingleShot(True)
+        self._progress_timer.setInterval(120)      # 高频进度合并成 ~8Hz 重画
+        self._progress_timer.timeout.connect(self.refresh)
         hub.jobs_changed.connect(self.refresh)
-        hub.job_progress.connect(lambda *_: self.refresh())
+        hub.job_progress.connect(self._schedule_refresh)
         hub.job_finished.connect(lambda *_: self.refresh())
         self.refresh()
+
+    def _schedule_refresh(self, *_args) -> None:
+        """把高频 job_progress 合并成一次延迟刷新（面板每次 refresh 会重建表行控件）。
+
+        直接连 refresh 时，一次全市场快照 5000+ 条进度会重建 5000+ 次表行控件——
+        既卡主线程，也会在 Qt 6.11 下把绘制/重入风险放大。
+        """
+        if not self._progress_timer.isActive():
+            self._progress_timer.start()
 
     # ==========================================
     # 布局：高度随行数（1~4 行）

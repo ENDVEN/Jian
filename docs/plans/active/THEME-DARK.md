@@ -23,6 +23,7 @@ verified: 2026-12-16
 - 国家队跟踪页与相关组件全部 token 化：`ui/widgets/etf_flow_parts.py`（QSS 生成/仪表/条/卡片）、`ui/widgets/etf_flow_table.py`（model/delegate/header）、`ui/views/etf_flow.py`、`ui/views/trading_system.py`、`ui/dialogs/etf_flow_pool.py`；不再写死 hex（仅强调色上白字/兜底黑）。
 - 深色 token 同步定义并通过 `tests/unit/test_theme_tokens.py` 关键对比度断言（≥4.5）；页面提供 `apply_theme()` 预留接口；**不做**全局切换按钮、不做偏好持久化、不强制迁移其他页面。
 - 设计 token 命名与 `design/2.30-etf-flow-ui/README.md` 保持一致，后续页面直接复用。
+- **S2-3a 界面比例尺（2026-12-16 工作区）**：设置页「外观与个性化」新增 `界面缩放`（auto / 100% / 125% / 150% / 200%，`ui_scale` 偏好，重启生效）。走 `QT_SCALE_FACTOR` 全局等比缩放而非单改字号，字号/间距/控件几何同比；auto 仅在宽屏按 Windows 缩放补足 `RoundPreferFloor` 归整，小屏保持 1.0（守住 §10-16）。新增 `tests/unit/test_ui_scale.py` 断言。**同轮修回归**：1080p 手选 200% 会让窗口只剩任务栏图标 ⇒ 启动按屏幕可用 DIP 自动回落到 125%，并把无框窗显式居中进可用区。
 
 ### 后续（DATA-PACK 之后）
 - **T1 新页面/新组件**：默认使用 `theme_tokens()`，禁止新增硬编码 hex。

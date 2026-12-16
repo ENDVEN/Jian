@@ -93,7 +93,9 @@ class DownloadJob:
         """结束回执（成功 / 已最新 / 失败 + 中断原因）。原因只走 `abort_reason_text`。"""
         s = self.stats or {}
         base = (f"成功 {s.get('ok', 0)} · 已最新 {s.get('skipped', 0)}"
-                f" · 失败 {s.get('fail', 0)} · 新增 {s.get('added', 0)} 行")
+                + (f" · 无数据 {int(s.get('no_data', 0) or 0)}"
+                   if int(s.get('no_data', 0) or 0) else "")
+                + f" · 失败 {s.get('fail', 0)} · 新增 {s.get('added', 0)} 行")
         spot = int(s.get('spot_hit', 0) or 0)      # ★v1.45：多少只走了 1 次全市场快照秒补
         if spot:
             base += f" · 其中 {spot} 只走快照秒补"
