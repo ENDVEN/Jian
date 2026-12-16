@@ -1,7 +1,7 @@
-"""宽基 ETF 份额专题 · 视图规格注册表（★2.30 / ETF-FLOW-TOPIC P0）。
+"""宽基 ETF 份额专题 · 视图规格注册表（★2.30 / ETF-FLOW-TOPIC P0；M2 2.36）。
 
 页面只消费规格：新增一个页面/图表 = 注册一条规格 + builder，不改页面主干。
-M1 只默认展示 ① 概览 / ⑥ 明细 / ⑦ 数据来源；②-⑤ 已登记但默认隐藏，后续启用。
+2026-12-16 用户拍板：M2 只保留 ② 资金走势 / ③ 资金结构（独立页签）；④ 估值量价、⑤ 历史研究整体移除。
 """
 from __future__ import annotations
 
@@ -40,12 +40,10 @@ class PanelSpec:
 
 VIEW_SPECS = (
     ViewSpec("overview", "概览", "overview", True, "评分 + 四指标 + 双榜 + 快照"),
+    ViewSpec("trend", "资金走势", "trend", True, "归一化份额分组折线（分组可编辑）"),
+    ViewSpec("structure", "资金结构", "structure", True, "20日全景/净申赎/成交额"),
     ViewSpec("detail", "成分明细", "detail", True, "只读明细（核心/扩展/用户分组）"),
     ViewSpec("source", "数据来源", "source", True, "来源回执/口径说明"),
-    ViewSpec("trend", "资金走势", "trend", False, "后续：归一化/绝对值走势"),
-    ViewSpec("structure", "资金结构", "structure", False, "后续：20日全景/净申赎/成交额"),
-    ViewSpec("valuation", "估值量价", "valuation", False, "后续：估值分位/量价"),
-    ViewSpec("history", "历史研究", "history", False, "后续：长周期/评分回溯"),
 )
 
 

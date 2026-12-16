@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,6 +22,8 @@ __all__ = [
     "score_signal_v1", "score_signal_v2", "score_signal_v3", "score_signal_v4",
     "compute_overview", "metric_registry_snapshot",
     "available_overview_dates", "resolve_history_date",
+    "STRUCTURE_ATTITUDE_THRESHOLDS", "compute_structure_series",
+    "compute_trend_series", "build_trend_groups",
 ]
 
 
@@ -877,6 +880,338 @@ def resolve_history_date(requested, available_dates) -> str | None:
         return None
     candidates = [str(d) for d in (available_dates or []) if str(d) <= req]
     return max(candidates) if candidates else None
+
+
+# 资金结构（M2 ③）：20 日净申购/成交额 → 资金态度分档阈值（用户 2026-12-16 确认样例口径）
+STRUCTURE_ATTITUDE_THRESHOLDS = {
+    "strong_in": 0.02,     # >= +2% 持续净申购
+    "weak_out": -0.01,     # -1% ~ +2% 基本平衡
+    "strong_out": -0.05,   # <= -5% 大幅净赎回；-5%~-1% 小幅净赎回
+}
+
+
+def _core_entries_for_m2(pool):
+    entries = [e for e in (pool or []) if isinstance(e, dict) and e.get("enabled", True)]
+    core = [e for e in entries if e.get("group") == "core"]
+    return entries, (core or entries)
+
+
+def _target_available_date(available_dates, end_date) -> str:
+    dates = sorted({_date(d) for d in (available_dates or []) if _date(d)})
+    if not dates:
+        return ""
+    if not end_date:
+        return dates[-1]
+    end = _date(end_date)
+    if end in dates:
+        return end
+    prev = [d for d in dates if d <= end]
+    return prev[-1] if prev else ""
+
+
+def _net_sub_for_code(d: str, sm: dict, dm: dict, sdates_sorted: list[str]) -> float | None:
+    """单只标的在 d 日的份额净申购（亿元）：(Δ份额 × 净值)/1e8，缺净值用收盘价。"""
+    srow = sm.get(d)
+    if not srow:
+        return None
+    shares = _num(srow.get("shares"))
+    if shares is None:
+        return None
+    pos = bisect_left(sdates_sorted, d)
+    if pos <= 0:
+        return None
+    prev_row = sm.get(sdates_sorted[pos - 1]) or {}
+    prev_shares = _num(prev_row.get("shares"))
+    if prev_shares is None:
+        return None
+    nav = _num(srow.get("nav"))
+    if nav is None or nav <= 0:
+        drow = dm.get(d) or {}
+        nav = _num(drow.get("close"))
+    if nav is None or nav <= 0:
+        return None
+    return (shares - prev_shares) * nav / 1e8
+
+
+def _attitude_for_ratio(ratio: float | None) -> tuple[str, str]:
+    th = STRUCTURE_ATTITUDE_THRESHOLDS
+    if ratio is None:
+        return "—", "neutral"
+    if ratio >= float(th["strong_in"]):
+        return "持续净申购", "positive"
+    if ratio <= float(th["strong_out"]):
+        return "大幅净赎回", "negative"
+    if ratio <= float(th["weak_out"]):
+        return "小幅净赎回", "negative"
+    return "基本平衡", "neutral"
+
+
+def compute_structure_series(pool, daily_map: dict, share_map: dict,
+                             end_date: str | None = None, days: int = 20,
+                             available_dates=None) -> dict:
+    """③ 资金结构 · 20 日全景纯计算（按截至 end_date 的可用交易日，不泄漏未来）。"""
+    entries, core_entries = _core_entries_for_m2(pool)
+    avail = available_dates
+    if avail is None:
+        avail = available_overview_dates(pool, daily_map, share_map)
+    avail = sorted({_date(d) for d in (avail or []) if _date(d)})
+    target = _target_available_date(avail, end_date)
+    empty_summary = {
+        "days": 0, "amount_yi": None, "avg_daily_yi": None,
+        "net_yi": None, "ratio": None, "attitude": "—", "attitude_tone": "neutral",
+    }
+    if not target or not core_entries:
+        return {
+            "ok": False, "target_date": target, "days": 0, "daily": [],
+            "summary": empty_summary,
+            "notes": ["暂无足够的份额历史数据，无法生成 20 日资金全景"],
+        }
+    sel = [d for d in avail if d <= target]
+    if days and int(days) > 0:
+        sel = sel[-int(days):]
+    daily_rows_map = {
+        str(e.get("symbol")): _frame_rows(daily_map.get(str(e.get("symbol"))))
+        for e in core_entries
+    }
+    share_rows_map = {
+        str(e.get("symbol")): _frame_rows(share_map.get(str(e.get("symbol"))))
+        for e in core_entries
+    }
+    share_dates_sorted = {
+        code: sorted(sm.keys()) for code, sm in share_rows_map.items()
+    }
+    daily_rows: list[dict] = []
+    for d in sel:
+        amount_sum = 0.0
+        has_amt = False
+        net_sum = 0.0
+        has_net = False
+        for e in core_entries:
+            code = str(e.get("symbol"))
+            dm = daily_rows_map.get(code) or {}
+            if d not in dm:
+                continue
+            drow = dm.get(d) or {}
+            a = _num(drow.get("amount"))
+            if a is not None:
+                amount_sum += a / 1e8
+                has_amt = True
+            sm = share_rows_map.get(code) or {}
+            nv = _net_sub_for_code(d, sm, dm, share_dates_sorted.get(code, []))
+            if nv is not None:
+                net_sum += nv
+                has_net = True
+        amount_yi = amount_sum if has_amt else None
+        net_yi = net_sum if has_net else None
+        if amount_yi is None and net_yi is None:
+            continue
+        ratio = (net_yi / amount_yi) if (
+            net_yi is not None and amount_yi is not None and amount_yi > 0
+        ) else None
+        daily_rows.append({
+            "date": d, "amount_yi": amount_yi, "net_yi": net_yi, "ratio": ratio,
+        })
+    amount_vals = [r["amount_yi"] for r in daily_rows if r["amount_yi"] is not None]
+    net_vals = [r["net_yi"] for r in daily_rows if r["net_yi"] is not None]
+    total_amt = sum(amount_vals) if amount_vals else None
+    total_net = sum(net_vals) if net_vals else None
+    ratio = (total_net / total_amt) if (
+        total_net is not None and total_amt is not None and total_amt > 0
+    ) else None
+    attitude, tone = _attitude_for_ratio(ratio)
+    summary = {
+        "days": len(daily_rows),
+        "amount_yi": total_amt,
+        "avg_daily_yi": (total_amt / len(daily_rows)) if (total_amt is not None and daily_rows) else None,
+        "net_yi": total_net,
+        "ratio": ratio,
+        "attitude": attitude,
+        "attitude_tone": tone,
+    }
+    notes = [
+        "20 日全景主口径为份额净申购 =（期末份额−期初份额）×净值；缺净值用收盘价兜底。",
+        "主动净买入 =（外盘−内盘）×100 份 × 现价，仅最新交易日可得，不进入 20 日历史表。",
+    ]
+    return {
+        "ok": bool(daily_rows),
+        "target_date": target,
+        "days": len(daily_rows),
+        "daily": daily_rows,
+        "summary": summary,
+        "notes": notes,
+    }
+
+
+def compute_trend_series(pool, daily_map: dict, share_map: dict,
+                         end_date: str | None = None, days: int = 260,
+                         available_dates=None) -> dict:
+    """② 资金走势纯计算：返回截至 end_date 的逐只份额/净申购序列（用于归一化分组折线）。"""
+    entries, core_entries = _core_entries_for_m2(pool)
+    avail = available_dates
+    if avail is None:
+        avail = available_overview_dates(pool, daily_map, share_map)
+    avail = sorted({_date(d) for d in (avail or []) if _date(d)})
+    target = _target_available_date(avail, end_date)
+    if not target or not entries:
+        return {
+            "ok": False, "target_date": target, "dates": [], "pool": [],
+            "core": {"shares": [], "net": [], "amount": []},
+            "notes": ["暂无足够的份额历史数据，无法生成资金走势"],
+        }
+    sel = [d for d in avail if d <= target]
+    if days and int(days) > 0:
+        sel = sel[-int(days):]
+    dates = sel
+    daily_rows_map = {
+        str(e.get("symbol")): _frame_rows(daily_map.get(str(e.get("symbol"))))
+        for e in entries
+    }
+    share_rows_map = {
+        str(e.get("symbol")): _frame_rows(share_map.get(str(e.get("symbol"))))
+        for e in entries
+    }
+    share_dates_sorted = {
+        code: sorted(sm.keys()) for code, sm in share_rows_map.items()
+    }
+    pool_series: list[dict] = []
+    for e in entries:
+        code = str(e.get("symbol"))
+        dm = daily_rows_map.get(code) or {}
+        sm = share_rows_map.get(code) or {}
+        sdates = share_dates_sorted.get(code, [])
+        shares_arr: list[float | None] = []
+        net_arr: list[float | None] = []
+        for d in dates:
+            srow = sm.get(d)
+            sv = _num(srow.get("shares")) if srow else None
+            shares_arr.append(sv / 1e8 if sv is not None else None)
+            net_arr.append(_net_sub_for_code(d, sm, dm, sdates))
+        pool_series.append({
+            "code": code,
+            "name": str(e.get("name") or code),
+            "index": str(e.get("index") or "—"),
+            "group": str(e.get("group") or "user"),
+            "shares": shares_arr,
+            "net": net_arr,
+        })
+    by_code = {p["code"]: p for p in pool_series}
+    core_shares: list[float | None] = []
+    core_net: list[float | None] = []
+    core_amount: list[float | None] = []
+    for i, d in enumerate(dates):
+        sh_sum = 0.0
+        has_sh = False
+        net_sum = 0.0
+        has_net = False
+        amt_sum = 0.0
+        has_amt = False
+        for e in core_entries:
+            code = str(e.get("symbol"))
+            dm = daily_rows_map.get(code) or {}
+            if d not in dm:
+                continue
+            drow = dm.get(d) or {}
+            p = by_code.get(code) or {}
+            arr_sh = p.get("shares") or []
+            if i < len(arr_sh) and arr_sh[i] is not None:
+                sh_sum += float(arr_sh[i])
+                has_sh = True
+            arr_net = p.get("net") or []
+            if i < len(arr_net) and arr_net[i] is not None:
+                net_sum += float(arr_net[i])
+                has_net = True
+            a = _num(drow.get("amount"))
+            if a is not None:
+                amt_sum += a / 1e8
+                has_amt = True
+        core_shares.append(sh_sum if has_sh else None)
+        core_net.append(net_sum if has_net else None)
+        core_amount.append(amt_sum if has_amt else None)
+    return {
+        "ok": bool(dates),
+        "target_date": target,
+        "dates": dates,
+        "pool": pool_series,
+        "core": {"shares": core_shares, "net": core_net, "amount": core_amount},
+        "notes": ["份额走势按分组内 ETF 份额合计后归一化（基期=100）；分组构成可在「编辑分组」中调整。"],
+    }
+
+
+def build_trend_groups(trend: dict | None, groups, range_days: int | None = 120) -> dict:
+    """把逐只份额序列按用户可编辑分组聚合、归一化（基期=100），并计算摘要卡。"""
+    trend = trend or {}
+    dates_all = list(trend.get("dates") or [])
+    n_all = len(dates_all)
+    if not n_all:
+        return {
+            "dates": [], "series": [],
+            "core": {"days": 0, "net_yi": None, "amount_yi": None,
+                     "shares_start": None, "shares_end": None, "share_change_pct": None},
+        }
+    try:
+        rng = int(range_days) if range_days else 0
+    except (TypeError, ValueError):
+        rng = 0
+    start = 0 if (rng <= 0 or rng >= n_all) else n_all - rng
+    dates = dates_all[start:]
+    by_code = {p.get("code"): p for p in (trend.get("pool") or []) if isinstance(p, dict)}
+    series: list[dict] = []
+    for g in (groups or []):
+        if not isinstance(g, dict):
+            continue
+        codes = [str(c) for c in (g.get("codes") or []) if str(c) in by_code]
+        raw: list[float | None] = []
+        for i in range(start, n_all):
+            total = 0.0
+            has = False
+            for c in codes:
+                arr = by_code[c].get("shares") or []
+                if i < len(arr) and arr[i] is not None:
+                    try:
+                        total += float(arr[i])
+                        has = True
+                    except (TypeError, ValueError):
+                        pass
+            raw.append(total if has else None)
+        base = next((v for v in raw if v is not None), None)
+        values = [(v / base * 100.0 if (v is not None and base) else None) for v in raw]
+        last = next((v for v in reversed(values) if v is not None), None)
+        series.append({
+            "key": str(g.get("key") or ""),
+            "name": str(g.get("name") or g.get("key") or ""),
+            "color_token": str(g.get("color_token") or "chart_1"),
+            "dash": str(g.get("dash") or "solid"),
+            "codes": list(g.get("codes") or []),
+            "available_codes": codes,
+            "values": values,
+            "latest": last,
+            "change_pct": (last - 100.0) if last is not None else None,
+        })
+    core = trend.get("core") or {}
+    cs = list(core.get("shares") or [])[start:]
+    cn = list(core.get("net") or [])[start:]
+    ca = list(core.get("amount") or [])[start:]
+    net_vals = [float(v) for v in cn if v is not None]
+    amt_vals = [float(v) for v in ca if v is not None]
+    sh_vals = [float(v) for v in cs if v is not None]
+    if len(sh_vals) >= 2 and sh_vals[0]:
+        share_change = (sh_vals[-1] / sh_vals[0] - 1.0) * 100.0
+    elif len(sh_vals) == 1:
+        share_change = 0.0
+    else:
+        share_change = None
+    return {
+        "dates": dates,
+        "series": series,
+        "core": {
+            "days": len(dates),
+            "net_yi": sum(net_vals) if net_vals else None,
+            "amount_yi": sum(amt_vals) if amt_vals else None,
+            "shares_start": sh_vals[0] if sh_vals else None,
+            "shares_end": sh_vals[-1] if sh_vals else None,
+            "share_change_pct": share_change,
+        },
+    }
 
 
 def compute_overview(pool, daily_map: dict, share_map: dict,

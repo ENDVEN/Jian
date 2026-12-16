@@ -13,18 +13,21 @@ import os
 from datetime import datetime
 
 from config import settings
-from data.etf_flow_contracts import default_pool, normalize_pool
+from data.etf_flow_contracts import (default_pool, default_trend_groups,
+                                     normalize_pool, normalize_trend_groups)
 
 __all__ = [
-    "POOL_FILE", "SOURCES_FILE", "QUOTES_FILE",
+    "POOL_FILE", "SOURCES_FILE", "QUOTES_FILE", "TREND_GROUPS_FILE",
     "load_pool", "save_pool", "reset_default_pool",
     "load_source_receipts", "save_source_receipts",
     "load_quotes", "save_quotes",
+    "load_trend_groups", "save_trend_groups", "reset_default_trend_groups",
 ]
 
 POOL_FILE = "etf_flow_pool.json"
 SOURCES_FILE = "etf_flow_sources.json"
 QUOTES_FILE = "etf_flow_quotes.json"
+TREND_GROUPS_FILE = "etf_flow_trend_groups.json"
 
 
 def _path(name: str) -> str:
@@ -97,3 +100,27 @@ def save_quotes(quotes: dict) -> bool:
     data = dict(quotes or {})
     data.setdefault("updated_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     return _write_json(QUOTES_FILE, data)
+
+
+def load_trend_groups() -> list[dict]:
+    """资金走势分组配置；文件缺失回落默认，损坏回落默认，允许保存空列表。"""
+    p = _path(TREND_GROUPS_FILE)
+    if not os.path.exists(p):
+        return default_trend_groups()
+    raw = _read_json(TREND_GROUPS_FILE, None)
+    if raw is None:
+        return default_trend_groups()
+    if isinstance(raw, dict):
+        raw = raw.get("groups")
+    return normalize_trend_groups(raw if isinstance(raw, list) else [])
+
+
+def save_trend_groups(groups) -> bool:
+    clean = normalize_trend_groups(groups)
+    return _write_json(TREND_GROUPS_FILE, {"version": 1, "groups": clean})
+
+
+def reset_default_trend_groups() -> list[dict]:
+    groups = default_trend_groups()
+    save_trend_groups(groups)
+    return groups

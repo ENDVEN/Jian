@@ -11,6 +11,9 @@ __all__ = [
     "POOL_GROUPS", "GROUP_LABELS", "DEFAULT_POOL", "default_pool",
     "normalize_pool", "is_fund_symbol", "EtfShareProvider",
     "SHARE_PROVIDERS", "SIGNAL_BANDS", "HISTORY_EARLIEST_DATE",
+    "TREND_GROUP_COLORS", "TREND_GROUP_DASHES",
+    "DEFAULT_TREND_GROUPS", "default_trend_groups",
+    "normalize_trend_groups",
 ]
 
 # 历史回看 C：日历下限（实测沪深交易所份额 2018 年起可查；更早日期由回补失败提示兜底）
@@ -60,6 +63,61 @@ SIGNAL_BANDS = (
     (60, 79, "明显动向", "strong"),
     (80, 100, "强信号", "very_strong"),
 )
+
+# 资金走势分组（M2 ②）：默认 4 组，但分组构成必须用户可编辑/可增删，预留变更缺口。
+TREND_GROUP_COLORS = ("chart_1", "chart_2", "chart_3", "chart_4")
+TREND_GROUP_DASHES = ("solid", "dash", "dot", "dashdot", "dashdotdot")
+DEFAULT_TREND_GROUPS = (
+    {"key": "hs300", "name": "沪深300合计", "codes": ["510300", "510310", "510330", "159919"],
+     "color_token": "chart_1", "dash": "solid"},
+    {"key": "zz500", "name": "中证500合计", "codes": ["510500", "159922", "512500"],
+     "color_token": "chart_2", "dash": "dash"},
+    {"key": "cyb", "name": "创业板指", "codes": ["159915"],
+     "color_token": "chart_3", "dash": "dot"},
+    {"key": "kc50", "name": "科创50", "codes": ["588080", "588050"],
+     "color_token": "chart_4", "dash": "dashdot"},
+)
+
+
+def default_trend_groups() -> list[dict]:
+    return [{**g, "codes": list(g["codes"])} for g in DEFAULT_TREND_GROUPS]
+
+
+def normalize_trend_groups(entries) -> list[dict]:
+    """清洗资金走势分组配置：保留顺序、过滤非法代码、补齐颜色/线型；允许空列表。"""
+    if isinstance(entries, dict):
+        entries = entries.get("groups")
+    if not isinstance(entries, list):
+        return default_trend_groups()
+    out: list[dict] = []
+    seen: set[str] = set()
+    for idx, raw in enumerate(entries):
+        if not isinstance(raw, dict):
+            continue
+        codes: list[str] = []
+        for c in raw.get("codes") or []:
+            sym = str(c or "").strip()
+            if is_fund_symbol(sym) and sym not in codes:
+                codes.append(sym)
+        key = str(raw.get("key") or f"group_{idx + 1}").strip() or f"group_{idx + 1}"
+        while key in seen:
+            key = f"{key}_{idx + 1}"
+        seen.add(key)
+        name = str(raw.get("name") or f"分组 {idx + 1}").strip() or f"分组 {idx + 1}"
+        color_token = str(raw.get("color_token") or "").strip()
+        if color_token not in TREND_GROUP_COLORS:
+            color_token = TREND_GROUP_COLORS[idx % len(TREND_GROUP_COLORS)]
+        dash = str(raw.get("dash") or "").strip().lower()
+        if dash not in TREND_GROUP_DASHES:
+            dash = TREND_GROUP_DASHES[idx % len(TREND_GROUP_DASHES)]
+        out.append({
+            "key": key,
+            "name": name,
+            "codes": codes,
+            "color_token": color_token,
+            "dash": dash,
+        })
+    return out
 
 
 def is_fund_symbol(symbol: str) -> bool:

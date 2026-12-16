@@ -9,20 +9,25 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QButtonGroup, QFrame, QGridLayout, QHBoxLayout,
-                             QLabel, QLineEdit, QPushButton, QScrollArea,
-                             QSizePolicy, QTabWidget, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame,
+                             QGridLayout, QHBoxLayout, QHeaderView, QLabel,
+                             QLineEdit, QPushButton, QScrollArea,
+                             QSizePolicy, QTableWidget, QTabWidget,
+                             QVBoxLayout, QWidget)
 
-from core.etf_flow_metrics import DEFAULT_RULE_VERSION
+from core.etf_flow_metrics import DEFAULT_RULE_VERSION, build_trend_groups
 from core.etf_flow_state import EtfFlowFilterState
 from core.preferences import preferences
 from data.etf_flow_service import history_coverage, load_pool_overview_and_meta
-from data.etf_flow_store import load_pool
+from data.etf_flow_store import load_pool, load_trend_groups
 from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
+from ui.dialogs.etf_flow_trend_groups import TrendGroupEditDialog
 from ui.theme import theme_tokens
-from ui.widgets.etf_flow_parts import (CompCard, MetricCard, RankList,
+from ui.widgets.etf_flow_m2 import (M2SummaryCard, TrendLegendItem,
+                                    TrendLineChart)
+from ui.widgets.etf_flow_parts import (CompCard, MetricCard, MiniBar, RankList,
                                        SignalGauge, build_etf_flow_qss,
                                        make_chip, qss_color, tone_color)
 from ui.widgets.etf_flow_specs import visible_views
@@ -96,6 +101,13 @@ class EtfFlowView(QWidget):
         self._trading_dates: list[str] = []
         self._calendar_dates: list[str] = []
         self._coverage: dict = {}
+        self._structure: dict = {}
+        self._trend: dict = {}
+        self._trend_groups: list[dict] = load_trend_groups()
+        self._trend_range: int = 120
+        self._trend_hidden: set[str] = set()
+        self._trend_view: dict = {}
+        self._tab_index: dict[str, int] = {}
         self._as_of_date: str | None = None
         self._worker: EtfFlowRefreshWorker | None = None
         self._backfill_worker: EtfFlowBackfillWorker | None = None
@@ -175,12 +187,15 @@ class EtfFlowView(QWidget):
         self.tabs.setDocumentMode(True)
         builders = {
             "overview": self._build_overview_tab,
+            "trend": self._build_trend_tab,
+            "structure": self._build_structure_tab,
             "detail": self._build_detail_tab,
             "source": self._build_source_tab,
         }
         for spec in visible_views():
             fn = builders.get(spec.builder)
             if fn is not None:
+                self._tab_index[spec.builder] = self.tabs.count()
                 self.tabs.addTab(fn(), spec.title)
         self.lbl_tabs_meta = QLabel(self._base_meta)
         self.lbl_tabs_meta.setObjectName("EtfCardMeta")
@@ -302,7 +317,7 @@ class EtfFlowView(QWidget):
         btn_all = QPushButton("查看全部明细 →")
         btn_all.setObjectName("EtfLinkBtn")
         btn_all.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_all.clicked.connect(lambda: self.tabs.setCurrentIndex(1))
+        btn_all.clicked.connect(lambda: self._goto_tab("detail"))
         shead.addWidget(btn_all)
         sl.addLayout(shead)
         self.snapshot_model = EtfFlowTableModel(SNAPSHOT_COLUMNS, grouped=False)
@@ -462,6 +477,227 @@ class EtfFlowView(QWidget):
         lay.addStretch(1)
         return w
 
+    # ---------------- M2：资金走势 / 资金结构 ----------------
+    def _build_structure_tab(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setObjectName("EtfScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body = QWidget()
+        body.setObjectName("EtfScrollBody")
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(2, 2, 4, 4)
+        lay.setSpacing(10)
+
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.struct_card_amt = M2SummaryCard("20 日合计成交额")
+        self.struct_card_net = M2SummaryCard("20 日净申购（主口径）")
+        self.struct_card_ratio = M2SummaryCard("占成交额")
+        self.struct_card_att = M2SummaryCard("资金态度")
+        for card in (self.struct_card_amt, self.struct_card_net,
+                     self.struct_card_ratio, self.struct_card_att):
+            row.addWidget(card, 1)
+        lay.addLayout(row)
+
+        card = QFrame()
+        card.setObjectName("EtfCard")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(16, 14, 16, 14)
+        cl.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title = QLabel("近 20 日资金全景")
+        title.setObjectName("EtfCardTitle")
+        head.addWidget(title)
+        self.lbl_struct_meta = QLabel("最近 20 个交易日累计 · 20 只核心宽基")
+        self.lbl_struct_meta.setObjectName("EtfCardMeta")
+        head.addWidget(self.lbl_struct_meta)
+        head.addStretch(1)
+        head.addWidget(make_chip("最新在上", "normal"))
+        cl.addLayout(head)
+
+        t = theme_tokens()
+        legend = QHBoxLayout()
+        legend.setSpacing(14)
+        for text, color in (
+            ("● 净申购（绿）", t.positive),
+            ("● 净赎回（红）", t.negative),
+            ("■ 条形 = 成交额相对大小", t.accent_border),
+            ("▣ 占比 ≥ 20% 高亮", t.accent_soft),
+        ):
+            lbl = QLabel(text)
+            lbl.setObjectName("EtfNote")
+            if text.startswith(("●", "■", "▣")):
+                lbl.setStyleSheet(f"color:{qss_color(color)}; font-weight:600;")
+            legend.addWidget(lbl)
+        legend.addStretch(1)
+        cl.addLayout(legend)
+
+        self.struct_table = QTableWidget(0, 4)
+        self.struct_table.setObjectName("EtfM2Table")
+        self.struct_table.setHorizontalHeaderLabels(
+            ["日期", "合计成交额", "净申购", "占比"])
+        self.struct_table.verticalHeader().setVisible(False)
+        self.struct_table.setShowGrid(False)
+        self.struct_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.struct_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.struct_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.struct_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.struct_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.struct_table.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                        QSizePolicy.Policy.Fixed)
+        hh = self.struct_table.horizontalHeader()
+        hh.setFixedHeight(34)
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.struct_table.setColumnWidth(0, 164)
+        self.struct_table.setColumnWidth(2, 280)
+        self.struct_table.setColumnWidth(3, 122)
+        for col, align in (
+            (0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+            (1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+            (2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+            (3, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+        ):
+            item = self.struct_table.horizontalHeaderItem(col)
+            if item is not None:
+                item.setTextAlignment(int(align))
+        cl.addWidget(self.struct_table)
+        self.lbl_struct_empty = QLabel("暂无足够的份额历史数据，无法生成 20 日资金全景")
+        self.lbl_struct_empty.setObjectName("EtfEmpty")
+        self.lbl_struct_empty.setVisible(False)
+        cl.addWidget(self.lbl_struct_empty)
+        self.lbl_struct_note = QLabel(
+            "口径：成交额取日 K 汇总；资金取份额净申购 =（期末份额−期初份额）×净值"
+            "（缺净值用收盘价并标注 close_fallback）。主动净买入 =（外盘−内盘）×100 份 × 现价，"
+            "仅最新交易日可得，不进入 20 日历史表。颜色约定：绿=净申购、红=净赎回。")
+        self.lbl_struct_note.setObjectName("EtfNote")
+        self.lbl_struct_note.setWordWrap(True)
+        cl.addWidget(self.lbl_struct_note)
+        lay.addWidget(card)
+        lay.addStretch(1)
+        scroll.setWidget(body)
+        return scroll
+
+    def _build_trend_tab(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setObjectName("EtfScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body = QWidget()
+        body.setObjectName("EtfScrollBody")
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(2, 2, 4, 4)
+        lay.setSpacing(10)
+
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.trend_card_net = M2SummaryCard("区间累计净申购")
+        self.trend_card_amt = M2SummaryCard("区间合计成交额")
+        self.trend_card_share = M2SummaryCard("核心池份额变化")
+        for card in (self.trend_card_net, self.trend_card_amt, self.trend_card_share):
+            row.addWidget(card, 1)
+        lay.addLayout(row)
+
+        card = QFrame()
+        card.setObjectName("EtfCard")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(16, 14, 16, 14)
+        cl.setSpacing(6)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title_box = QVBoxLayout()
+        title_box.setSpacing(2)
+        title = QLabel("多组归一化份额走势")
+        title.setObjectName("EtfCardTitle")
+        title_box.addWidget(title)
+        sub = QLabel("基期=100 · 分组构成可编辑 · 图例点选隐藏 · 悬停看读数")
+        sub.setObjectName("EtfCardMeta")
+        title_box.addWidget(sub)
+        head.addLayout(title_box)
+        head.addStretch(1)
+        self.chip_trend_range = make_chip("—", "normal")
+        self.chip_trend_base = make_chip("基期 —", "normal")
+        head.addWidget(self.chip_trend_range)
+        head.addWidget(self.chip_trend_base)
+        cl.addLayout(head)
+
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        seg_wrap = QFrame()
+        seg_wrap.setObjectName("EtfSegWrap")
+        seg_lay = QHBoxLayout(seg_wrap)
+        seg_lay.setContentsMargins(2, 2, 2, 2)
+        seg_lay.setSpacing(2)
+        self._trend_range_group = QButtonGroup(self)
+        self._trend_range_group.setExclusive(True)
+        self._trend_range_buttons: dict[str, QPushButton] = {}
+        for key, label in (("60", "近 60 日"), ("120", "近 120 日"), ("all", "全部")):
+            btn = QPushButton(label)
+            btn.setObjectName("EtfSegBtn")
+            btn.setCheckable(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._trend_range_group.addButton(btn)
+            self._trend_range_buttons[key] = btn
+            seg_lay.addWidget(btn)
+            btn.clicked.connect(lambda _checked=False, k=key: self._on_trend_range(k))
+        self._trend_range_buttons["120"].setChecked(True)
+        controls.addWidget(seg_wrap)
+        self.btn_trend_groups = QPushButton("编辑分组…")
+        self.btn_trend_groups.setObjectName("EtfGhostBtn")
+        self.btn_trend_groups.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_trend_groups.setToolTip("编辑资金走势分组构成（可增删分组、改名、切换成分）")
+        self.btn_trend_groups.clicked.connect(self._edit_trend_groups)
+        controls.addWidget(self.btn_trend_groups)
+        controls.addStretch(1)
+        cl.addLayout(controls)
+
+        gsum = QHBoxLayout()
+        gsum.setSpacing(8)
+        self.lbl_trend_groups = QLabel("—")
+        self.lbl_trend_groups.setObjectName("EtfCardMeta")
+        self.lbl_trend_groups.setWordWrap(True)
+        gsum.addWidget(self.lbl_trend_groups, 1)
+        gsum.addWidget(make_chip("分组可增删改 / 成分可选", "normal"))
+        cl.addLayout(gsum)
+
+        self.trend_legend_wrap = QWidget()
+        self.trend_legend_lay = QHBoxLayout(self.trend_legend_wrap)
+        self.trend_legend_lay.setContentsMargins(0, 2, 0, 2)
+        self.trend_legend_lay.setSpacing(14)
+        cl.addWidget(self.trend_legend_wrap)
+
+        self.lbl_trend_readout = QLabel("移动鼠标查看各曲线读数")
+        self.lbl_trend_readout.setObjectName("EtfM2Readout")
+        self.lbl_trend_readout.setWordWrap(True)
+        cl.addWidget(self.lbl_trend_readout)
+
+        self.trend_chart = TrendLineChart()
+        self.trend_chart.hovered.connect(self._on_trend_hover)
+        cl.addWidget(self.trend_chart)
+
+        note = QLabel(
+            "口径：份额取交易所份额合计；基期 = 所选区间首日，切换区间后基期随之变化并在上方 chips 常驻显示。"
+            "分组构成、分组名称可编辑并支持新建/删除分组；保存到 etf_flow_trend_groups.json，"
+            "图表按配置重算（预留后续变更缺口）。")
+        note.setObjectName("EtfNote")
+        note.setWordWrap(True)
+        cl.addWidget(note)
+        lay.addWidget(card)
+        lay.addStretch(1)
+        scroll.setWidget(body)
+        return scroll
+
+    def _goto_tab(self, key: str) -> None:
+        idx = self._tab_index.get(key)
+        if idx is not None:
+            self.tabs.setCurrentIndex(idx)
+
     # ---------------- 数据加载 / 渲染 ----------------
     def apply_theme(self) -> None:
         """主题切换预留：重建 token 化 QSS 并重绘（全局深色 S2-3 后续接入）。"""
@@ -476,7 +712,8 @@ class EtfFlowView(QWidget):
         except Exception as exc:  # noqa: BLE001
             meta = {"pool": load_pool(), "overview": {"ok": False, "reason": str(exc)},
                     "receipts": {}, "history_dates": [], "trading_dates": [],
-                    "calendar_dates": [], "coverage": {}}
+                    "calendar_dates": [], "coverage": {},
+                    "structure": {}, "trend": {}}
         self._pool = list(meta.get("pool") or [])
         self._overview = dict(meta.get("overview") or {})
         self._receipts = dict(meta.get("receipts") or {})
@@ -484,6 +721,8 @@ class EtfFlowView(QWidget):
         self._trading_dates = list(meta.get("trading_dates") or [])
         self._calendar_dates = list(meta.get("calendar_dates") or [])
         self._coverage = dict(meta.get("coverage") or {})
+        self._structure = dict(meta.get("structure") or {})
+        self._trend = dict(meta.get("trend") or {})
         if self._as_of_date:
             ov = self._overview
             if ov.get("ok") and ov.get("target_date"):
@@ -664,6 +903,8 @@ class EtfFlowView(QWidget):
         self.lbl_notes.setText("　".join(str(n) for n in notes))
         self.lbl_notes.setVisible(bool(notes))
         self._update_history_button()
+        self._render_structure()
+        self._render_trend()
 
     def _refresh_group_labels(self) -> None:
         counts = self.detail_model.group_counts()
@@ -711,6 +952,273 @@ class EtfFlowView(QWidget):
         else:
             parts.append("最早可回补日至今已覆盖；无需批量回补")
         self.lbl_cov_detail.setText("；".join(parts))
+
+    # ---------------- M2：渲染 ----------------
+    def _render_structure(self) -> None:
+        t = theme_tokens()
+        data = self._structure or {}
+        sm = data.get("summary") or {}
+        daily = list(data.get("daily") or [])
+        if not data.get("ok") or not daily:
+            self.struct_card_amt.set_data("20 日合计成交额", "—", unit="亿",
+                                          foot="暂无足够历史数据", tone="accent")
+            self.struct_card_net.set_data("20 日净申购（主口径）", "—", unit="亿",
+                                          foot="份额净申购 =（期末份额−期初份额）×净值")
+            self.struct_card_ratio.set_data("占成交额", "—", foot="20 日净申购 ÷ 20 日成交额（中线=0）")
+            self.struct_card_att.set_pill("资金态度", "● —", "neutral",
+                                          foot="按 20 日占比分档")
+            self.struct_table.setVisible(False)
+            self.struct_table.setRowCount(0)
+            self.lbl_struct_empty.setVisible(True)
+            return
+        self.struct_table.setVisible(True)
+        self.lbl_struct_empty.setVisible(False)
+        days = int(sm.get("days") or len(daily))
+        target = str(data.get("target_date") or "")
+        self.lbl_struct_meta.setText(f"最近 {days} 个交易日累计 · 截至 {target or '—'}")
+
+        amount = sm.get("amount_yi")
+        avg = sm.get("avg_daily_yi")
+        self.struct_card_amt.set_data(
+            "20 日合计成交额", _fmt_num(amount, 0), unit="亿",
+            foot=f"日均 {_fmt_num(avg, 1)} 亿 · {days} 个交易日",
+            tone="accent")
+        net = sm.get("net_yi")
+        net_tone = "positive" if (net is not None and float(net) >= 0) else (
+            "negative" if net is not None else "neutral")
+        self.struct_card_net.set_data(
+            "20 日净申购（主口径）", _fmt_num(net, 1, signed=True), unit="亿",
+            foot="份额净申购 =（期末份额−期初份额）×净值",
+            tone=net_tone, arrow=("▲" if (net is not None and float(net) >= 0)
+                                  else ("▼" if net is not None else "")),
+            value_tone=net_tone)
+        ratio = sm.get("ratio")
+        ratio_pct = (float(ratio) * 100.0) if ratio is not None else None
+        ratio_tone = "positive" if (ratio_pct is not None and ratio_pct >= 0) else (
+            "negative" if ratio_pct is not None else "neutral")
+        self.struct_card_ratio.set_data(
+            "占成交额", _fmt_pct(ratio_pct, 2) if ratio_pct is not None else "—",
+            foot="20 日净申购 ÷ 20 日成交额（中线=0）",
+            tone=ratio_tone, arrow=("▲" if (ratio_pct is not None and ratio_pct >= 0)
+                                    else ("▼" if ratio_pct is not None else "")),
+            value_tone=ratio_tone, meter=ratio, meter_scale=0.40)
+        att = str(sm.get("attitude") or "—")
+        att_tone = str(sm.get("attitude_tone") or "neutral")
+        arrow = {"positive": "▲", "negative": "▼"}.get(att_tone, "●")
+        self.struct_card_att.set_pill(
+            "资金态度", f"{arrow} {att}", att_tone,
+            foot="按 20 日占比分档（≥+2% / ≤-5%）")
+        self.struct_card_att.setToolTip(
+            "按 20 日净申购 / 成交额分档：≥+2% 持续净申购；-1%~+2% 基本平衡；"
+            "-5%~-1% 小幅净赎回；≤-5% 大幅净赎回")
+
+        rows = list(reversed(daily))
+        self.struct_table.setRowCount(len(rows))
+        max_amt = max((abs(float(r.get("amount_yi") or 0)) for r in rows), default=1.0) or 1.0
+        max_net = max((abs(float(r.get("net_yi") or 0)) for r in rows), default=1.0) or 1.0
+        for idx, r in enumerate(rows):
+            date = str(r.get("date") or "")
+            # 日期 + 最新标签
+            w0 = QWidget()
+            h0 = QHBoxLayout(w0)
+            h0.setContentsMargins(8, 0, 4, 0)
+            h0.setSpacing(6)
+            h0.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            lbl_date = QLabel(date)
+            lbl_date.setObjectName("EtfM2Date")
+            h0.addWidget(lbl_date)
+            if idx == 0:
+                lbl_new = QLabel("最新")
+                lbl_new.setObjectName("EtfM2LatestTag")
+                h0.addWidget(lbl_new)
+            h0.addStretch(1)
+            self.struct_table.setCellWidget(idx, 0, w0)
+
+            # 合计成交额：条形 + 数值
+            amt = r.get("amount_yi")
+            w1 = QWidget()
+            h1 = QHBoxLayout(w1)
+            h1.setContentsMargins(4, 0, 8, 0)
+            h1.setSpacing(10)
+            bar_amt = MiniBar(width=120, height=8)
+            if amt is not None:
+                bar_amt.set_value(max(0.02, min(1.0, abs(float(amt)) / max_amt)),
+                                  t.accent_border)
+            else:
+                bar_amt.set_value(0.0, t.track)
+            h1.addWidget(bar_amt)
+            h1.addStretch(1)
+            lbl_amt = QLabel(f"{_fmt_num(amt, 1)} 亿" if amt is not None else "—")
+            lbl_amt.setObjectName("EtfM2Amount")
+            lbl_amt.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            h1.addWidget(lbl_amt)
+            self.struct_table.setCellWidget(idx, 1, w1)
+
+            # 净申购：箭头 + 数值 + 红绿强度条
+            net_v = r.get("net_yi")
+            tone = ("pos" if (net_v is not None and float(net_v) >= 0)
+                    else ("neg" if net_v is not None else "muted"))
+            color = {"pos": t.positive, "neg": t.negative, "muted": t.muted}[tone]
+            w2 = QWidget()
+            h2 = QHBoxLayout(w2)
+            h2.setContentsMargins(4, 0, 8, 0)
+            h2.setSpacing(6)
+            h2.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            h2.addStretch(1)
+            lbl_arrow = QLabel("▲" if tone == "pos" else ("▼" if tone == "neg" else ""))
+            lbl_arrow.setObjectName("EtfM2NetArrow")
+            lbl_arrow.setStyleSheet(f"color:{qss_color(color)};")
+            lbl_arrow.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+            h2.addWidget(lbl_arrow)
+            lbl_net = QLabel(f"{_fmt_num(net_v, 1, signed=True)} 亿" if net_v is not None else "—")
+            lbl_net.setObjectName("EtfM2NetVal")
+            lbl_net.setMinimumWidth(94)
+            lbl_net.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            lbl_net.setStyleSheet(f"color:{qss_color(color)};")
+            h2.addWidget(lbl_net)
+            bar_net = MiniBar(width=58, height=7)
+            if net_v is not None:
+                bar_net.set_value(max(0.02, min(1.0, abs(float(net_v)) / max_net)), color)
+            else:
+                bar_net.set_value(0.0, t.track)
+            h2.addWidget(bar_net)
+            self.struct_table.setCellWidget(idx, 2, w2)
+
+            # 占比：红绿 + 高亮胶囊
+            ratio_v = r.get("ratio")
+            pct = (float(ratio_v) * 100.0) if ratio_v is not None else None
+            r_tone = ("pos" if (pct is not None and pct >= 0)
+                      else ("neg" if pct is not None else "muted"))
+            r_color = {"pos": t.positive, "neg": t.negative, "muted": t.muted}[r_tone]
+            w3 = QWidget()
+            h3 = QHBoxLayout(w3)
+            h3.setContentsMargins(4, 0, 8, 0)
+            h3.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            h3.addStretch(1)
+            lbl_ratio = QLabel(_fmt_pct(pct, 2) if pct is not None else "—")
+            lbl_ratio.setObjectName("EtfM2Ratio")
+            lbl_ratio.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lbl_ratio.setFixedHeight(26)
+            lbl_ratio.setMinimumWidth(74)
+            hot = pct is not None and abs(float(ratio_v)) >= 0.20
+            bg = (t.positive_soft if r_tone == "pos" else t.negative_soft) if hot else "transparent"
+            border = (t.positive_border if r_tone == "pos" else t.negative_border) if hot else "transparent"
+            lbl_ratio.setStyleSheet(
+                f"color:{qss_color(r_color)}; background:{qss_color(bg)};"
+                f" border:1px solid {qss_color(border)}; border-radius:7px; padding:0 6px;")
+            h3.addWidget(lbl_ratio)
+            self.struct_table.setCellWidget(idx, 3, w3)
+            self.struct_table.setRowHeight(idx, 38)
+        self.struct_table.setFixedHeight(34 + len(rows) * 38 + 6)
+
+    def _render_trend(self) -> None:
+        t = theme_tokens()
+        view = build_trend_groups(self._trend or {}, self._trend_groups,
+                                  self._trend_range)
+        self._trend_view = view
+        core = view.get("core") or {}
+        dates = list(view.get("dates") or [])
+        days = int(core.get("days") or len(dates))
+        net = core.get("net_yi")
+        amt = core.get("amount_yi")
+        chg = core.get("share_change_pct")
+        net_tone = "positive" if (net is not None and float(net) >= 0) else (
+            "negative" if net is not None else "neutral")
+        self.trend_card_net.set_data(
+            "区间累计净申购", _fmt_num(net, 1, signed=True), unit="亿",
+            foot=f"核心池 · {days} 个交易日累计",
+            tone=net_tone, arrow=("▲" if (net is not None and float(net) >= 0)
+                                  else ("▼" if net is not None else "")),
+            value_tone=net_tone)
+        self.trend_card_amt.set_data(
+            "区间合计成交额", _fmt_num(amt, 0), unit="亿",
+            foot=f"日均 {_fmt_num((float(amt) / days) if (amt is not None and days) else None, 1)} 亿",
+            tone="accent")
+        chg_tone = "positive" if (chg is not None and float(chg) >= 0) else (
+            "negative" if chg is not None else "neutral")
+        self.trend_card_share.set_data(
+            "核心池份额变化", _fmt_pct(chg, 1) if chg is not None else "—",
+            foot=f"期初 {_fmt_num(core.get('shares_start'), 0)} 亿份 → "
+                 f"期末 {_fmt_num(core.get('shares_end'), 0)} 亿份",
+            tone=chg_tone, arrow=("▲" if (chg is not None and float(chg) >= 0)
+                                  else ("▼" if chg is not None else "")),
+            value_tone=chg_tone)
+
+        self.chip_trend_range.setText(
+            f"{dates[0]} ~ {dates[-1]}" if dates else "—")
+        self.chip_trend_base.setText(f"基期 {dates[0]} = 100" if dates else "基期 —")
+        chart_series: list[dict] = []
+        view_series = list(view.get("series") or [])
+        while self.trend_legend_lay.count():
+            item = self.trend_legend_lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        for s in view_series:
+            key = str(s.get("key") or "")
+            color = getattr(t, str(s.get("color_token") or "chart_1"), t.chart_1)
+            chart_series.append({
+                "key": key,
+                "name": str(s.get("name") or key),
+                "color": color,
+                "dash": str(s.get("dash") or "solid"),
+                "values": list(s.get("values") or []),
+            })
+            latest = s.get("latest")
+            chg_pct = s.get("change_pct")
+            latest_text = (f"{_fmt_num(latest, 1)}（{_fmt_pct(chg_pct, 1)}）"
+                           if latest is not None else "—")
+            leg = TrendLegendItem(
+                key, str(s.get("name") or key), color,
+                str(s.get("dash") or "solid"), latest_text,
+                hidden=key in self._trend_hidden)
+            leg.clicked.connect(self._toggle_trend_group)
+            self.trend_legend_lay.addWidget(leg)
+        self.trend_legend_lay.addStretch(1)
+        self.trend_chart.set_data(dates, chart_series)
+        self.trend_chart.set_hidden(self._trend_hidden)
+        self.lbl_trend_readout.setText("移动鼠标查看各曲线读数")
+        names = [str(g.get("name") or g.get("key") or "") for g in self._trend_groups]
+        if names:
+            self.lbl_trend_groups.setText(
+                f"分组（{len(names)} 组）：" + " / ".join(names))
+        else:
+            self.lbl_trend_groups.setText("尚未定义分组，点击「编辑分组…」新建")
+
+    def _on_trend_range(self, key: str) -> None:
+        self._trend_range = 0 if key == "all" else int(key)
+        self._render_trend()
+
+    def _toggle_trend_group(self, key: str) -> None:
+        if key in self._trend_hidden:
+            self._trend_hidden.discard(key)
+        else:
+            self._trend_hidden.add(key)
+        self._render_trend()
+
+    def _on_trend_hover(self, date: str, items) -> None:
+        if not date:
+            self.lbl_trend_readout.setText("移动鼠标查看各曲线读数")
+            return
+        parts = [str(date)]
+        for name, val, _color in (items or []):
+            parts.append(f"{name} {val}")
+        self.lbl_trend_readout.setText("　".join(parts))
+
+    def _edit_trend_groups(self) -> None:
+        pool = [{"symbol": p.get("code"), "name": p.get("name"),
+                 "index": p.get("index")}
+                for p in (self._trend.get("pool") or []) if p.get("code")]
+        if not pool:
+            pool = [dict(e) for e in (self._pool or []) if e.get("symbol")]
+        dlg = TrendGroupEditDialog(self._trend_groups, pool, parent=self)
+        if dlg.exec():
+            self._trend_groups = dlg.saved_groups()
+            valid_keys = {str(g.get("key") or "") for g in self._trend_groups}
+            self._trend_hidden = {k for k in self._trend_hidden if k in valid_keys}
+            self._render_trend()
+            self._set_tabs_meta("资金走势分组已更新")
 
     def _render_sources(self, ov: dict) -> None:
         t = theme_tokens()
@@ -774,7 +1282,7 @@ class EtfFlowView(QWidget):
 
     # ---------------- 交互 ----------------
     def _jump_to_detail(self, symbol: str) -> None:
-        self.tabs.setCurrentIndex(1)
+        self._goto_tab("detail")
         # 若当前筛选把该标的隐藏，先重置筛选再定位
         if self._detail_group != "all" or self._detail_query:
             self._detail_group = "all"

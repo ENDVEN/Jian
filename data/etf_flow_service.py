@@ -13,7 +13,10 @@ import pandas as pd
 
 from config import settings
 from core.etf_flow_metrics import (DEFAULT_RULE_VERSION,
-                                   available_overview_dates, compute_overview)
+                                   available_overview_dates,
+                                   compute_overview,
+                                   compute_structure_series,
+                                   compute_trend_series)
 from core.etf_flow_state import EtfFlowFilterState
 from data.etf_flow_contracts import HISTORY_EARLIEST_DATE
 from data.etf_flow_feed import (EtfFlowCancelled, fetch_etf_daily_adjusted,
@@ -27,7 +30,8 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["load_cached_overview", "available_history_dates", "refresh_pool",
            "backfill_history", "load_pool_overview_and_meta",
-           "history_coverage", "backfill_range"]
+           "history_coverage", "backfill_range",
+           "load_structure_data", "load_trend_data"]
 
 
 def _now() -> str:
@@ -88,9 +92,29 @@ def available_history_dates(pool=None, state: EtfFlowFilterState | None = None) 
     return available_overview_dates(pool, daily_map, share_map)
 
 
+def load_structure_data(pool=None, as_of_date: str | None = None,
+                        days: int = 20) -> dict:
+    """③ 资金结构 · 20 日全景（只读本地缓存；as_of_date 历史回看不泄漏未来）。"""
+    pool, daily_map, share_map = _load_inputs(pool)
+    avail = available_overview_dates(pool, daily_map, share_map)
+    return compute_structure_series(pool, daily_map, share_map,
+                                    end_date=as_of_date, days=days,
+                                    available_dates=avail)
+
+
+def load_trend_data(pool=None, as_of_date: str | None = None,
+                    days: int = 260) -> dict:
+    """② 资金走势：逐只份额/净申购序列（只读本地缓存；分组由配置聚合）。"""
+    pool, daily_map, share_map = _load_inputs(pool)
+    avail = available_overview_dates(pool, daily_map, share_map)
+    return compute_trend_series(pool, daily_map, share_map,
+                                end_date=as_of_date, days=days,
+                                available_dates=avail)
+
+
 def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = None,
                                 as_of_date: str | None = None) -> dict:
-    """页面用：概览 + 当前池 + 来源回执 + 可回看历史交易日。"""
+    """页面用：概览 + 当前池 + 来源回执 + 可回看历史交易日 + M2 数据。"""
     pool, daily_map, share_map = _load_inputs(pool)
     quotes = load_quotes()
     version = state.signal_version if state is not None else DEFAULT_RULE_VERSION
@@ -98,6 +122,13 @@ def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = No
                                 rule_version=version, as_of_date=as_of_date)
     history_dates = available_overview_dates(pool, daily_map, share_map)
     trading_dates = sorted({d for df in daily_map.values() for d in _df_dates(df)})
+    target_for_m2 = str(overview.get("target_date") or as_of_date or "")
+    structure = compute_structure_series(
+        pool, daily_map, share_map, end_date=target_for_m2 or None, days=20,
+        available_dates=history_dates)
+    trend = compute_trend_series(
+        pool, daily_map, share_map, end_date=target_for_m2 or None, days=260,
+        available_dates=history_dates)
     return {
         "pool": pool,
         "overview": overview,
@@ -107,6 +138,8 @@ def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = No
         "trading_dates": trading_dates,
         "calendar_dates": _local_calendar_dates(),
         "coverage": _coverage_summary(pool, daily_map, share_map, history_dates),
+        "structure": structure,
+        "trend": trend,
     }
 
 

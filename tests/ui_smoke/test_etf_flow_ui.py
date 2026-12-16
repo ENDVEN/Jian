@@ -9,17 +9,18 @@ from unittest import mock
 
 import pandas as pd
 from PyQt6.QtCore import QDate
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtWidgets import QApplication, QLabel, QWidget
 
 from config import settings
 from core.preferences import DEFAULTS, preferences
 from data.etf_flow_contracts import default_pool
-from data.etf_flow_store import (load_pool, save_pool, save_quotes,
-                                 save_source_receipts)
+from data.etf_flow_store import (load_pool, load_trend_groups, save_pool,
+                                 save_quotes, save_source_receipts)
 from data.market_db import get_lake
 from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
+from ui.dialogs.etf_flow_trend_groups import TrendGroupEditDialog
 from ui.theme import DARK, set_theme
 from ui.views.etf_flow import EtfFlowView
 from ui.views.trading_system import PREF_KEY, TradingSystemView
@@ -100,8 +101,8 @@ class TestEtfFlowUI(unittest.TestCase):
 
     def test_etf_flow_view_renders_overview_detail_source(self):
         view = EtfFlowView(None)
-        self.assertEqual([view.tabs.tabText(i) for i in range(3)],
-                         ["概览", "成分明细", "数据来源"])
+        self.assertEqual([view.tabs.tabText(i) for i in range(view.tabs.count())],
+                         ["概览", "资金走势", "资金结构", "成分明细", "数据来源"])
         self.assertTrue(view._overview.get("ok"))
         self.assertEqual(view._overview.get("target_date"), "2026-11-30")
         # 仪表分数在环内，标题外置；不再把标签画进圆环
@@ -169,7 +170,7 @@ class TestEtfFlowUI(unittest.TestCase):
         self.assertEqual(view.snapshot_model.data_row_count(), 2)
         self.assertEqual(view.detail_model.data_row_count(), 3)
         # 切到来源页：覆盖卡片 + 来源卡片渲染
-        view.tabs.setCurrentIndex(2)
+        view._goto_tab("source")
         app.processEvents()
         self.assertIn("日线", view.lbl_cov_summary.text())
         self.assertIn("份额", view.lbl_cov_summary.text())
@@ -177,9 +178,9 @@ class TestEtfFlowUI(unittest.TestCase):
         self.assertEqual(view.btn_cov_backfill.text(), "批量回补历史…")
         self.assertGreaterEqual(len(view._source_cards), 5)
         # 点击榜单跳明细并选中
-        view.tabs.setCurrentIndex(0)
+        view._goto_tab("overview")
         view._jump_to_detail("510300")
-        self.assertEqual(view.tabs.currentIndex(), 1)
+        self.assertEqual(view.tabs.currentIndex(), view._tab_index["detail"])
         self.assertEqual(view.detail_table.selected_symbol(), "510300")
         view.close()
         view.deleteLater()
@@ -358,6 +359,107 @@ class TestEtfFlowUI(unittest.TestCase):
             self.assertTrue(view.btn_refresh.isEnabled())
         view._as_of_date = None
         view.refresh_page()
+        view.close()
+        view.deleteLater()
+
+    def test_m2_trend_and_structure_tabs(self):
+        view = EtfFlowView(None)
+        self.assertEqual(view._tab_index["structure"], 2)
+        self.assertTrue(view._structure.get("ok"))
+        self.assertTrue(view._trend.get("ok"))
+        # ③ 资金结构：摘要卡 + 20 行逐日表 + 最新在上
+        self.assertEqual(view.struct_table.rowCount(), 20)
+        self.assertNotEqual(view.struct_card_amt.lbl_value.text(), "—")
+        self.assertNotEqual(view.struct_card_net.lbl_value.text(), "—")
+        self.assertEqual(view.struct_card_net.lbl_arrow.text(), "▲")
+        self.assertEqual(view.struct_card_att.lbl_pill.text(), "▲ 持续净申购")
+        self.assertIn("%", view.struct_card_ratio.lbl_value.text())
+        self.assertFalse(view.struct_card_ratio.meter.isHidden())
+        self.assertEqual(view.struct_card_ratio.meter._ratio is not None, True)
+        # 表格单元格控件与最新标签/高亮样式存在
+        self.assertIsNotNone(view.struct_table.cellWidget(0, 0))
+        self.assertIsNotNone(view.struct_table.cellWidget(0, 2))
+        self.assertIsNotNone(view.struct_table.cellWidget(0, 3))
+        self.assertEqual(view.struct_table.rowHeight(0), 38)
+        self.assertGreater(view.struct_table.height(), 700)
+        # 历史回看时 20 日全景跟随所选日期且不泄漏未来
+        view._as_of_date = "2026-11-10"
+        view.refresh_page()
+        self.assertEqual(view._structure.get("target_date"), "2026-11-10")
+        self.assertTrue(all(r["date"] <= "2026-11-10"
+                            for r in (view._structure.get("daily") or [])))
+        view._as_of_date = None
+        view.refresh_page()
+
+        # ② 资金走势：摘要卡 + 归一化分组折线 + 可点选图例
+        self.assertEqual(len(view._trend_view.get("series") or []), 4)
+        self.assertNotEqual(view.trend_card_net.lbl_value.text(), "—")
+        self.assertNotEqual(view.trend_card_amt.lbl_value.text(), "—")
+        self.assertIn("%", view.trend_card_share.lbl_value.text())
+        self.assertIn("沪深300合计", view.lbl_trend_groups.text())
+        self.assertIn("基期", view.chip_trend_base.text())
+        self.assertEqual(len(view.trend_chart._dates), len(view._trend.get("dates") or []))
+        # 归一化基期=100
+        first_series = view._trend_view["series"][0]
+        self.assertAlmostEqual(first_series["values"][0], 100.0)
+        # 区间切换：近 60 日只影响切片数量，基期随之变化
+        view._on_trend_range("60")
+        self.assertEqual(view._trend_range, 60)
+        self.assertEqual(len(view._trend_view["dates"]), min(60, len(view._trend["dates"])))
+        view._on_trend_range("all")
+        self.assertEqual(view._trend_range, 0)
+        # 图例点选隐藏 / 再点恢复
+        view._toggle_trend_group("hs300")
+        self.assertIn("hs300", view._trend_hidden)
+        self.assertIn("hs300", view.trend_chart._hidden)
+        view._toggle_trend_group("hs300")
+        self.assertNotIn("hs300", view._trend_hidden)
+        # 悬停读数
+        view._on_trend_hover("2026-11-30", [("沪深300合计", "123.4", "#25458A")])
+        self.assertIn("2026-11-30", view.lbl_trend_readout.text())
+        self.assertIn("沪深300合计 123.4", view.lbl_trend_readout.text())
+        view._on_trend_hover("", [])
+        self.assertIn("移动鼠标", view.lbl_trend_readout.text())
+        # 画布离屏绘制不报错（浅色/深色）
+        view.trend_chart.resize(900, 340)
+        view.trend_chart.grab()
+        view._goto_tab("structure")
+        view.struct_table.grab()
+        set_theme("dark")
+        view.apply_theme()
+        view.trend_chart.grab()
+        view.struct_table.grab()
+        set_theme("light")
+        view.apply_theme()
+
+        # 分组编辑弹窗：新建/切换成分/改名/保存持久化；页面接线刷新
+        pool = [{"symbol": p["code"], "name": p["name"], "index": p.get("index")}
+                for p in (view._trend.get("pool") or [])]
+        dlg = TrendGroupEditDialog(view._trend_groups, pool, parent=view)
+        self.assertEqual(len(dlg._groups), 4)
+        dlg._add_group()
+        self.assertEqual(len(dlg._groups), 5)
+        new_group = dlg._groups[-1]
+        cnt = QLabel()
+        dlg._toggle_code(new_group, "510300", True, cnt)
+        self.assertEqual(new_group["codes"], ["510300"])
+        self.assertEqual(cnt.text(), "1 只")
+        new_group["name"] = "我的自定义分组"
+        dlg._save()
+        saved = dlg.saved_groups()
+        self.assertEqual(len(saved), 5)
+        self.assertEqual(saved[-1]["name"], "我的自定义分组")
+        self.assertEqual(saved[-1]["codes"], ["510300"])
+        self.assertEqual(len(load_trend_groups()), 5)
+        dlg.deleteLater()
+        with mock.patch("ui.views.etf_flow.TrendGroupEditDialog") as DlgCls:
+            inst = DlgCls.return_value
+            inst.exec.return_value = 1
+            inst.saved_groups.return_value = saved
+            view._edit_trend_groups()
+        self.assertEqual(len(view._trend_groups), 5)
+        self.assertEqual(len(view._trend_view.get("series") or []), 5)
+        self.assertIn("分组已更新", view.lbl_tabs_meta.text())
         view.close()
         view.deleteLater()
 

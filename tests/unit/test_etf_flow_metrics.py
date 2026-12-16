@@ -11,19 +11,24 @@ import pandas as pd
 from config import settings
 from core.etf_flow_metrics import (METRICS, SIGNAL_V1, SIGNAL_V2, SIGNAL_V3,
                                    SIGNAL_V4, available_overview_dates,
-                                   compute_overview, get_metric,
+                                   build_trend_groups, compute_overview,
+                                   compute_structure_series,
+                                   compute_trend_series, get_metric,
                                    metric_registry_snapshot,
                                    resolve_history_date, score_signal_v1,
                                    score_signal_v2, score_signal_v3,
                                    score_signal_v4)
 from core.etf_flow_state import EtfFlowFilterState
 from data.etf_flow_contracts import (DEFAULT_POOL, default_pool,
-                                     normalize_pool)
+                                     default_trend_groups, normalize_pool,
+                                     normalize_trend_groups)
 from data.etf_flow_feed import (parse_nav_payload, parse_sse_payload,
                                 parse_szse_frame, parse_tencent_quotes)
 from data.etf_flow_store import (load_pool, load_quotes, load_source_receipts,
-                                 reset_default_pool, save_pool, save_quotes,
-                                 save_source_receipts)
+                                 load_trend_groups, reset_default_pool,
+                                 reset_default_trend_groups, save_pool,
+                                 save_quotes, save_source_receipts,
+                                 save_trend_groups)
 
 
 def _daily_frame(dates, amounts, closes, pct=None):
@@ -91,6 +96,40 @@ class TestPoolAndStore(unittest.TestCase):
         self.assertEqual(load_source_receipts()["sse_share"]["status"], "ok")
         self.assertTrue(save_quotes({"quotes": {"510300": {"price": 4.0}}}))
         self.assertEqual(load_quotes()["quotes"]["510300"]["price"], 4.0)
+
+    def test_trend_groups_default_normalize_and_store(self):
+        groups = load_trend_groups()
+        self.assertEqual(len(groups), 4)
+        self.assertEqual([g["key"] for g in groups],
+                         ["hs300", "zz500", "cyb", "kc50"])
+        self.assertEqual(groups[0]["codes"], ["510300", "510310", "510330", "159919"])
+        self.assertEqual(groups[0]["color_token"], "chart_1")
+        # 归一化：过滤非法/重复代码、重复 key 自动改名、补齐颜色/线型
+        clean = normalize_trend_groups([
+            {"key": "g", "name": "A", "codes": ["510300", "BAD", "510300"],
+             "color_token": "nope", "dash": "nope"},
+            {"key": "g", "name": "B", "codes": ["159915"], "color_token": "chart_2"},
+        ])
+        self.assertEqual(len(clean), 2)
+        self.assertEqual(clean[0]["codes"], ["510300"])
+        self.assertNotEqual(clean[0]["key"], clean[1]["key"])
+        self.assertEqual(clean[0]["color_token"], "chart_1")
+        self.assertEqual(clean[0]["dash"], "solid")
+        self.assertEqual(clean[1]["color_token"], "chart_2")
+        # 可编辑保存 / 读取 / 恢复默认 / 允许保存空列表
+        custom = [{"key": "mine", "name": "我的分组",
+                   "codes": ["510300", "159915"], "color_token": "chart_3",
+                   "dash": "dash"}]
+        self.assertTrue(save_trend_groups(custom))
+        loaded = load_trend_groups()
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0]["name"], "我的分组")
+        self.assertEqual(loaded[0]["codes"], ["510300", "159915"])
+        self.assertEqual(loaded[0]["dash"], "dash")
+        self.assertEqual(len(reset_default_trend_groups()), 4)
+        self.assertTrue(save_trend_groups([]))
+        self.assertEqual(load_trend_groups(), [])
+        self.assertEqual(len(default_trend_groups()), 4)
 
 
 class TestStateAndRegistry(unittest.TestCase):
@@ -374,9 +413,12 @@ class TestStateAndRegistry(unittest.TestCase):
     def test_view_registry_m1_visible(self):
         from ui.widgets.etf_flow_specs import VIEW_SPECS, view_spec, visible_views
         self.assertEqual([v.id for v in visible_views()],
-                         ["overview", "detail", "source"])
-        self.assertEqual(len(VIEW_SPECS), 7)
-        self.assertIsNotNone(view_spec("history"))
+                         ["overview", "trend", "structure", "detail", "source"])
+        self.assertEqual(len(VIEW_SPECS), 5)
+        self.assertIsNotNone(view_spec("trend"))
+        self.assertIsNotNone(view_spec("structure"))
+        self.assertIsNone(view_spec("history"))
+        self.assertIsNone(view_spec("valuation"))
         self.assertIsNone(view_spec("nope"))
 
 
@@ -547,6 +589,63 @@ class TestComputeOverview(unittest.TestCase):
         pool_lag, daily_lag, shares_lag, _ = self._build(lag_szse=True)
         dates_lag = available_overview_dates(pool_lag, daily_lag, shares_lag)
         self.assertEqual(dates_lag[-1], "2026-11-22")
+
+    def test_structure_20d_and_trend_groups(self):
+        pool, daily, shares, _quotes = self._build()
+        # ③ 20 日全景：截至最新可用日，数值与概览口径一致
+        st = compute_structure_series(pool, daily, shares, days=20)
+        self.assertTrue(st["ok"])
+        self.assertEqual(st["target_date"], "2026-11-23")
+        self.assertTrue(st["daily"])
+        last = st["daily"][-1]
+        self.assertEqual(last["date"], "2026-11-23")
+        self.assertAlmostEqual(last["amount_yi"], 300.0)
+        self.assertAlmostEqual(last["net_yi"], 50.8, places=1)
+        self.assertAlmostEqual(last["ratio"], 50.8 / 300.0, places=3)
+        sm = st["summary"]
+        self.assertEqual(sm["attitude"], "持续净申购")
+        self.assertEqual(sm["attitude_tone"], "positive")
+        self.assertGreater(sm["net_yi"], 0)
+        self.assertAlmostEqual(sm["avg_daily_yi"], sm["amount_yi"] / sm["days"])
+        # 历史截止日：不得出现未来行
+        st_hist = compute_structure_series(pool, daily, shares, end_date="2026-11-20", days=20)
+        self.assertTrue(st_hist["ok"])
+        self.assertEqual(st_hist["target_date"], "2026-11-20")
+        self.assertTrue(all(r["date"] <= "2026-11-20" for r in st_hist["daily"]))
+
+        # ② 资金走势：逐只序列 + 核心聚合
+        tr = compute_trend_series(pool, daily, shares, days=260)
+        self.assertTrue(tr["ok"])
+        self.assertEqual(tr["target_date"], "2026-11-23")
+        self.assertEqual(len(tr["pool"]), 3)
+        by_code = {p["code"]: p for p in tr["pool"]}
+        self.assertAlmostEqual(by_code["510300"]["shares"][-1], 300.0)
+        self.assertEqual(len(by_code["510300"]["shares"]), len(tr["dates"]))
+        self.assertEqual(len(tr["core"]["shares"]), len(tr["dates"]))
+        # 用户可编辑分组：分组构成改变 → 归一化曲线按新成分重算
+        g1 = [{"key": "a", "name": "A组", "codes": ["510300"],
+               "color_token": "chart_1", "dash": "solid"}]
+        g2 = [{"key": "a", "name": "AC组", "codes": ["510300", "588000"],
+               "color_token": "chart_1", "dash": "solid"}]
+        v1 = build_trend_groups(tr, g1, range_days=5)
+        v2 = build_trend_groups(tr, g2, range_days=5)
+        self.assertEqual(len(v1["dates"]), 5)
+        self.assertAlmostEqual(v1["series"][0]["values"][0], 100.0)
+        self.assertNotAlmostEqual(v1["series"][0]["values"][-1],
+                                   v2["series"][0]["values"][-1])
+        self.assertAlmostEqual(v2["series"][0]["values"][0], 100.0)
+        # 空成分分组 / 不在池内的代码不报错
+        v3 = build_trend_groups(tr, [{"key": "e", "name": "空", "codes": ["999999"]}],
+                                range_days=5)
+        self.assertTrue(all(v is None for v in v3["series"][0]["values"]))
+        # 全部区间 + 核心摘要
+        v_all = build_trend_groups(tr, g1, range_days=0)
+        self.assertEqual(len(v_all["dates"]), len(tr["dates"]))
+        self.assertIsNotNone(v_all["core"]["net_yi"])
+        self.assertIsNotNone(v_all["core"]["share_change_pct"])
+        # 无数据/空趋势
+        self.assertFalse(compute_structure_series(pool, {}, {})["ok"])
+        self.assertFalse(compute_trend_series(pool, {}, {})["ok"])
 
     def test_history_as_of_no_future_leak_and_backward_snap(self):
         pool, daily, shares, quotes = self._build()
@@ -736,6 +835,12 @@ class TestRefreshService(unittest.TestCase):
             self.assertEqual(hist["target_date"], dates[-2])
             self.assertIsNone(hist["summary"]["active_net_buy_yi"])
             self.assertTrue(any("历史回看" in n for n in hist["notes"]))
+            # M2 元数据随页面刷新返回，且历史截止日不泄漏未来
+            self.assertTrue(meta["structure"]["ok"])
+            self.assertTrue(meta["trend"]["ok"])
+            self.assertTrue(all(r["date"] <= dates[-2]
+                                for r in meta["structure"]["daily"]))
+            self.assertEqual(meta["trend"]["dates"][-1], dates[-2])
 
     def test_backfill_history_merges_and_refresh_preserves_older(self):
         from data.etf_flow_feed import EtfFlowCancelled

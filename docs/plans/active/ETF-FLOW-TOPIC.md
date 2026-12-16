@@ -8,7 +8,7 @@ verified: 2026-12-16
 
 # 宽基 ETF 份额专题 · 后续更新计划
 
-> **现状（2026-12-16 核对）**：**M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已实现并提交 2.35（待用户实机验收）**；用户已拍板入口/数据口径/评分/默认池/首期范围（§9、§13、§16、§17、§18、§20）；数据源验证 spike 已完成（§12）；实施记录见 §14–§20。M2（②-⑤）待验收后推进。
+> **现状（2026-12-16 核对）**：**M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已实现并提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（工作区，待实机验收）**；④ 估值量价、⑤ 历史研究已整体移除（后续重新分类再议）；用户已拍板入口/数据口径/评分/默认池/首期范围（§9、§13、§16、§17、§18、§20、§21）；数据源验证 spike 已完成（§12）；实施记录见 §14–§21。
 > **2026-12-16 UI 追加**：用户反馈国家队跟踪子页面设计需重做（仪表重叠/排行榜条弱/顶部交易系统占版面/明细表像 Excel），样式稿见 `design/2.30-etf-flow-ui/`（浅/深色截图 + README）。**用户 2026-12-16 已确认设计语言**：① 放量热区用暖橙；② 概览保留核心池速览前 6 行 + 查看全部链接；③ 页签改为「概览 / 成分明细 / 数据来源」；④ 明细表用 `QTableView + model + delegate` 重做；⑤ 全局深色 S2-3 另立项（`THEME-DARK.md`，排在 DATA-PACK 之后），本期只做 token 层与页面 token 化；⑥ 管理排序移到页签栏右侧（子分类 >1 时显示）。**已按确认样式落地（工作区，待实机验收），见 §15。**
 > 2026-12-16 新增参考站 **stockmap.net「国家队 ETF 跟踪器」** 分析并整合进本计划（见 §11）；用户决定：**入口 = 侧边栏一级「交易系统」→ 子分类「国家队跟踪」（子分类顺序用户可调）**；评分用**自研算法**（参考思路、不照搬）；默认种子池沿用参考站 20 核心 + 4 扩展观察但**可编辑/可添加**；**汇金年报参考份额列删除**（十大持有人不再公布，无意义）；评分有效性回溯**后置**；涨跌配色沿用本软件现有约定。
 > 数据源：先用外部 provider（不靠本地手工导入）；“离线数据包（SD卡/换电）”构想另立 `docs/plans/active/DATA-PACK.md`，未来可把 ETF 份额/估值等数据纳入数据包。
@@ -846,3 +846,21 @@ cum_log_return_t      = ln(close_t / close_start)
 | 双入口 | `HistoryDateDialog` 底部新增「批量回补…」（`batch_requested` / `wants_batch`）；`数据来源` 页签新增「历史数据覆盖」卡片（日线/份额/可回看/待回补 + 「批量回补历史…」按钮）；`EtfFlowView` 持有 `_range_worker` / `_range_dialog`，刷新/关闭/退出统一取消等待；页面头部不新增按钮 |
 | 数据源探测（2026-12-16 实测） | 上交所 2018-01-02 可查（首请求冷启动约 5.3s）；深交所 2018Q1 约 2.3s / 2020Q1 约 2.2s（均返回 58–59 个交易日）；东财 510300 2018 全年净值 245 行约 2.1s；长区间按块可续传 |
 | 测试 | `tests/unit/test_etf_flow_metrics.py` 新增：方案 B 当时上市/50% 门槛/评分与明细过滤/备注；`history_coverage`；`backfill_range` 合并/跳过已覆盖/回执/二次无事可做；取消保留已提交块并从缺口续传；`tests/ui_smoke/test_etf_flow_ui.py` 新增批量弹窗与页面 worker 接线、历史弹窗/来源卡片入口断言 |
+
+---
+
+## 21. M2 实施记录：资金结构 20 日全景 + 资金走势（2026-12-16 工作区，待实机验收）
+
+> 用户拍板（2026-12-16）：② 资金走势保留（分组折线 + 摘要卡，份额固定归一化；分组构成用户可编辑、可增删，预留变更缺口）；③ 资金结构保留并**单独开页签**；④ 估值量价**整体移除**（后续另做所有 ETF 大汇总）；⑤ 历史研究**整体移除**（后续重新分类后再议）；样式按 `design/2.36-etf-flow-m2/` v2 落 Qt。
+
+| 层 | 内容 |
+|---|---|
+| 契约/存储 | `data/etf_flow_contracts.py`：默认 4 组（沪深300/中证500/创业板/科创50）+ `normalize_trend_groups`（过滤非法代码、去重、补颜色/线型）；`data/etf_flow_store.py`：`etf_flow_trend_groups.json` 原子读写 + 恢复默认，支持保存空列表 |
+| 纯计算 | `core/etf_flow_metrics.py`：`compute_structure_series`（20 日全景：日成交额/净申购/占比 + 资金态度分档：≥+2% 持续净申购 / -1%~+2% 基本平衡 / -5%~-1% 小幅净赎回 / ≤-5% 大幅净赎回）；`compute_trend_series`（逐只份额/净申购序列 + 核心聚合）；`build_trend_groups`（按可编辑分组聚合份额、归一化基期=100、摘要卡）；全部按 `end_date` 截断防未来泄漏 |
+| 服务层 | `data/etf_flow_service.py`：新增 `load_structure_data` / `load_trend_data`；`load_pool_overview_and_meta` 附带 `structure` / `trend`（与概览同一次读湖，历史回看跟随 `target_date`） |
+| 主题 | `ui/theme.py` 浅/深 token 升级为 v2 高对比（主文字近黑/次级加深、黛蓝加深、正负红绿加深、chart_1..4 更新），对比度测试保持 ≥4.5 |
+| 组件 | 新增 `ui/widgets/etf_flow_m2.py`：`M2SummaryCard`（顶部语义色条 + 大数字 + 箭头 + 可选 0 轴强度条/胶囊）、`RatioMeter`（以 0 为中线双向强度条）、`TrendLineChart`（QPainter 折线：网格/坐标/多线双编码/末端圆点/悬停竖线 + 读数信号）、`TrendLegendItem`（可点选隐藏 + 最新值/涨跌%）；`etf_flow_parts.py` 增补 token 化 QSS |
+| 弹窗 | 新增 `ui/dialogs/etf_flow_trend_groups.py`：`TrendGroupEditDialog`（分组改名/删除/新建/恢复默认、按代码切换成分、保存持久化） |
+| 页面 | `ui/widgets/etf_flow_specs.py` 启用 trend/structure 并移除 valuation/history；`ui/views/etf_flow.py` 页签顺序 `概览 / 资金走势 / 资金结构 / 成分明细 / 数据来源`；资金结构页（4 摘要卡 + 20 行逐日表：行内条/箭头/红绿强度条/占比高亮胶囊/最新标记）；资金走势页（3 摘要卡 + 归一化分组折线 + 区间 60/120/全部 + 图例点选 + 悬停读数 + 编辑分组入口） |
+| 测试 | unit：`test_trend_groups_default_normalize_and_store`、`test_structure_20d_and_trend_groups`、视图注册表断言更新、刷新元数据断言；ui_smoke：新增 `test_m2_trend_and_structure_tabs`（结构 20 行/历史跟随、走势归一化/区间/图例/悬停/分组弹窗保存与接线、深色重绘），更新页签/跳转索引断言 |
+| 验证（2026-12-16 工作区） | unit **267 / 0** · integration **3 / 0** · ui_smoke **36 / 0** · smoke_boot **8 / 0**；chart / overlay 见收工实测 |

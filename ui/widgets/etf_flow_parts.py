@@ -162,6 +162,35 @@ QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
 QScrollBar::handle:horizontal {{ background: {c['border_strong']}; border-radius: 4px; min-width: 28px; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+/* ---- M2 资金结构 / 资金走势 ---- */
+QFrame#EtfM2Card {{ background: {c['surface']}; border: 1px solid {c['border']};
+    border-top: 3px solid {c['border']}; border-radius: 14px; }}
+QFrame#EtfM2Card[tone="accent"] {{ border-top-color: {c['accent']}; }}
+QFrame#EtfM2Card[tone="positive"] {{ border-top-color: {c['positive']}; }}
+QFrame#EtfM2Card[tone="negative"] {{ border-top-color: {c['negative']}; }}
+QLabel#EtfM2Label {{ font-size: 12px; font-weight: 600; color: {c['muted']}; }}
+QLabel#EtfM2Value {{ font-size: 28px; font-weight: 800; color: {c['text']}; }}
+QLabel#EtfM2Unit {{ font-size: 13px; font-weight: 600; color: {c['muted']}; }}
+QLabel#EtfM2Arrow {{ font-size: 14px; font-weight: 800; }}
+QLabel#EtfM2Foot {{ font-size: 11.5px; color: {c['faint']}; }}
+QLabel#EtfM2Pill {{ font-size: 14px; font-weight: 800; }}
+QFrame#EtfLegendItem {{ background: transparent; border: none; }}
+QLabel#EtfLegendName {{ font-size: 12px; font-weight: 600; color: {c['text_secondary']}; }}
+QLabel#EtfLegendValue {{ font-size: 12px; font-weight: 800; }}
+QLabel#EtfM2Readout {{ font-size: 12px; color: {c['text_secondary']}; }}
+QTableWidget#EtfM2Table {{ background: {c['surface']}; border: none; gridline-color: transparent; outline: 0; }}
+QTableWidget#EtfM2Table::item {{ border-bottom: 1px solid {c['border']}; padding: 0 8px;
+    color: {c['text_secondary']}; }}
+QTableWidget#EtfM2Table QHeaderView::section {{ background: {c['table_head']}; border: none;
+    border-bottom: 2px solid {c['border']}; padding: 8px 8px; color: {c['muted']};
+    font-weight: 700; font-size: 11.5px; }}
+QLabel#EtfM2Date {{ font-size: 12.5px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfM2LatestTag {{ background: {c['accent_soft']}; border: 1px solid {c['accent_border']};
+    color: {c['accent']}; border-radius: 4px; padding: 1px 5px; font-size: 10px; font-weight: 700; }}
+QLabel#EtfM2Amount {{ font-size: 12.5px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfM2NetVal {{ font-size: 13.5px; font-weight: 800; }}
+QLabel#EtfM2NetArrow {{ font-size: 10px; font-weight: 700; }}
+QLabel#EtfM2Ratio {{ font-size: 13px; font-weight: 800; }}
 """
 
 
