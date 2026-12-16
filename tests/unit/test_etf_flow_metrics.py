@@ -197,6 +197,13 @@ class TestStateAndRegistry(unittest.TestCase):
         self.assertIn("明确进场", entry_sig["verdict"])
         self.assertGreaterEqual(entry_sig["score"], 88.0)
 
+        # 高份额、高广度但当日未放量的明显日，仍应算明确进场
+        flow_strong = score_signal_v3(
+            vol_ratio=1.08, f_ratio=0.704, p20_ratio=0.20,
+            persistence=3, breadth=0.75, weighted_pct=-0.2,
+        )
+        self.assertEqual(flow_strong["state"], "entry_strong")
+
         # 3) 疑似离场：有放量但不够强
         watch = score_signal_v3(
             vol_ratio=1.5, f_ratio=-0.04, p20_ratio=-0.01,
@@ -226,7 +233,33 @@ class TestStateAndRegistry(unittest.TestCase):
         self.assertEqual(turn_low["state"], "turnover")
         self.assertIn("turnover_low_conf", turn_low["caps"])
 
-        # 6) 常规申赎：有申赎但缺乏放量/广度
+        # 6) 高份额变动但当日不放量：也应进入疑似，避免被 gray 吞掉
+        sudden_exit = score_signal_v3(
+            vol_ratio=0.9, f_ratio=-0.17, p20_ratio=-0.01,
+            persistence=0, breadth=0.15, weighted_pct=-0.3,
+            outflow_persistence=3, outflow_breadth=0.80,
+        )
+        self.assertEqual(sudden_exit["state"], "exit_watch")
+        self.assertIn("疑似离场", sudden_exit["verdict"])
+
+        # 7) 成分申赎方向混杂 + 放量 + 振幅：腾挪/做T
+        mixed = score_signal_v3(
+            vol_ratio=1.52, f_ratio=0.18, p20_ratio=0.01,
+            persistence=0, breadth=0.60, weighted_pct=0.0,
+            outflow_breadth=0.40, amplitude_pct=2.26,
+        )
+        self.assertEqual(mixed["state"], "turnover")
+        self.assertIn("腾挪", mixed["verdict"])
+
+        # 8) 一侧广度明显不足：即使 F 很大，也不算腾挪，应保留疑似离场
+        one_sided_exit = score_signal_v3(
+            vol_ratio=1.22, f_ratio=-0.223, p20_ratio=0.0,
+            persistence=0, breadth=0.15, weighted_pct=-0.2,
+            outflow_breadth=0.80, amplitude_pct=4.95,
+        )
+        self.assertEqual(one_sided_exit["state"], "exit_watch")
+
+        # 9) 常规申赎：有申赎但缺乏放量/广度
         normal = score_signal_v3(
             vol_ratio=1.1, f_ratio=0.015, p20_ratio=0.01,
             persistence=1, breadth=0.2, weighted_pct=0.0,

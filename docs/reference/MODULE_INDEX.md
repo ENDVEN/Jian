@@ -22,7 +22,7 @@ verified: auto
 | `core/cross_section.py` | M2 全市场横截面筛选 / M3 广度统计 —— 纯计算内核（§7-B1/B2 主案 · D2 / D5） | 15 | 661 |
 | `core/database.py` | — | 1 | 636 |
 | `core/engine.py` | — | 1 | 301 |
-| `core/etf_flow_metrics.py` | 宽基 ETF 份额专题 · 指标与自研评分 v1（★2.30 / ETF-FLOW-TOPIC P0/P2）。 | 18 | 942 |
+| `core/etf_flow_metrics.py` | 宽基 ETF 份额专题 · 指标与自研评分 v1（★2.30 / ETF-FLOW-TOPIC P0/P2）。 | 18 | 965 |
 | `core/etf_flow_state.py` | 宽基 ETF 份额专题 · 单一 FilterState（★2.30 / ETF-FLOW-TOPIC P0）。 | 1 | 73 |
 | `core/formula/__init__.py` | 通达信(优先)/Pine 兼容 公式引擎。 | 3 | 41 |
 | `core/formula/draw.py` | 公式绘图的契约层（IR）—— 引擎侧唯一「绘图语义」定义处（§7-B3 B① · P1）。 | 6 | 143 |
@@ -159,7 +159,7 @@ verified: auto
 | `tests/unit/test_etf_action_audit.py` | — | 3 | 38 |
 | `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
 | `tests/unit/test_etf_feed.py` | — | 2 | 93 |
-| `tests/unit/test_etf_flow_metrics.py` | ETF-FLOW-TOPIC M1 纯逻辑单测：池/存储/指标/评分/概览/解析/刷新编排。 | 8 | 578 |
+| `tests/unit/test_etf_flow_metrics.py` | ETF-FLOW-TOPIC M1 纯逻辑单测：池/存储/指标/评分/概览/解析/刷新编排。 | 8 | 607 |
 | `tests/unit/test_fund_roster.py` | — | 3 | 108 |
 | `tests/unit/test_fundamentals.py` | — | 2 | 77 |
 | `tests/unit/test_futures.py` | — | 7 | 182 |

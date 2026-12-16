@@ -117,10 +117,15 @@ SIGNAL_V3: dict[str, Any] = {
     # 用户确认：中等门槛；红绿只给明确大动作
     "strong": {"vol_ratio": 1.8, "f_ratio": 0.06, "breadth": 0.50},
     "strong_extreme": {"vol_ratio": 2.5, "f_ratio": 0.12, "breadth": 0.30},
-    "watch": {"vol_ratio": 1.3, "f_ratio": 0.03, "breadth": 0.25, "persistence": 2},
+    # 高份额净变化 + 高广度但当日不放量：仍算明确动作（避免“明显日变疑似”）
+    "strong_flow": {"f_ratio": 0.45, "breadth": 0.65, "vol_ratio": 1.0},
+    "huge_flow": {"f_ratio": 0.60, "breadth": 0.50},
+    "watch": {"vol_ratio": 1.30, "f_ratio": 0.03, "breadth": 0.30,
+              "persistence": 2, "flow_f": 0.20, "flow_vol": 1.0,
+              "flow_breadth": 0.25, "high_f": 0.15, "high_breadth": 0.45},
     "normal": {"f_ratio": 0.01, "s20_ratio": 0.02},
-    "turnover": {"f_max": 0.05, "vol_ratio": 1.5, "amplitude": 0.8,
-                 "active_ratio": 0.02},
+    "turnover": {"f_max": 0.03, "mixed_f_max": 0.25, "vol_ratio": 1.20,
+                 "amplitude": 1.3, "active_ratio": 0.02, "mixed_breadth": 0.25},
     "score_bands": {
         "entry_strong": (88.0, 100.0), "exit_strong": (88.0, 100.0),
         "entry_watch": (58.0, 87.0), "exit_watch": (58.0, 87.0),
@@ -418,29 +423,47 @@ def score_signal_v3(*, vol_ratio: float | None, f_ratio: float | None,
     if f_abs > 0:
         s = rule["strong"]
         x = rule["strong_extreme"]
-        strong = ((v_raw >= float(s["vol_ratio"]) and f_abs >= float(s["f_ratio"])
-                   and side_b >= float(s["breadth"]))
-                  or (v_raw >= float(x["vol_ratio"]) and f_abs >= float(x["f_ratio"])
-                      and side_b >= float(x["breadth"])))
+        sf = rule["strong_flow"]
+        hf = rule["huge_flow"]
+        strong = (
+            (v_raw >= float(s["vol_ratio"]) and f_abs >= float(s["f_ratio"])
+             and side_b >= float(s["breadth"]))
+            or (v_raw >= float(x["vol_ratio"]) and f_abs >= float(x["f_ratio"])
+                and side_b >= float(x["breadth"]))
+            or (f_abs >= float(sf["f_ratio"]) and side_b >= float(sf["breadth"])
+                and v_raw >= float(sf["vol_ratio"]))
+            or (f_abs >= float(hf["f_ratio"]) and side_b >= float(hf["breadth"]))
+        )
 
     w = rule["watch"]
-    watch = (v_raw >= float(w["vol_ratio"]) and f_abs >= float(w["f_ratio"])
-             and (side_b >= float(w["breadth"]) or side_p >= int(w["persistence"])))
+    watch = (f_abs >= float(w["f_ratio"])
+             and ((v_raw >= float(w["vol_ratio"])
+                   and (side_b >= float(w["breadth"]) or side_p >= int(w["persistence"])))
+                  or (f_abs >= float(w["flow_f"]) and v_raw >= float(w["flow_vol"])
+                      and side_b >= float(w["flow_breadth"]))
+                  or (f_abs >= float(w["high_f"])
+                      and side_b >= float(w["high_breadth"]))))
 
-    # 腾挪/做T：份额净变化小 + 放量 + 振幅/主动对冲代理
+    # 腾挪/做T：①份额净变化小；②成分申赎方向混杂；均需放量 + 振幅/主动对冲代理
     tr = rule["turnover"]
     amp = float(amplitude_pct) if amplitude_pct is not None else None
     active = abs(float(active_ratio)) if active_ratio is not None else None
-    t_score = 100.0 * _clamp((float(tr["f_max"]) - f_abs) / float(tr["f_max"]))
+    mixed_breadth = (min(float(breadth), float(outflow_breadth or 0.0))
+                     >= float(tr["mixed_breadth"]))
+    t_score = 100.0 * _clamp(
+        (float(tr["mixed_f_max"]) - f_abs) / float(tr["mixed_f_max"]))
     a_score = _pw(amp or 0.0, th["AMP"])
     q_score = 50.0 if active is None else 100.0 * _clamp((0.05 - active) / 0.05)
-    turnover_ready = (
+    low_flow_ready = (
         f_abs <= float(tr["f_max"])
-        and v_raw >= float(tr["vol_ratio"])
         and ((amp is not None and amp >= float(tr["amplitude"]))
              or (active is not None and active <= float(tr["active_ratio"])
-                 and (amp is None or amp >= 0.5)))
+                 and (amp is None or amp >= 0.8)))
     )
+    mixed_ready = (
+        mixed_breadth and f_abs <= float(tr["mixed_f_max"])
+        and amp is not None and amp >= float(tr["amplitude"]))
+    turnover_ready = v_raw >= float(tr["vol_ratio"]) and (low_flow_ready or mixed_ready)
     turnover_low_conf = turnover_ready and not (
         amp is not None and amp >= float(tr["amplitude"]))
     tw = rule["turnover_weights"]
@@ -458,7 +481,7 @@ def score_signal_v3(*, vol_ratio: float | None, f_ratio: float | None,
             + 0.20 * _clamp((b_score - 50.0) / 50.0)
             + 0.10 * _clamp((float(side_p) - 3.0) / 2.0))
         score = 88.0 + 12.0 * boost
-    elif turnover_ready and (not watch or turnover_score >= 70.0):
+    elif turnover_ready and (not watch or turnover_score >= 70.0 or mixed_ready):
         state = "turnover"
         score = turnover_score
         caps.append("turnover_low_conf" if turnover_low_conf else "turnover_signal")
@@ -498,7 +521,7 @@ def score_signal_v3(*, vol_ratio: float | None, f_ratio: float | None,
         "exit_strong": "放量、大比例净赎回与成分广度共振，判定为明确离场。",
         "entry_watch": "有净申购与放量，但未达到明确进场门槛，疑似进场待确认。",
         "exit_watch": "有净赎回与放量，但未达到明确离场门槛，疑似离场待确认。",
-        "turnover": ("放量但份额净变化小、振幅/主动买卖呈对冲，疑似场内腾挪/做T；"
+        "turnover": ("放量、振幅较大且份额净变化小或成分申赎方向混杂，疑似场内腾挪/做T；"
                      + ("振幅证据不足，属低置信代理判断。" if turnover_low_conf
                         else "这是日频代理判断，不是逐笔 T+0 确认。")),
         "normal": "有日常份额申赎但缺乏放量/广度共振，按常规申赎处理，不计入明确动作。",
