@@ -3,7 +3,7 @@ status: active
 topic: 项目当前状态（版本 / 在途 / 下一步 / 已知债）
 read_when: 每次开工的第一读；回答"现在什么状态、下一步做什么"
 skip_if: 已经在做具体某个文件的改动（那时只需本文件的"在途任务"一条）
-verified: 2026-12-16
+verified: 2026-12-17
 ---
 
 # STATUS · 当前状态（唯一状态源）
@@ -17,24 +17,24 @@ verified: 2026-12-16
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.39**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.39 离线数据包 导入校验 覆盖回滚` |
+| 版本 | **2.40**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.40 离线数据包 导出界面 构建取消` |
 | 推送 | ⬜ 本版已提交、待推送 |
-| 工作区 | ✅ 无未提交改动（2.39 已纳入：**DATA-PACK DP0–DP2** 资产登记表/存储适配器/构建·校验·计划·导入·回滚/状态 + 数据管理页「离线数据包」弹窗 + 首次启动二选一 + CLI + 单元/UI 测试；DP3 余人工上传 Releases 与补 `data/packs/index.json`） |
+| 工作区 | ✅ 无未提交改动（2.40 已纳入：**离线数据包导出界面** —— 数据管理页「📤 导出数据包」+ 导入弹窗「导出本机数据包…」；`OfflinePackExportDialog` 可选资产/full与test抽样/输出路径/后台构建可取消/回执含 SHA256；新增 `DataPackBuildWorker`；unit 297 / ui_smoke 51 已含导出与取消测试） |
 | 最近三版 | `2.37` M2 资金走势 资金结构 分组编辑 · `2.36` M2 资金结构 资金走势 样例确认 · `2.35` 松烟墨青 两层评分 历史批量回补 |
 
 ---
 
-## 2. 冒烟基线（2026-12-17 实测 · 2.39）
+## 2. 冒烟基线（2026-12-17 实测 · 2.40）
 
 | 命令 | 结果 |
 |---|---|
 | `python -u tests/smoke_chart.py` | **1080 / 0** |
 | `python -u tests/smoke_pages_overlay.py` | **1291 / 1**（唯一失败为真实数据湖 `000004.parquet` 仅 4.9KB 导致的本机就绪度环境断言；其余全过） |
 | `py tests/run_smoke.py`（并行） | chart **1080 / 0**；overlay 同上环境相关 1 失败 |
-| `py -m unittest discover -s tests/unit -q` | **296 / 0**（新增离线数据包核心 7 条：构建/校验/篡改/私有拒绝/合并/覆盖备份/取消回滚/已安装校验/版本闸门；另有主题 token、signal_v4、S2-3a、新浪容错解析等） |
+| `py -m unittest discover -s tests/unit -q` | **297 / 0**（离线数据包核心 8 条：构建/校验/篡改/私有拒绝/合并/覆盖备份/取消回滚/已安装校验/版本闸门/构建取消清理；另有主题 token、signal_v4、S2-3a、新浪容错解析等） |
 | `py -m unittest discover -s tests/integration -t . -v` | **3 / 0**（临时种子湖 → 读门面 → 期货独立分区 → 质量审计） |
-| `py -m unittest discover -s tests/ui_smoke -t . -v` | **49 / 0**（新增离线数据包 UI 5 条：预览→导入→校验、覆盖确认取消、首次启动文案无网址、首次启动逻辑/记住不再弹、接线检查；其余同前） |
+| `py -m unittest discover -s tests/ui_smoke -t . -v` | **51 / 0**（离线数据包 UI 7 条：预览→导入→校验、覆盖确认取消、首次启动文案无网址、首次启动逻辑/记住不再弹、导入弹窗导出入口、导出界面 full/test 抽样、接线检查；其余同前） |
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；unit 不联网、不读用户目录、不装 Qt；ui_smoke 用 `tests/seed_data.py` |
 
@@ -51,7 +51,7 @@ verified: 2026-12-16
 | 计划 | 状态 | 已完成 | 剩余 / 待做 |
 |---|---|---|---|
 | [`active/ETF-FLOW-TOPIC.md`](plans/active/ETF-FLOW-TOPIC.md) | **M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（工作区，待实机验收）** | 交易系统一级导航 + 可排序子分类；国家队跟踪页（仪表/四指标卡/满宽双榜/核心池速览前 6；`QTableView+model+delegate` 明细；来源卡片）；P0/P1 + 刷新/回补 worker + 合并写份额保留旧历史；**松烟·墨青配色（v2 高对比 token）**；**历史回看 B/C + 批量历史回补（方案 B）**；**signal_v4 两层模型**；**M2 资金结构 20 日全景（独立页签）+ 资金走势（归一化分组折线、分组可编辑持久化）** | 实机验收；④ 估值量价、⑤ 历史研究已整体移除（后续另议）；全局深色 S2-3 排在 DATA-PACK 后 |
-| [`active/DATA-PACK.md`](plans/active/DATA-PACK.md) | **DP0–DP2 已落地并提交 2.39（待验收）· DP3 待上传 Releases** | 登记表+适配器扩展架构（`pack_registry`/`pack_adapters`/`pack_build`/`pack_verify`/`pack_plan`/`pack_import`/`pack_state`/`data_pack`）；`scripts/build_data_pack.py`；数据管理页「📦 离线数据包」弹窗（预览/合并/覆盖/备份回滚/校验完整性/状态）；首次启动空湖二选一（`JIAN_PACK_PROMPT=0` 可关）；DP0 真机实测：275.07MB / 6410 文件，构建 6s、校验 1.92s、导入 15.96s；unit 7 条 + ui_smoke 5 条 | 人工：产出正式包 → 上传 GitHub Releases → 补 `data/packs/index.json`；DP4 待定（分卷/增量包/外部盘挂载/行级合并） |
+| [`active/DATA-PACK.md`](plans/active/DATA-PACK.md) | **DP0–DP2 已提交 2.39；导出 UI 已提交 2.40（待验收）· DP3 待上传 Releases** | 登记表+适配器扩展架构（`pack_registry`/`pack_adapters`/`pack_build`/`pack_verify`/`pack_plan`/`pack_import`/`pack_state`/`data_pack`）；`scripts/build_data_pack.py`；数据管理页「📦 离线数据包」弹窗（预览/合并/覆盖/备份回滚/校验完整性/状态）；首次启动空湖二选一（`JIAN_PACK_PROMPT=0` 可关）；DP0 真机实测：275.07MB / 6410 文件，构建 6s、校验 1.92s、导入 15.96s；unit 8 条 + ui_smoke 7 条；导出界面（`ui/dialogs/offline_pack_export.py` + `DataPackBuildWorker`）已补齐，full/test 抽样/可取消/回执 SHA256 | 人工：用界面或 CLI 产出正式包 → 上传 GitHub Releases → 补 `data/packs/index.json`；DP4 待定（分卷/增量包/外部盘挂载/行级合并） |
 | [`active/THEME-DARK.md`](plans/active/THEME-DARK.md) | **已立项（2026-12-16）· T0 token 层已落地（2.35 松烟·墨青）· 排在 DATA-PACK 之后** | `ui/theme.py` 浅/深两套 token + 对比度测试；国家队跟踪页/组件/QSS/弹窗已 token 化；`apply_theme()` 预留 | T2–T4：设置页 S2-3 外观切换、旧页面分批迁移、浅/深回归；约 6~10 人日，待 DATA-PACK 后排期 |
 | [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 全部完成；P2 遗漏** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持 | **P2 延申**：回测/参数研究仍硬编码 `kline_daily`（`backtest_flow.py` / `sweep_input.py` / `sweep_cost.py` / `sweep_pool.py` / `param_sweep.py`），ETF 尚不能回测/参数研究；ETF→跟踪指数基准映射未做 |
 | [`active/DATA-PLATFORM.md`](plans/active/DATA-PLATFORM.md) | **主体完成，余项暂缓/待演练** | P1/P2/P3；P4-1 ETF、P4-2 财报估值、P4-4 期货；P5 质量体检 / 修复工作流 / 快照压实 / 只读审计 | P3-5 planner 启动灰度（用户拍板暂缓）；P4-3 港股（暂缓）；P4-5 分钟线（口径已定、待定保留期限/复权/范围）；P5 冷热分层（不做）；受控实机修复演练（等真实自动候选） |
@@ -88,7 +88,7 @@ verified: 2026-12-16
 ### 4.2 下一步（按顺序，别跳）
 
 1. **宽基 ETF 份额专题（国家队跟踪）**：**M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（工作区，待实机验收）**；页签顺序：概览 / 资金走势 / 资金结构 / 成分明细 / 数据来源；**资金结构**：20 日全景（4 摘要卡 + 20 行逐日表，行内条/箭头/红绿强度条/占比高亮）；**资金走势**：3 摘要卡 + 归一化份额分组折线 + 图例点选 + 悬停读数 + 编辑分组（落 `etf_flow_trend_groups.json`）；**④ 估值量价、⑤ 历史研究已整体移除**；详见 `plans/active/ETF-FLOW-TOPIC.md` §14–§21。下一步：实机验收 + DATA-PACK 排期。
-2. **离线数据包（SD卡/换电式）**：**DP0–DP2 已落地并提交 2.39（待验收）**；核心=资产登记表+适配器（新增数据源/类型只需登记）；UI=数据管理页「📦 离线数据包」+ 首次启动空湖二选一；DP3 仅余人工上传 GitHub Releases 并更新 `data/packs/index.json`；详见 `plans/active/DATA-PACK.md` §8。
+2. **离线数据包（SD卡/换电式）**：**DP0–DP2 已提交 2.39；导出界面已提交 2.40（待验收）**；核心=资产登记表+适配器（新增数据源/类型只需登记）；UI=数据管理页「📦 离线数据包」/「📤 导出数据包」+ 首次启动空湖二选一；DP3 仅余人工上传 GitHub Releases 并更新 `data/packs/index.json`；详见 `plans/active/DATA-PACK.md` §8。
 3. **全局深色主题 / S2-3 外观与个性化**：用户 2026-12-16 立项，**排在 DATA-PACK 之后**；T0 token 层（`ui/theme.py`）与国家队跟踪页 token 化（松烟·墨青）已随 2.35 落地；后续做设置页外观切换与旧页面分批迁移；详见 `plans/active/THEME-DARK.md`。
 4. **ETF 回测 / 参数研究接入（ETF-LOF P2 遗漏项）**：把 `backtest_flow` / `sweep_input` / `sweep_cost` / `sweep_pool` / `param_sweep` 中硬编码的 `load_data("kline_daily", ...)` 统一改为 `load_daily`；补 ETF→跟踪指数基准映射（人工核对表）。
 5. **组合行业覆盖 B17**：组合页只走按池补行业；全市场只做渐进续抓，不硬打 56 页；当前行业缓存约 1670/5169 ≈32%。

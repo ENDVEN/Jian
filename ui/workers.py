@@ -40,8 +40,8 @@ from ui.workers_download import (CacheCleanWorker, DailySnapshotWorker,
 from ui.workers_etf_flow import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
                                  EtfFlowRefreshWorker)
 from ui.workers_imports import FuturesImportWorker
-from ui.workers_pack import (DataPackImportWorker, DataPackInspectWorker,
-                             DataPackVerifyInstalledWorker)
+from ui.workers_pack import (DataPackBuildWorker, DataPackImportWorker,
+                             DataPackInspectWorker, DataPackVerifyInstalledWorker)
 from ui.workers_repair import RepairWorker
 from ui.workers_scan import (CalendarWorker, ConstituentsWorker,
                              CrossSectionWorker, QualityAuditWorker,
@@ -62,7 +62,8 @@ __all__ = [
     "BacktestRunWorker", "ParamSweepWorker", "PoolSweepWorker",
     "EtfFlowRefreshWorker", "EtfFlowBackfillWorker",
     "EtfFlowRangeBackfillWorker",
-    "DataPackInspectWorker", "DataPackImportWorker", "DataPackVerifyInstalledWorker",
+    "DataPackBuildWorker", "DataPackInspectWorker", "DataPackImportWorker",
+    "DataPackVerifyInstalledWorker",
     "ConstituentsWorker", "FuturesImportWorker", "CrossSectionWorker",
     "ReadinessWorker", "QualityAuditWorker", "RepairWorker", "CalendarWorker",
     "StartupCheckWorker", "JobGuard", "RateGovernor",

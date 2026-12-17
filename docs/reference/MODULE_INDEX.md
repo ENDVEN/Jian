@@ -85,8 +85,8 @@ verified: auto
 | `data/market_db.py` | — | 3 | 298 |
 | `data/market_store.py` | 统一读门面（★2.05 / DATA-PLATFORM P1）。 | 1 | 50 |
 | `data/net_env.py` | 行情取数的**网络环境策略**（★v6.72）—— **地址族**与**代理指纹**两件事的唯一出处。 | 11 | 175 |
-| `data/pack_adapters.py` | 离线数据包 · 存储适配器（DATA-PACK DP1）。 | 14 | 199 |
-| `data/pack_build.py` | 离线数据包 · 构建（DATA-PACK DP1 拆件）。 | 4 | 259 |
+| `data/pack_adapters.py` | 离线数据包 · 存储适配器（DATA-PACK DP1）。 | 15 | 214 |
+| `data/pack_build.py` | 离线数据包 · 构建（DATA-PACK DP1 拆件）。 | 4 | 281 |
 | `data/pack_common.py` | 离线数据包 · 公共类型与小工具（DATA-PACK DP1 拆件）。 | 17 | 161 |
 | `data/pack_import.py` | 离线数据包 · 导入执行/备份回滚（DATA-PACK DP1 拆件）。 | 5 | 267 |
 | `data/pack_plan.py` | 离线数据包 · 导入计划（DATA-PACK DP1 拆件）。 | 3 | 196 |
@@ -150,7 +150,7 @@ verified: auto
 | `tests/ui_smoke/test_hub_context.py` | — | 3 | 51 |
 | `tests/ui_smoke/test_industry_pool_worker.py` | — | 1 | 20 |
 | `tests/ui_smoke/test_library_transfer_ui.py` | — | 4 | 102 |
-| `tests/ui_smoke/test_offline_pack_ui.py` | — | 2 | 189 |
+| `tests/ui_smoke/test_offline_pack_ui.py` | — | 2 | 236 |
 | `tests/ui_smoke/test_portfolio_etf.py` | — | 2 | 68 |
 | `tests/ui_smoke/test_scan_queue.py` | — | 2 | 49 |
 | `tests/ui_smoke/test_sweep_ux.py` | — | 1 | 238 |
@@ -165,7 +165,7 @@ verified: auto
 | `tests/unit/test_core_p0.py` | 纯函数单元测试（★2.04 / B1 测试分层第一层）。 | 4 | 91 |
 | `tests/unit/test_corporate_action.py` | — | 2 | 43 |
 | `tests/unit/test_daily_store.py` | — | 1 | 73 |
-| `tests/unit/test_data_pack.py` | — | 4 | 242 |
+| `tests/unit/test_data_pack.py` | — | 4 | 257 |
 | `tests/unit/test_db_isolation.py` | — | 1 | 51 |
 | `tests/unit/test_download_jobs.py` | — | 1 | 22 |
 | `tests/unit/test_download_resilience.py` | — | 4 | 80 |
@@ -213,7 +213,8 @@ verified: auto
 | `ui/dialogs/library_transfer.py` | 函数总库导出/导入窗口（V3 Porcelain & Cobalt + V2 居中窗口）。 | 4 | 700 |
 | `ui/dialogs/list_manager.py` | — | 1 | 43 |
 | `ui/dialogs/manual_entry.py` | — | 1 | 181 |
-| `ui/dialogs/offline_pack.py` | 离线数据包弹窗（DATA-PACK DP2）—— 导入预览/合并/覆盖/校验/回执 + 首次启动引导。 | 1 | 399 |
+| `ui/dialogs/offline_pack.py` | 离线数据包弹窗（DATA-PACK DP2）—— 导入预览/合并/覆盖/校验/回执 + 首次启动引导。 | 1 | 396 |
+| `ui/dialogs/offline_pack_export.py` | 离线数据包 · 导出本机数据弹窗（DATA-PACK DP3）。 | 1 | 350 |
 | `ui/dialogs/offline_pack_first.py` | 首次启动（空数据湖）二选一引导弹窗（DATA-PACK DP2）。 | 1 | 56 |
 | `ui/dialogs/portfolio_edit.py` | 🧺 组合「编辑成分」对话框（★1.87 补漏：**手工增删改成分**）。 | 1 | 478 |
 | `ui/dialogs/repair_preview.py` | 数据修复预演弹窗（P5 · 只读 UI）。 | 1 | 236 |
@@ -229,7 +230,7 @@ verified: auto
 | `ui/views/backtest_module.py` | 📐 市场回测 —— 模块容器（子页全部上线）： | 1 | 64 |
 | `ui/views/breadth_view.py` | 📊 M3「广度统计」—— 页面本体（§7-B1/B2 主案 STEP 5）。 | 1 | 330 |
 | `ui/views/dashboard.py` | — | 1 | 247 |
-| `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 1006 |
+| `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 1036 |
 | `ui/views/etf_flow.py` | 国家队跟踪（宽基 ETF 份额专题）· 页面（★2.30 / 按 design/2.30-etf-flow-ui 重设计）。 | 3 | 1471 |
 | `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 131 |
 | `ui/views/param_sweep.py` | 🧪 参数研究 —— 页面装配（§7-B15 SW-5/6/7 · 薄壳 · ★v6.86 视觉返工版）。 | 1 | 400 |
@@ -306,7 +307,7 @@ verified: auto
 | `ui/widgets/indicator_panes.py` | 行情页「内置副图」的内容构建（v6.8 从当时的 `ui/views/market.py` 搬出，SRP）。 | 2 | 36 |
 | `ui/widgets/kpi_card.py` | 小号 KPI 卡的**唯一实现**（★R1：从 `scan_result` 抽出来，给参数研究页共用）。 | 3 | 49 |
 | `ui/widgets/layer_model.py` | 配方库 / 图层的**单一真源**（v6.24 · §7-B8 R13/R5）—— **零 Qt、纯数据 + 纯规则**。 | 4 | 337 |
-| `ui/widgets/offline_pack_parts.py` | 离线数据包弹窗的纯展示件（DATA-PACK DP2）—— 不碰文件/线程，方便单测与复用。 | 9 | 131 |
+| `ui/widgets/offline_pack_parts.py` | 离线数据包弹窗的纯展示件（DATA-PACK DP2）—— 不碰文件/线程，方便单测与复用。 | 13 | 165 |
 | `ui/widgets/portfolio_changes.py` | 🧺 组合「调仓记录」的**列表渲染件**（★1.90 从富文本改成控件，用户 2026-10-28： | 4 | 189 |
 | `ui/widgets/portfolio_parts.py` | 🧺 组合页的**零件**（★1.90 从 `ui/views/portfolio_view.py` 拆出：那页已 1391 行）。 | 4 | 106 |
 | `ui/widgets/readiness_flow.py` | 「就绪度体检 + 补齐数据」的**两页共用控制器**（§7-B1/B2 主案 D6 · v6.39）。 | 5 | 531 |
@@ -350,16 +351,16 @@ verified: auto
 | `ui/widgets/watch_row_delegate.py` | 自选清单的**行绘制**（v6.24 · §7-B8 R15 / 2b 余项）：`名称 · 代码（右对齐）· 涨跌列`。 | 3 | 115 |
 | `ui/widgets/watch_sort_list.py` | 自选清单的**拖拽排序列表**（v6.24 · §7-B8 R15）—— 用"三道闸"防误触。 | 1 | 70 |
 | `ui/widgets/yearly_review.py` | — | 1 | 124 |
-| `ui/workers.py` | 全 app 的 QThread 门面（★2.04 / P2 拆件后只做再导出）。 | 0 | 64 |
+| `ui/workers.py` | 全 app 的 QThread 门面（★2.04 / P2 拆件后只做再导出）。 | 0 | 65 |
 | `ui/workers_backtest.py` | 回测 / 参数扫描 / 组合池化类 QThread（★2.04 / P2 拆件）。 | 3 | 150 |
 | `ui/workers_core.py` | 任务竞态守卫（★2.04 / P2 拆件）。 | 1 | 34 |
 | `ui/workers_download.py` | 批量下载 / 网络自检 / 缓存清理 / 更新检查类 QThread（★2.04 / P2 拆件）。 | 7 | 623 |
 | `ui/workers_etf_flow.py` | 宽基 ETF 份额专题 · 后台刷新线程（★2.30 / ETF-FLOW-TOPIC M1）。 | 3 | 91 |
 | `ui/workers_imports.py` | 期货交割单解析 worker（★2.04 / P2 拆件）。 | 1 | 28 |
-| `ui/workers_pack.py` | 离线数据包后台任务（DATA-PACK DP2）—— QThread 只允许出现在 ui/workers*.py。 | 3 | 80 |
+| `ui/workers_pack.py` | 离线数据包后台任务（DATA-PACK DP2/DP3）—— QThread 只允许出现在 ui/workers*.py。 | 4 | 140 |
 | `ui/workers_repair.py` | 数据修复 Worker（P5）。线程只做调度，闸门/备份/替换全在 data/repair.py。 | 1 | 34 |
 | `ui/workers_scan.py` | 扫描 / 成分股 / 就绪度 / 日历类 QThread（★2.04 / P2 拆件）。 | 8 | 241 |
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 348 个 .py 文件。
+> 共 349 个 .py 文件。

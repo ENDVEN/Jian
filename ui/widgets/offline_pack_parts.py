@@ -4,7 +4,9 @@ from __future__ import annotations
 
 __all__ = ["fmt_bytes", "installed_text", "pack_info_text", "asset_item_text",
            "plan_summary_data", "plan_summary_text", "import_receipt_text",
-           "verify_installed_text", "selected_asset_keys"]
+           "verify_installed_text", "selected_asset_keys",
+           "export_asset_text", "export_asset_tooltip",
+           "export_summary_text", "export_receipt_text"]
 
 
 def selected_asset_keys(asset_list) -> list:
@@ -148,3 +150,43 @@ def verify_installed_text(rep: dict) -> tuple:
             parts.append(f"{pid}：缺失 {len(info.get('missing') or [])} 个 · "
                          f"被改动 {len(info.get('changed') or [])} 个")
     return "；".join(parts), ok_all
+
+
+def export_asset_text(key: str, asset, stats: dict) -> str:
+    st = stats or {}
+    files = int(st.get("data_files") or 0)
+    if files <= 0:
+        detail = "本地无数据（跳过）"
+    else:
+        detail = f"{files} 个主文件 / {fmt_bytes(st.get('bytes', 0))}"
+    return f"{key} · {asset.display_name}  [{asset.publishable}]  {detail}"
+
+
+def export_asset_tooltip(asset) -> str:
+    return (f"来源：{' / '.join(asset.sources or ()) or '见备注'}\n"
+            f"口径：{asset.source_note}\n"
+            f"许可：{asset.license_note or '—'}\n"
+            f"合并策略：{asset.merge_policy} · 存储：{asset.storage}")
+
+
+def export_summary_text(keys, stats_by_key: dict) -> str:
+    keys = list(keys or [])
+    files = sum(int((stats_by_key.get(k) or {}).get("file_count") or 0)
+                for k in keys)
+    total = sum(int((stats_by_key.get(k) or {}).get("bytes") or 0)
+                for k in keys)
+    return (f"已选 {len(keys)} 个资产 · {files} 个文件 · {fmt_bytes(total)}；"
+            "只导出登记表白名单内的公共数据，不含私有/凭据/派生缓存。")
+
+
+def export_receipt_text(result: dict) -> str:
+    r = result or {}
+    m = r.get("manifest") or {}
+    files = sum(int((a or {}).get("file_count") or 0)
+                for a in (m.get("assets") or {}).values())
+    return (
+        f"导出完成：{r.get('out_path') or '—'}\n"
+        f"包 {m.get('pack_id')} · 版本 {m.get('pack_version')}（{m.get('pack_type')}）· "
+        f"{len(m.get('assets') or {})} 个资产 / {files} 个文件 / "
+        f"{fmt_bytes(r.get('bytes', 0))} · 数据截至 {m.get('data_cutoff') or '—'}\n"
+        f"SHA256：{r.get('sha256') or '—'}")

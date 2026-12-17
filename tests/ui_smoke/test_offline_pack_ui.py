@@ -144,9 +144,58 @@ class TestOfflinePackUI(unittest.TestCase):
         mw = (ROOT / "ui/main_window.py").read_text(encoding="utf-8")
         self.assertIn("离线数据包", dm)
         self.assertIn("_open_pack_dialog", dm)
+        self.assertIn("导出数据包", dm)
+        self.assertIn("_open_pack_export_dialog", dm)
         self.assertIn("FirstRunPackDialog", mw)
         self.assertIn("_maybe_startup_pack_or_daily", mw)
         self.assertIn("JIAN_PACK_PROMPT", mw)
+
+    def test_import_dialog_has_export_entry(self):
+        got = []
+        self.dialog.export_requested.connect(lambda: got.append(1))
+        self.assertEqual(self.dialog.btn_open_export.text(), "导出本机数据包…")
+        self.dialog.btn_open_export.click()
+        self.assertEqual(got, [1])
+
+    def test_export_dialog_builds_full_and_sampled_test_pack(self):
+        from ui.dialogs.offline_pack_export import OfflinePackExportDialog
+        dlg = OfflinePackExportDialog(roots=self.src)
+        try:
+            out = os.path.join(self.tmp.name, "ui_export.jianpack")
+            dlg.edit_out.setText(out)
+            self.assertTrue(dlg.btn_export.isEnabled())
+            self.assertFalse(dlg.edit_symbols.isEnabled())
+            got = []
+            dlg.exported.connect(lambda r: got.append(r))
+            dlg.btn_export.click()
+            self.assertTrue(self._wait(lambda: bool(got) and dlg._worker is None))
+            rep = got[0]
+            self.assertTrue(os.path.isfile(out))
+            self.assertEqual(len(rep["sha256"]), 64)
+            vr = dp.verify_pack(out)
+            self.assertTrue(vr.ok, vr.errors)
+            self.assertEqual(set(vr.manifest["assets"]),
+                             {"kline_daily", "trade_calendar"})
+            self.assertIn("导出完成", dlg.lbl_status.text())
+            self.assertIn(rep["sha256"], dlg.lbl_status.text())
+            self.assertTrue(dlg.btn_open_folder.isEnabled())
+            # test 包抽样：每资产最多 1 个主文件
+            dlg.radio_test.setChecked(True)
+            self.assertTrue(dlg.spin_limit.isEnabled())
+            dlg.spin_limit.setValue(1)
+            out2 = os.path.join(self.tmp.name, "ui_export_test.jianpack")
+            dlg.edit_out.setText(out2)
+            got2 = []
+            dlg.exported.connect(lambda r: got2.append(r))
+            dlg.btn_export.click()
+            self.assertTrue(self._wait(lambda: len(got2) >= 1 and dlg._worker is None))
+            vr2 = dp.verify_pack(out2)
+            self.assertTrue(vr2.ok, vr2.errors)
+            self.assertEqual(vr2.manifest["pack_type"], "test")
+            self.assertEqual(vr2.manifest["assets"]["kline_daily"]["file_count"], 1)
+        finally:
+            dlg.shutdown()
+            dlg.close()
 
     def test_first_run_prompt_logic_marks_dismissed_and_dispatches(self):
         from unittest import mock

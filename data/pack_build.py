@@ -11,8 +11,8 @@ from datetime import datetime
 
 from data import pack_adapters as ad
 from data.pack_common import (
-    PackError, _ID_RE, _app_version, _now, _read_bytes, _sha256_bytes,
-    _sidecar_base,
+    PackCancelled, PackError, _ID_RE, _app_version, _now, _read_bytes,
+    _sha256_bytes, _sidecar_base,
 )
 from data.pack_registry import (
     PACK_FORMAT, PACK_SCHEMA, PACK_SUFFIX, PackRegistryError, asset_for,
@@ -27,9 +27,24 @@ def build_pack(out_path: str, *, asset_keys=None, roots: ad.PackRoots = None,
                pack_type: str = "full", pack_id: str = "jian-market",
                pack_version: str = None, symbols=None, limit_symbols: int = 0,
                source_notes: dict = None, generated_at: str = None,
-               overwrite: bool = False, progress_cb=None) -> dict:
-    """构建 `.jianpack`（zip）。返回 manifest dict。"""
+               overwrite: bool = False, progress_cb=None,
+               should_stop=None) -> dict:
+    """构建 `.jianpack`（zip）。返回 manifest dict；可取消（临时文件清理，不破坏旧输出）。"""
     roots = roots or ad.PackRoots.default()
+
+    def _stop_requested() -> bool:
+        try:
+            return bool(should_stop and should_stop())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _progress(done: int, total: int, msg: str) -> None:
+        if not progress_cb:
+            return
+        try:
+            progress_cb(int(done), int(total), str(msg))
+        except Exception:  # noqa: BLE001
+            pass
     if pack_type not in ("full", "test"):
         raise PackError(f"pack_type 只能是 full / test: {pack_type!r}")
     pack_id = str(pack_id or "").strip()
@@ -62,6 +77,8 @@ def build_pack(out_path: str, *, asset_keys=None, roots: ad.PackRoots = None,
     cutoff = ""
     total_files_all = 0
     for key in keys:
+        if _stop_requested():
+            raise PackCancelled("构建已取消")
         try:
             asset = asset_for(key)
         except PackRegistryError as e:
@@ -98,6 +115,8 @@ def build_pack(out_path: str, *, asset_keys=None, roots: ad.PackRoots = None,
         asset_bytes = 0
         skipped_bad = 0
         for u in selected:
+            if _stop_requested():
+                raise PackCancelled("构建已取消")
             try:
                 data = _read_bytes(u.abs_path)
             except OSError as e:
@@ -185,11 +204,7 @@ def build_pack(out_path: str, *, asset_keys=None, roots: ad.PackRoots = None,
             compress = (zipfile.ZIP_STORED if e["path"].lower().endswith(".parquet")
                         else zipfile.ZIP_DEFLATED)
             zip_items.append((e["pack_path"], src, e["sha256"], int(e["bytes"]), compress))
-        if progress_cb:
-            try:
-                progress_cb(0, max(1, total_files_all), f"已扫描 {key}")
-            except Exception:  # noqa: BLE001
-                pass
+        _progress(0, 0, f"已扫描 {asset.display_name}（{len(files_entries)} 个文件）")
     if not manifest_assets:
         raise PackError("没有可打包的数据（所选资产在本地均为空或文件均不可用）")
 
@@ -206,7 +221,7 @@ def build_pack(out_path: str, *, asset_keys=None, roots: ad.PackRoots = None,
         "private_data": False,
         "base_pack_id": None,
         "parts": [],
-        "notes": f"Jian 离线数据包（{pack_type}）；由 scripts/build_data_pack.py 生成",
+        "notes": f"Jian 离线数据包（{pack_type}）；由离线数据包导出工具生成",
         "assets": manifest_assets,
     }
     sources_md = _render_sources_md(manifest)
@@ -222,12 +237,21 @@ def build_pack(out_path: str, *, asset_keys=None, roots: ad.PackRoots = None,
                         compress_type=zipfile.ZIP_DEFLATED)
             zf.writestr("SOURCES.md", sources_md, compress_type=zipfile.ZIP_DEFLATED)
             zf.writestr("LICENSE.txt", license_txt, compress_type=zipfile.ZIP_DEFLATED)
-            for pack_path, src, sha, size, compress in sorted(zip_items, key=lambda x: x[0]):
+            ordered = sorted(zip_items, key=lambda x: x[0])
+            total_zip = max(1, len(ordered))
+            for i, (pack_path, src, sha, size, compress) in enumerate(ordered):
+                if _stop_requested():
+                    raise PackCancelled("构建已取消")
                 data = _read_bytes(src)
                 if len(data) != size or _sha256_bytes(data) != sha:
                     raise PackError(f"构建期间源文件发生变化（请重试）: {src}")
                 zf.writestr(pack_path, data, compress_type=compress)
+                if i == 0 or i % 20 == 0 or i + 1 == total_zip:
+                    _progress(i + 1, total_zip, f"写入包内文件 {i + 1}/{total_zip}")
+        if _stop_requested():
+            raise PackCancelled("构建已取消")
         os.replace(tmp_path, out_path)
+        _progress(len(zip_items), max(1, len(zip_items)), "构建完成")
     except Exception:
         try:
             if os.path.exists(tmp_path):

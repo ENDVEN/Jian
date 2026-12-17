@@ -169,7 +169,9 @@ macOS 专有名 `-apple-system`（主窗口 + 导入交割单 + 列表管理 + `
    - 首次启动且数据湖为空时，会弹二选一：**导入离线数据包 / 在线下载 / 以后再说**（只提示去项目 GitHub Releases 页面下载，不显示网址；"以后再说"会记住，不反复弹）。
    - 导入只做本地复制：公共行情/参考数据写入既有 `data_lake/` 分区与公共 JSON；**绝不触碰** `portfolios.json` / `preferences.json` / `jian_trades.db` / `em_cookie.json` 等用户私有文件。
    - 包内不包含可重建派生缓存（`catalog.sqlite` / `snapshots` / `index_regimes.json` 等），导入后由软件按需重建。
-2. **维护者构建**（发布前）：
+2. **维护者构建**（发布前，两种方式）：
+   - **界面导出（推荐）**：打开「🗄 数据管理 → 📤 导出数据包」（或「📦 离线数据包」弹窗里「导出本机数据包…」）→ 勾选本地有数据的公共资产 → 选「正式包 full」或「测试包 test」（test 可设每资产前 N 个主文件 / 指定标的）→ 选输出路径（默认 `USER_DATA_DIR/exports/jian-market-<日期>.jianpack`）→「开始导出」（后台构建、可取消；不会改本机数据）→ 回执里复制 SHA256 与体积用于发布登记。
+   - **命令行**：
    ```text
    py scripts/build_data_pack.py --list
    py scripts/build_data_pack.py --pack-type full --pack-id jian-market --pack-version 2026Q4 --out dist/jian-market-2026Q4.jianpack

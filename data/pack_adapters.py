@@ -21,6 +21,7 @@ __all__ = [
     "PackRoots", "AssetUnit", "asset_folder", "local_target_path", "pack_path_for",
     "is_ignored_name", "iter_local_units", "list_data_files", "list_clearable_files",
     "inspect_parquet", "validate_contract", "validate_json_bytes",
+    "local_asset_summary",
 ]
 
 
@@ -141,6 +142,22 @@ def iter_local_units(asset, roots: PackRoots) -> list[AssetUnit]:
 
 def list_data_files(asset, roots: PackRoots) -> list[AssetUnit]:
     return [u for u in iter_local_units(asset, roots) if u.kind == "data"]
+
+
+def local_asset_summary(asset, roots: PackRoots) -> dict:
+    """导出界面用：本机已有主文件数 / 含 sidecar 总文件数 / 总体积（不读 footer）。"""
+    units = iter_local_units(asset, roots)
+    total = 0
+    for u in units:
+        try:
+            total += os.path.getsize(u.abs_path)
+        except OSError:
+            pass
+    return {
+        "data_files": sum(1 for u in units if u.kind == "data"),
+        "file_count": len(units),
+        "bytes": total,
+    }
 
 
 def list_clearable_files(asset, roots: PackRoots) -> list[AssetUnit]:

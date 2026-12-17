@@ -8,9 +8,12 @@ from unittest.mock import patch
 
 import pandas as pd
 
+from config import settings
 from data import data_pack as dp
 from data import pack_adapters as ad
 from data.pack_registry import PackRegistryError, asset_for, resolve_asset_keys
+
+APP_VERSION = str(settings.APP_VERSION)
 
 
 def _bars(days, start_close=10.0):
@@ -99,7 +102,7 @@ class TestDataPackCore(unittest.TestCase):
             names = set(zf.namelist())
         self.assertNotIn("aux/portfolios.json", names)
         self.assertTrue({"manifest.json", "SOURCES.md", "LICENSE.txt"} <= names)
-        rep = dp.verify_pack(self.out, app_version="2.38")
+        rep = dp.verify_pack(self.out, app_version=APP_VERSION)
         self.assertTrue(rep.ok, rep.errors)
         self.assertEqual(set(rep.assets), {"kline_daily", "etf_daily", "trade_calendar"})
         self.assertTrue(all(a["compatible"] for a in rep.assets.values()))
@@ -116,7 +119,7 @@ class TestDataPackCore(unittest.TestCase):
                 if info.filename == "lake/kline/daily/000001.parquet":
                     data = data + b"\x00"
                 zout.writestr(info.filename, data)
-        rep = dp.verify_pack(tampered, app_version="2.38")
+        rep = dp.verify_pack(tampered, app_version=APP_VERSION)
         self.assertFalse(rep.ok)
         self.assertTrue(any("清单不符" in e or "哈希" in e for e in rep.errors))
         extra = os.path.join(self.tmp.name, "extra.jianpack")
@@ -124,7 +127,7 @@ class TestDataPackCore(unittest.TestCase):
             for info in zin.infolist():
                 zout.writestr(info.filename, zin.read(info.filename))
             zout.writestr("portfolios.json", b'{"private": true}')
-        rep2 = dp.verify_pack(extra, app_version="2.38")
+        rep2 = dp.verify_pack(extra, app_version=APP_VERSION)
         self.assertFalse(rep2.ok)
         self.assertTrue(any("未登记文件" in e for e in rep2.errors))
 
@@ -134,9 +137,9 @@ class TestDataPackCore(unittest.TestCase):
         roots2 = ad.PackRoots.for_user(target)
         os.makedirs(roots2.user_data_dir, exist_ok=True)
         # 默认合并：空目录全部新增
-        plan = dp.plan_import(self.out, roots=roots2, mode="merge", app_version="2.38")
+        plan = dp.plan_import(self.out, roots=roots2, mode="merge", app_version=APP_VERSION)
         self.assertEqual(plan.counts()["new"], 5)       # 2 kline + parquet+meta + calendar
-        rep = dp.import_pack(self.out, roots=roots2, mode="merge", app_version="2.38")
+        rep = dp.import_pack(self.out, roots=roots2, mode="merge", app_version=APP_VERSION)
         self.assertTrue(rep["ok"])
         self.assertEqual(rep["new_files"], 5)
         self.assertEqual(rep["updated_files"], 0)
@@ -150,7 +153,7 @@ class TestDataPackCore(unittest.TestCase):
         self.assertEqual(st["active_pack_id"], "jian-market")
         self.assertEqual(st["latest"]["pack_version"], "t1")
         # 幂等：第二次导入全部 same
-        rep2 = dp.import_pack(self.out, roots=roots2, mode="merge", app_version="2.38")
+        rep2 = dp.import_pack(self.out, roots=roots2, mode="merge", app_version=APP_VERSION)
         self.assertEqual(rep2["new_files"], 0)
         self.assertEqual(rep2["updated_files"], 0)
         self.assertEqual(rep2["skipped_same"], 5)
@@ -158,14 +161,14 @@ class TestDataPackCore(unittest.TestCase):
         local_path = os.path.join(roots2.lake_root, "kline", "daily", "000001.parquet")
         newer = _bars(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-08"])
         newer.to_parquet(local_path, index=False)
-        plan2 = dp.plan_import(self.out, roots=roots2, mode="merge", app_version="2.38")
+        plan2 = dp.plan_import(self.out, roots=roots2, mode="merge", app_version=APP_VERSION)
         item = [i for i in plan2.items if i.asset_key == "kline_daily"
                 and i.path == "000001.parquet"][0]
         self.assertEqual(item.status, "keep_local")
         # 本地较旧（缺 01-04）⇒ 旧则更新 + 备份旧文件
         older = _bars(["2024-01-02", "2024-01-03"])
         older.to_parquet(local_path, index=False)
-        rep3 = dp.import_pack(self.out, roots=roots2, mode="merge", app_version="2.38")
+        rep3 = dp.import_pack(self.out, roots=roots2, mode="merge", app_version=APP_VERSION)
         self.assertEqual(rep3["updated_files"], 1)
         self.assertTrue(rep3["backup_dir"])
         got = pd.read_parquet(local_path)
@@ -176,7 +179,7 @@ class TestDataPackCore(unittest.TestCase):
         cal = os.path.join(roots2.user_data_dir, "trade_calendar.json")
         with open(cal, "w", encoding="utf-8") as f:
             json.dump({"mine": True}, f)
-        plan3 = dp.plan_import(self.out, roots=roots2, mode="merge", app_version="2.38")
+        plan3 = dp.plan_import(self.out, roots=roots2, mode="merge", app_version=APP_VERSION)
         citem = [i for i in plan3.items if i.asset_key == "trade_calendar"][0]
         self.assertEqual(citem.status, "keep_local")
 
@@ -185,17 +188,17 @@ class TestDataPackCore(unittest.TestCase):
         target = os.path.join(self.tmp.name, "ow_user")
         roots2 = ad.PackRoots.for_user(target)
         os.makedirs(roots2.user_data_dir, exist_ok=True)
-        dp.import_pack(self.out, roots=roots2, mode="merge", app_version="2.38")
+        dp.import_pack(self.out, roots=roots2, mode="merge", app_version=APP_VERSION)
         folder = os.path.join(roots2.lake_root, "kline", "daily")
         # 本地多一个包内没有的文件 + 把 000001 改坏
         pd.DataFrame({"x": [1]}).to_parquet(os.path.join(folder, "999999.parquet"), index=False)
         with open(os.path.join(folder, "000001.parquet"), "wb") as f:
             f.write(b"broken")
-        plan = dp.plan_import(self.out, roots=roots2, mode="overwrite", app_version="2.38")
+        plan = dp.plan_import(self.out, roots=roots2, mode="overwrite", app_version=APP_VERSION)
         self.assertEqual(plan.assets["kline_daily"]["clear_files"], 3)
         self.assertEqual([e["path"] for e in plan.assets["kline_daily"]["removed_extra"]],
                          ["999999.parquet"])
-        rep = dp.import_pack(self.out, roots=roots2, mode="overwrite", app_version="2.38")
+        rep = dp.import_pack(self.out, roots=roots2, mode="overwrite", app_version=APP_VERSION)
         self.assertTrue(rep["ok"])
         self.assertEqual(rep["removed_files"], 1)
         self.assertFalse(os.path.exists(os.path.join(folder, "999999.parquet")))
@@ -224,7 +227,7 @@ class TestDataPackCore(unittest.TestCase):
             return calls["n"] > 1          # 写完第一只后请求取消
 
         with self.assertRaises(dp.PackCancelled):
-            dp.import_pack(self.out, roots=roots2, mode="merge", app_version="2.38",
+            dp.import_pack(self.out, roots=roots2, mode="merge", app_version=APP_VERSION,
                            should_stop=stop)
         self.assertEqual(Path(folder, "000001.parquet").read_bytes(), before_1)
         self.assertEqual(Path(folder, "600000.parquet").read_bytes(), before_2)
@@ -237,7 +240,7 @@ class TestDataPackCore(unittest.TestCase):
         target = os.path.join(self.tmp.name, "vi_user")
         roots2 = ad.PackRoots.for_user(target)
         os.makedirs(roots2.user_data_dir, exist_ok=True)
-        dp.import_pack(self.out, roots=roots2, mode="merge", app_version="2.38")
+        dp.import_pack(self.out, roots=roots2, mode="merge", app_version=APP_VERSION)
         rep = dp.verify_installed(roots2)
         self.assertTrue(rep["ok"])
         p = os.path.join(roots2.lake_root, "kline", "daily", "000001.parquet")
@@ -253,12 +256,28 @@ class TestDataPackCore(unittest.TestCase):
 
     def test_inspect_pack_and_version_gate(self):
         self._build(["kline_daily"])
-        res = dp.inspect_pack(self.out, roots=self.roots, mode="merge", app_version="2.38")
+        res = dp.inspect_pack(self.out, roots=self.roots, mode="merge", app_version=APP_VERSION)
         self.assertTrue(res["verify"]["ok"])
         self.assertEqual(res["plan"]["counts"]["same"], 2)
         rep_low = dp.verify_pack(self.out, app_version="1.0")
         self.assertFalse(rep_low.ok)
         self.assertTrue(any("更高版本" in e for e in rep_low.errors))
+
+    def test_build_cancel_cleanup_and_keeps_old_output_absent(self):
+        out2 = os.path.join(self.tmp.name, "cancel_build.jianpack")
+        calls = {"n": 0}
+
+        def stop():
+            calls["n"] += 1
+            return calls["n"] > 2
+
+        with self.assertRaises(dp.PackCancelled):
+            dp.build_pack(out2, asset_keys=["kline_daily"], roots=self.roots,
+                          pack_type="test", overwrite=True, should_stop=stop)
+        self.assertFalse(os.path.exists(out2))
+        leftovers = [f for f in os.listdir(self.tmp.name)
+                     if f.startswith(".pack_build_")]
+        self.assertEqual(leftovers, [])
 
 
 if __name__ == "__main__":

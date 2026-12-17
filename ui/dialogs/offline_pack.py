@@ -35,6 +35,7 @@ _PRIMARY_QSS = ("QPushButton { background:#1976D2; color:white; font-weight:bold
 class OfflinePackDialog(QDialog):
     """离线数据包：安装状态 / 选择包 / 预览差异 / 默认合并或覆盖所选分区 / 进度回执。"""
     imported = pyqtSignal(object)
+    export_requested = pyqtSignal()
 
     def __init__(self, parent=None, *, roots: PackRoots = None):
         super().__init__(parent)
@@ -54,7 +55,6 @@ class OfflinePackDialog(QDialog):
         self._build_ui()
         self._refresh_installed()
 
-    # ---------------- UI ----------------
     def _build_ui(self):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 14)
@@ -69,7 +69,6 @@ class OfflinePackDialog(QDialog):
         intro.setStyleSheet("font-size:12.5px; color:#5B6472;")
         root.addWidget(intro)
 
-        # 已安装状态卡
         st_card = QFrame()
         st_card.setStyleSheet(_CARD_QSS)
         st_lay = QHBoxLayout(st_card)
@@ -86,7 +85,6 @@ class OfflinePackDialog(QDialog):
         st_lay.addWidget(self.btn_verify)
         root.addWidget(st_card)
 
-        # 选择数据包
         pick = QHBoxLayout()
         self.btn_choose = QPushButton("选择离线数据包…")
         self.btn_choose.setStyleSheet(FLAT_QSS_WIDE)
@@ -97,13 +95,18 @@ class OfflinePackDialog(QDialog):
         self.lbl_file.setStyleSheet("font-size:12.5px; color:#5B6472;")
         self.lbl_file.setWordWrap(True)
         pick.addWidget(self.lbl_file, 1)
+        self.btn_open_export = QPushButton("导出本机数据包…")
+        self.btn_open_export.setStyleSheet(FLAT_QSS_WIDE)
+        self.btn_open_export.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_open_export.setToolTip("把本机数据湖的公共数据导出为 .jianpack（可选资产 / 测试抽样）")
+        self.btn_open_export.clicked.connect(self.export_requested.emit)
+        pick.addWidget(self.btn_open_export)
         root.addLayout(pick)
         self.lbl_pack_info = QLabel("")
         self.lbl_pack_info.setWordWrap(True)
         self.lbl_pack_info.setStyleSheet("font-size:12.5px; color:#1F2430;")
         root.addWidget(self.lbl_pack_info)
 
-        # 资产清单（可勾选）
         self.asset_list = QListWidget()
         self.asset_list.setStyleSheet(
             "QListWidget { font-size:12.5px; border:1px solid #E4E9F0; border-radius:8px; }"
@@ -112,7 +115,6 @@ class OfflinePackDialog(QDialog):
         self.asset_list.itemChanged.connect(self._on_asset_changed)
         root.addWidget(self.asset_list, 1)
 
-        # 导入方式
         mode_row = QHBoxLayout()
         self.radio_merge = QRadioButton("默认合并：缺则补 · 旧则更新 · 不删本地自有")
         self.radio_merge.setChecked(True)
@@ -163,7 +165,6 @@ class OfflinePackDialog(QDialog):
         btns.addWidget(self.btn_close)
         root.addLayout(btns)
 
-    # ---------------- 状态 ----------------
     def _refresh_installed(self):
         st = installed_status(self._roots)
         self.lbl_installed.setText(installed_text(st))
@@ -175,8 +176,8 @@ class OfflinePackDialog(QDialog):
     def _set_busy(self, busy: bool, kind: str = ""):
         self._busy = bool(busy)
         self._worker_kind = str(kind or "") if busy else ""
-        for w in (self.btn_choose, self.btn_verify, self.asset_list,
-                  self.radio_merge, self.radio_overwrite):
+        for w in (self.btn_choose, self.btn_open_export, self.btn_verify,
+                  self.asset_list, self.radio_merge, self.radio_overwrite):
             w.setEnabled(not busy)
         self.btn_import.setEnabled((not busy) and bool(selected_asset_keys(self.asset_list))
                                    and bool(self._verify and self._verify.get("ok")))
@@ -188,7 +189,6 @@ class OfflinePackDialog(QDialog):
         elif not busy:
             self.progress.hide()
 
-    # ---------------- 选择 / 校验预览 ----------------
     def _choose_pack(self):
         if self._worker is not None:
             return
@@ -315,7 +315,6 @@ class OfflinePackDialog(QDialog):
         self.lbl_plan.setText("正在重新计算导入计划…")
         self._start_inspect()
 
-    # ---------------- 导入 ----------------
     def _start_import(self):
         if not self._pack_path or self._worker is not None:
             return
@@ -380,7 +379,6 @@ class OfflinePackDialog(QDialog):
             w.cancel()
             self.lbl_status.setText("正在取消并回滚已写入文件…")
 
-    # ---------------- 校验已安装 ----------------
     def _start_verify_installed(self):
         if self._worker is not None:
             return
@@ -409,7 +407,6 @@ class OfflinePackDialog(QDialog):
         self.lbl_status.setStyleSheet("font-size:12.5px; color:#C62828;")
         self.lbl_status.setText("校验已安装文件失败：" + str(msg))
 
-    # ---------------- 线程收尾 ----------------
     def _on_worker_finished(self):
         w = self.sender()
         if w is not None and w is self._worker:

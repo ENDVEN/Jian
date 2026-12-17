@@ -15,7 +15,7 @@ verified: 2026-12-17
 > **用户 2026-12-16 逐条拍板**：① 托管暂只走 **GitHub Releases**（用户少，不搞复杂正式渠道）；② 包范围要**二次选择**：软件对可发布数据做细化标注，发包人自己勾选哪些能进包，先小范围测试再全量，避免把不可分发的数据带出去；③ 数据来源来者不拒，但**打包时必须备注来源说明**，需排除的源不打包；**导入只校验接口/完整性/未被篡改，不做合规检测**；④ 更新暂定**季度大更新**；⑤ 导入默认“缺则补 + 旧则更新”，另加**覆盖所选分区**选项；⑥ 首版**只做导入复制**；⑦ 首次启动空数据湖可弹**二选一**（导入离线包 / 在线下载），保留“以后再说”，且只告知用户去 GitHub Releases 下载、**不直接给网址**；⑧ 界面统一叫 **「离线数据包」**。
 > **排期（用户 2026-12-16）**：先做 ETF-FLOW-TOPIC，DATA-PACK 后面再做。
 >
-> **实施状态（2026-12-17 · 2.39 已提交，待验收）**：DP0 / DP1 / DP2 **已完成**（核心构建/校验/计划/导入/回滚 + 数据管理页「离线数据包」弹窗 + 首次启动二选一 + CLI + 单元/UI 测试）；DP3 仅剩**人工上传 GitHub Releases 并把条目补进 `data/packs/index.json`**（仓库内已留小索引骨架）。按 2026-12-17 方案评审落地的"注册表 + 存储适配器"扩展架构见 §8。
+> **实施状态（2026-12-17 · 2.39 + 2.40）**：DP0 / DP1 / DP2 **已完成并提交 2.39**；**导出界面**（数据管理页「📤 导出数据包」/ 导入弹窗「导出本机数据包…」→ `OfflinePackExportDialog` + `DataPackBuildWorker`）已提交 2.40（待验收）；DP3 仅剩**人工上传 GitHub Releases 并把条目补进 `data/packs/index.json`**（仓库内已留小索引骨架）。按 2026-12-17 方案评审落地的"注册表 + 存储适配器"扩展架构见 §8。
 
 ---
 
@@ -205,9 +205,10 @@ pack.jianpack (zip)
 | `data/pack_state.py` | `data_pack_state.json` / `data_pack_installed/<id>/manifest.json` / `data_pack_backups/` 原子读写与清理 |
 | `data/data_pack.py` | 统一门面（原有 import 路径不变）+ `verify_installed` / `lake_is_empty` |
 | `scripts/build_data_pack.py` | 构建 CLI：`--list` / `--assets`（含 `all`）/ `--pack-type` / `--limit-symbols` / `--symbols` / `--source-note KEY=...` / `--out` / `--user-data-dir` / `--force` |
-| `ui/workers_pack.py` + `ui/workers.py` | `DataPackInspectWorker` / `DataPackImportWorker`（可取消回滚）/ `DataPackVerifyInstalledWorker` |
-| `ui/dialogs/offline_pack.py` + `_first.py` + `ui/widgets/offline_pack_parts.py` | 「离线数据包」弹窗（状态卡/选择包/资产勾选/合并 or 覆盖/预览/进度/回执/校验完整性）+ 首次启动二选一引导（不显示网址） |
-| `ui/views/data_manager.py` + `ui/main_window.py` | 数据管理页「📦 离线数据包」入口；启动空数据湖引导（`JIAN_AUTO_DAILY=0` 或 `JIAN_PACK_PROMPT=0` 可关） |
+| `ui/workers_pack.py` + `ui/workers.py` | `DataPackInspectWorker` / `DataPackImportWorker`（可取消回滚）/ `DataPackVerifyInstalledWorker` / `DataPackBuildWorker`（构建导出，可取消清理临时文件并计算输出 SHA256） |
+| `ui/dialogs/offline_pack.py` + `_first.py` + `ui/widgets/offline_pack_parts.py` | 「离线数据包」导入弹窗（状态卡/选择包/资产勾选/合并 or 覆盖/预览/进度/回执/校验完整性/导出入口）+ 首次启动二选一引导（不显示网址） |
+| `ui/dialogs/offline_pack_export.py` | 「导出离线数据包」弹窗：勾选本地有数据的公共资产（默认勾选见登记表，空资产不可选）、full/test 类型、test 每资产前 N 个主文件或按标的抽样、输出路径（默认 `USER_DATA_DIR/exports/jian-market-<日期>.jianpack`）、后台构建进度/取消、回执含路径/体积/资产数/SHA256 与「打开所在文件夹」 |
+| `ui/views/data_manager.py` + `ui/main_window.py` | 数据管理页「📦 离线数据包」+「📤 导出数据包」入口；启动空数据湖引导（`JIAN_AUTO_DAILY=0` 或 `JIAN_PACK_PROMPT=0` 可关） |
 
 ### 8.2 DP0 实测（本机真实数据湖 → 临时目录，未写用户库）
 
@@ -219,14 +220,14 @@ pack.jianpack (zip)
 
 ### 8.3 验收记录
 
-- `tests/unit/test_data_pack.py`：7 条（构建/校验/篡改/私有拒绝/合并语义/覆盖备份/取消回滚/已安装校验/版本闸门）；
-- `tests/ui_smoke/test_offline_pack_ui.py`：5 条（预览→导入→校验完整流程、覆盖模式确认取消、首次启动文案无网址、首次启动逻辑/记住不再弹/导入分支、接线源码级检查）；
-- 回归：unit 296/0、integration 3/0、ui_smoke 49/0、smoke_chart 1080/0、smoke_pages_overlay 1291/1（唯一失败仍为本机 `000004.parquet` 环境断言）。
+- `tests/unit/test_data_pack.py`：8 条（构建/校验/篡改/私有拒绝/合并语义/覆盖备份/导入取消回滚/已安装校验/版本闸门/构建取消清理）；
+- `tests/ui_smoke/test_offline_pack_ui.py`：7 条（预览→导入→校验完整流程、覆盖模式确认取消、首次启动文案无网址、首次启动逻辑/记住不再弹/导入分支、导入弹窗导出入口、导出界面 full/test 抽样、接线源码级检查）；
+- 回归：unit 297/0、integration 3/0、ui_smoke 51/0、smoke_chart 1080/0、smoke_pages_overlay 1291/1（唯一失败仍为本机 `000004.parquet` 环境断言）。
 
 ### 8.4 DP3 余项（人工）
 
-1. 用 `py scripts/build_data_pack.py --pack-type full --pack-id jian-market --pack-version 2026Q4 --out <path>` 产出正式包；
+1. 产出正式包：**界面**打开「🗄 数据管理 → 📤 导出数据包」（或离线数据包弹窗「导出本机数据包…」）→ 选资产/输出路径（默认 `USER_DATA_DIR/exports/`）→「开始导出」，回执复制 SHA256；或 **CLI** 用 `py scripts/build_data_pack.py --pack-type full --pack-id jian-market --pack-version 2026Q4 --out <path>`（test 包可用 `--limit-symbols`/`--symbols`）；
 2. 上传 GitHub Releases 资产；
 3. 把包条目（`pack_id/pack_version/pack_type/released_at/data_cutoff/min_app_version/asset_name/url/sha256/bytes`）补进 `data/packs/index.json`；
-4. 用户按 `docs/reference/SETUP.md` §7 的「离线数据包」步骤使用。
+4. 用户按 `docs/reference/SETUP.md` §7 的「离线数据包」步骤导入使用。
 

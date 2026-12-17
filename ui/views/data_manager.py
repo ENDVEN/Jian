@@ -126,6 +126,7 @@ class DataManagerView(QWidget):
         self._repair_zone = ""
         self._fund_worker = None
         self._pack_dialog = None          # 离线数据包弹窗（懒建，复用）
+        self._pack_export_dialog = None   # 导出离线数据包弹窗（懒建，复用）
         # ★v1.43 / §7-B11：批量下载不再在本页开线程 —— 任务归主窗口的队列，
         #   本页只是它的一个发起方 + 一个"跑完刷新清单"的订阅者。
         self._bulk_dialog = None          # 非模态 ⇒ 复用同一个实例，不堆窗口
@@ -184,6 +185,15 @@ class DataManagerView(QWidget):
             "也可覆盖所选分区（先备份再替换）。")
         self.btn_pack.clicked.connect(self._open_pack_dialog)
         head.addWidget(self.btn_pack)
+
+        self.btn_pack_export = QPushButton("📤 导出数据包")
+        self.btn_pack_export.setStyleSheet(FLAT_QSS_WIDE)
+        self.btn_pack_export.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_pack_export.setToolTip(
+            "把本机公共数据导出为离线数据包（.jianpack）：可选资产、full/test 抽样、"
+            "自动生成来源说明与 SHA256；可拷给另一台机器导入或上传 Releases。")
+        self.btn_pack_export.clicked.connect(self._open_pack_export_dialog)
+        head.addWidget(self.btn_pack_export)
 
         self.btn_bulk = QPushButton("⬇ 批量预下载…")
         self.btn_bulk.setStyleSheet(
@@ -443,6 +453,8 @@ class DataManagerView(QWidget):
             self._scan_worker.cancel()
         if getattr(self, "_pack_dialog", None) is not None:
             self._pack_dialog.shutdown()
+        if getattr(self, "_pack_export_dialog", None) is not None:
+            self._pack_export_dialog.shutdown()
 
     # ==========================================
     # 离线数据包（DATA-PACK DP2）
@@ -454,6 +466,7 @@ class DataManagerView(QWidget):
             self._pack_dialog = OfflinePackDialog(self.main_win,
                                                   roots=PackRoots.default())
             self._pack_dialog.imported.connect(self._on_pack_imported)
+            self._pack_dialog.export_requested.connect(self._open_pack_export_dialog)
         self._pack_dialog._refresh_installed()
         self._pack_dialog.show()
         self._pack_dialog.raise_()
@@ -467,6 +480,26 @@ class DataManagerView(QWidget):
             f"离线数据包导入完成：新增 {rep.get('new_files', 0)} · "
             f"更新 {rep.get('updated_files', 0)} · 跳过相同 {rep.get('skipped_same', 0)} · "
             f"保留本地 {rep.get('kept_local', 0)}")
+
+    def _open_pack_export_dialog(self):
+        if self._pack_export_dialog is None:
+            from data.pack_adapters import PackRoots
+            from ui.dialogs.offline_pack_export import OfflinePackExportDialog
+            self._pack_export_dialog = OfflinePackExportDialog(
+                self.main_win, roots=PackRoots.default())
+            self._pack_export_dialog.exported.connect(self._on_pack_exported)
+        self._pack_export_dialog.show()
+        self._pack_export_dialog.raise_()
+        self._pack_export_dialog.activateWindow()
+
+    def _on_pack_exported(self, result: dict):
+        rep = result or {}
+        manifest = rep.get("manifest") or {}
+        out = str(rep.get("out_path") or "")
+        self.lbl_status.setText(
+            f"离线数据包已导出：{Path(out).name or out} · "
+            f"{manifest.get('pack_id')} {manifest.get('pack_version')} · "
+            f"{len(manifest.get('assets') or {})} 个资产")
 
     def _on_scanned(self, zone: str, items: list):
         # 【竞态防护】快速切换分区时，迟到的旧扫描结果必须丢弃
