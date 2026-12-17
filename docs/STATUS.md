@@ -17,15 +17,15 @@ verified: 2026-12-17
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.43**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.43 指数估值主列表 自选ETF适配 页签版式修复` |
+| 版本 | **2.44**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.44 指数估值阶段A 打开即用 自动更新 历史状态条` |
 | 推送 | ⬜ 本版已提交、待推送 |
-| 工作区 | ✅ 无未提交改动（2.43 已纳入：**指数估值主列表 + 数据层** —— `index_registry` 190 只 / `index_valuation_feed` / `index_valuation_service` / `core/index_valuation`；交易系统子分类「指数估值」Qt 主列表（动态分位着色、口径弹窗、详情占位、真实 Provider 刷新落盘）；自选 ETF 适配（`desk_watch`/`desk_data`）；**页签版式修复**（交易系统/市场回测去掉顶部空白 + 隐藏 QTabBar 基线“方框”）；unit 332 / integration 3 / ui_smoke 74 全绿） |
+| 工作区 | ✅ 无未提交改动（2.44 已纳入：**指数估值阶段 A 数据底座加固** —— 快照 meta 状态（ok/stale/failed/missing）/失败有限重试/自动更新到期判定；`data/index_valuation_history.py` + `index_valuation_history` 分区（每日幂等追加 + 10 年历史回填 + `scripts/backfill_index_valuation_history.py`）；`ProviderChain` 多源框架；UI 打开即用 + 来源/状态 chip + 非阻塞状态条；主窗口启动/收盘后自动更新钩子；离线包新增 `index_valuation`（含 `.meta.json` sidecar）与 `index_valuation_history` 资产；unit 340 / integration 3 / ui_smoke 76 全绿） |
 | 最近三版 | `2.41` 主题系统 深色主题 设置切换 · `2.40` 离线数据包 导出界面 构建取消 · `2.39` 离线数据包 导入校验 覆盖回滚 |
 
 ---
 
-## 2. 冒烟基线（2026-12-17 实测 · 2.43 工作区）
+## 2. 冒烟基线（2026-12-17 实测 · 2.44 工作区）
 
 | 命令 | 结果 |
 |---|---|
@@ -38,7 +38,7 @@ verified: 2026-12-17
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；unit 不联网、不读用户目录、不装 Qt；ui_smoke 用 `tests/seed_data.py` |
 
-> 2026-12-17 工作区（ETF-LOF 2.42 已提交 + 指数估值主列表落地 · 2.43）：unit **332 / 0** · integration **3 / 0** · ui_smoke **74 / 0**；本轮另完成：① 量额闸门二次收口；② 自选股 ETF 适配；③ 指数估值计划书细化 + 样式稿二次修订（动态分位着色/自选组合后置）+ **主列表 Qt 高还原落地**（`ui/views/index_valuation.py`、`index_val_table.py`、`index_val_parts.py`；详情占位窗口；实机对照 `design/2.43-index-valuation/qt-*.png`）；④ 真实 Provider 联网实测 190 只指数刷新落盘（约 10s）；⑤ 交易系统/市场回测页签版式修复（内容区上边距按页收紧、QTabBar 隐藏基线）；⑥ 计划书新增 §4.5 数据可持续性/自动更新/自算替补校验方案（待拍板）。
+> 2026-12-17 工作区（2.43 + 2.44 均已提交，待验收）：unit **340 / 0** · integration **3 / 0** · ui_smoke **76 / 0**；阶段 A 数据底座已提交：① 打开即用 + 后台自动更新（启动/收盘后检查 + 失败有限重试，页面不再必须点更新）；② 快照 sidecar 元数据与失败可追溯（刷新失败保留旧缓存并标 `更新失败·沿用缓存`）；③ 本地历史每日幂等追加 + 参考站历史接口分批回填脚本（单只 000811 实测 2428 行/4 指标约 6s）；④ ProviderChain 多源框架；⑤ UI 来源/状态 chip + 非阻塞状态条（不再弹窗）；⑥ 离线包登记 `index_valuation` + `index_valuation_history`；⑦ 真实 Provider 刷新 190 只约 9.7s、落盘 188 只有效指数历史。阶段 B/C（本地个股 PE/PB 自算、国内校验/备源切换）待 S2 后按批准口径实施。
 
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/done/TEST-HARNESS.md` §4；连跑 10/10 通过。
@@ -56,7 +56,7 @@ verified: 2026-12-17
 | [`active/DATA-PACK.md`](plans/active/DATA-PACK.md) | **DP0–DP2 已提交 2.39；导出 UI 已提交 2.40（待验收）· DP3 待上传 Releases** | 登记表+适配器扩展架构（`pack_registry`/`pack_adapters`/`pack_build`/`pack_verify`/`pack_plan`/`pack_import`/`pack_state`/`data_pack`）；`scripts/build_data_pack.py`；数据管理页「📦 离线数据包」弹窗（预览/合并/覆盖/备份回滚/校验完整性/状态）；首次启动空湖二选一（`JIAN_PACK_PROMPT=0` 可关）；DP0 真机实测：275.07MB / 6410 文件，构建 6s、校验 1.92s、导入 15.96s；unit 8 条 + ui_smoke 7 条；导出界面（`ui/dialogs/offline_pack_export.py` + `DataPackBuildWorker`）已补齐，full/test 抽样/可取消/回执 SHA256 | 人工：用界面或 CLI 产出正式包 → 上传 GitHub Releases → 补 `data/packs/index.json`；DP4 待定（分卷/增量包/外部盘挂载/行级合并） |
 | [`active/THEME-DARK.md`](plans/active/THEME-DARK.md) | **T0–T4 已提交 2.41（2026-12-17，用户初步实机测试无具体问题）** | `ui/theme.py` token+`ThemeSpec` 注册表+旧配色翻译表；`ui/theme_runtime.py` QSS/富文本钩子+调色板+pyqtgraph 即时换肤；设置页 `appearance.theme`（浅色/深色/跟随系统/自定义主题）；30+ 文件自绘/图表/弹窗颜色迁移；unit 7 + ui_smoke 4 条测试 | 实机逐页视觉走查（可选）；S2-3 续项：强调色/涨跌配色/字体/密度（可选） |
 | [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 + P1.5 + P2 已完成（2.42 已提交，待实机验收）** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持；P1.5：量额闸门放宽+少数行保留、质量失败 `data_quality` 不重试不熔断、ETF 恢复 `skip_fresh`、基金自动分流、53/55 代码段补齐、东财冷却只降档东财任务、粘贴纯基金直走 `etf_daily`；P2：回测/参数研究/池化统一 `load_daily`、`etf_benchmarks` 人工核对基准表接入回测指数门控与组合基准推荐 | 实机验收后移入 `done/`；ETF 仍不进 A 股扫描/广度；基准表可选人工扩充 |
-| [`active/INDEX-VALUATION.md`](plans/active/INDEX-VALUATION.md) | **已拍板 · 样式稿通过并二次修订 · 主列表已落工作区（待评审/实机验收）** | 交易系统子分类「指数估值」（与国家队跟踪同级、默认第2、可排序）；8 分类=参考站前 7 类（精选13/规模27/行业94/策略23/主题31/境外13，190只指数/201分类项）+「组合」；主列表 Qt 已落（动态分位着色跟随排序列、荐PB/星号/热力/陈旧/不适用、口径弹窗、刷新、搜索、详情占位窗口）；自选/组合仅列表+今年收益（估值接口后置）；数据源实测（参考站 Provider 覆盖 190 只+境外 13 只，联网刷新约10s 落盘 index_valuation/snapshot）；自选 ETF 适配 + 测试 | 待用户评审实机主列表与 `qt-*.png` 还原度；拍板后开 S2 详情页 6 模块；后续独立任务：本地个股 PE/PB 自算 + 自选/组合估值接口、关联基金等 |
+| [`active/INDEX-VALUATION.md`](plans/active/INDEX-VALUATION.md) | **已拍板 · 2.43 主列表已提交 · 阶段 A 数据底座已提交（2.44 待验收）** | 交易系统子分类「指数估值」（与国家队跟踪同级、默认第2、可排序）；8 分类=参考站前 7 类（精选13/规模27/行业94/策略23/主题31/境外13，190只指数/201分类项）+「组合」；主列表 Qt 已落（动态分位着色跟随排序列、荐PB/星号/热力/陈旧/不适用、口径弹窗、搜索、详情占位窗口）；自选/组合仅列表+今年收益（估值接口后置）；阶段 A：快照 meta/失败沿用缓存、自动更新到期与有限重试（打开即用）、本地历史每日追加+10年回填脚本、ProviderChain、状态 chip/非阻塞状态条、离线包新增快照+历史资产 | 当前进入 S2 详情页样式稿评审（`design/2.45-index-valuation-detail/`）；评审拍板后落详情页 Qt；之后按批准口径实施阶段 B 个股 PE/PB 自算（外部底稿+自算从启用日积累）→ C 国内连续 20 交易日校验+人工确认切换主源（境外保持外部+缓存+多源） |
 | [`active/DATA-PLATFORM.md`](plans/active/DATA-PLATFORM.md) | **主体完成，余项暂缓/待演练** | P1/P2/P3；P4-1 ETF、P4-2 财报估值、P4-4 期货；P5 质量体检 / 修复工作流 / 快照压实 / 只读审计 | P3-5 planner 启动灰度（用户拍板暂缓）；P4-3 港股（暂缓）；P4-5 分钟线（口径已定、待定保留期限/复权/范围）；P5 冷热分层（不做）；受控实机修复演练（等真实自动候选） |
 | [`active/ARCH-PERF.md`](plans/active/ARCH-PERF.md) | **P0/P1/P2 测试分层完成** | 启动优化（2.03/2.16）；测试分层 225 / 3 / 23+8 与 CI 四 job（2.21） | P2-3 目录归置（`models/`→`core/models/`、`samples/` 迁移、`widgets/` 按页分组）；P3 全市场扫描耗时（先计时再动） |
 ### 3.2 已完成（done · 8 份）
@@ -98,7 +98,7 @@ verified: 2026-12-17
 6. **分钟线 P4-5**：只做 5/15/30/60 分钟（不做 1 分钟）；只允许自选/指定范围按需下载；等保留期限/复权口径/下载范围讨论清楚再排期。
 7. **受控实机修复演练**：等真实自动候选出现后做一次单文件修复演练（当前真实数据未写盘）。
 8. **设置页剩余**：S2-6 快捷键（只读列出，未动工）；S2-3 已并入 `THEME-DARK.md`（排在 DATA-PACK 之后）。
-9. **指数估值大模块（交易系统子分类，2026-12-17 已拍板）**：样式稿已通过并二次修订（动态分位着色、自选/组合后置）；**主列表 + 数据层已落工作区（待评审/实机验收，详情页仅占位窗口）**；之后按计划开详情页（估值走势/ROE/指数业绩/估值信息/阶段涨幅/成分股行业穿透）；后续独立任务：本地个股 PE/PB 自算 + 自选/组合估值接口；详见 `plans/active/INDEX-VALUATION.md`。
+9. **指数估值大模块（交易系统子分类，2026-12-17 已拍板）**：2.43 已提交（样式稿二次修订、主列表 Qt、自选 ETF、页签版式）；**阶段 A 数据底座已落工作区（2.44 待验收：打开即用+自动更新+本地历史/meta 状态+状态条+离线包资产）**；用户已确认后续口径：自算历史先外部底稿/自算从启用日积累、国内主源切换门槛=连续 20 交易日校验+人工确认、境外保持外部+缓存+多源；之后按计划开 S2 详情页 6 模块与阶段 B/C（本地个股 PE/PB 自算 + 自选/组合估值接口）；详见 `plans/active/INDEX-VALUATION.md`。
 
 > ✅ **用户已验收**：函数库导出/导入（2.23 / 2.24）、V8 启动崩溃修复（2.25）、参数研究 UX 与区间详情重构（2.26 / 2.28，已移入 `plans/done/`）。
 

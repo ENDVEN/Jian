@@ -1,22 +1,30 @@
-"""指数估值服务门面（★2.43 / INDEX-VALUATION）：取数、缓存、分类行与自选/组合。
+"""指数估值服务门面（★2.43 / 2.44 阶段 A）：取数、快照+历史、状态与分类行。
 
 【唯一出口】UI 不直接读 parquet / 不直接调外部接口；统一走本模块：
-  · `load_snapshot()`：读本地快照（不存在 ⇒ ok=False，不报错）
-  · `refresh()`：调 Provider 抓 6 类快照 → 规范化为 190 只指数 → 原子写 `index_valuation/snapshot`
-  · `list_category(key)`：静态分类过滤；`zx` 读 WatchlistStore、`zuhe` 读 PortfolioStore，
-    这两类按用户 2026-12-17 拍板**只展示列表与今年收益**，估值字段留空（None），
-    估值接口与本地个股 PE/PB 自算作为后续独立任务。
+  · `load_snapshot()`：读本地快照 + 元数据（不存在 ⇒ ok=False，不报错）
+  · `refresh()`：Provider 链抓 6 类快照 → 规范化 190 只指数 → 原子写快照 + 元数据
+                + 按数据日期幂等追加 `index_valuation_history`；失败只更新元数据（保留旧快照）
+  · `auto_refresh_due()`：是否该后台自动更新（打开即用 + 每日收盘定稿后一次 + 失败有限重试）
+  · `backfill_history()`：用历史接口分批回填本地 10 年历史（阶段 A 底稿）
+  · `list_category(key)`：静态分类过滤；`zx`/`zuhe` 仍按用户拍板只展示列表 + 今年收益。
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
+import tempfile
+from datetime import date, datetime, timedelta
 
 from core.index_valuation import as_float, compute_ytd_return, weighted_ytd
 from data import index_registry
 from data.index_valuation_feed import (
-    ReferenceIndexValuationProvider, normalize_snapshot_rows, rows_from_frame,
-    snapshot_data_date, snapshot_frame, SOURCE_NAME,
+    IndexValuationFetchError, ProviderChain, ReferenceIndexValuationProvider,
+    SOURCE_NAME, normalize_snapshot_rows, rows_from_frame, snapshot_data_date,
+    snapshot_frame,
+)
+from data.index_valuation_history import (
+    HISTORY_METRICS, append_snapshot_history, backfill_history, history_summary,
 )
 from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore
@@ -24,11 +32,20 @@ from data.watchlist_store import WatchlistStore
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ZONE_INDEX_VALUATION", "SNAPSHOT_NAME", "IndexValuationService",
-           "registry_totals"]
+__all__ = [
+    "ZONE_INDEX_VALUATION", "SNAPSHOT_NAME", "META_NAME", "INDEX_SETTLE_HOUR",
+    "IndexValuationService", "registry_totals", "expected_settled_weekday",
+    "is_snapshot_stale", "compute_snapshot_status",
+]
 
 ZONE_INDEX_VALUATION = "index_valuation"
 SNAPSHOT_NAME = "snapshot"
+META_NAME = "snapshot.meta.json"
+# 参考站估值通常收盘后一段时间才定稿；17:00 之前把「应有数据日」算作上一工作日，
+# 避免收盘前/刚收盘就把昨日数据误报成“陈旧”或做无意义刷新。
+INDEX_SETTLE_HOUR = 17
+AUTO_MAX_ATTEMPTS_PER_DAY = 2
+AUTO_RETRY_MINUTES = 15
 
 
 def registry_totals() -> dict:
@@ -39,37 +56,167 @@ def registry_totals() -> dict:
     return {"unique": total_unique, "slots": slots, "counts": counts}
 
 
+# ---------------- 纯状态/时间判据（无 IO，便于测试注入 now） ----------------
+
+def expected_settled_weekday(now: datetime | None = None) -> date:
+    """最近一个“理论上已完成收盘定稿”的 A 股工作日（忽略法定节假日，仅作陈旧判据）。
+
+    规则：当天 17:00 前 → 往前推一天；周末继续往前推到周五。
+    """
+    now = now or datetime.now()
+    d = now.date()
+    if now.time() < now.replace(hour=INDEX_SETTLE_HOUR, minute=0, second=0,
+                                microsecond=0).time():
+        d = d - timedelta(days=1)
+    while d.weekday() >= 5:
+        d = d - timedelta(days=1)
+    return d
+
+
+def is_snapshot_stale(updated_at: str, now: datetime | None = None) -> bool:
+    """数据日是否早于「应有数据日」。解析失败按不陈旧处理（不误报）。"""
+    s = str(updated_at or "").strip()[:10]
+    if len(s) != 10:
+        return False
+    try:
+        d = date.fromisoformat(s)
+    except ValueError:
+        return False
+    return d < expected_settled_weekday(now)
+
+
+def compute_snapshot_status(updated_at: str, meta: dict | None,
+                            now: datetime | None = None) -> str:
+    """快照展示状态：missing / failed / stale / ok。
+
+    failed 优先于 stale（最近一次更新失败但仍有旧缓存 ⇒ 状态条明说“沿用缓存”）。
+    """
+    meta = meta or {}
+    if meta and meta.get("last_attempt_ok") is False:
+        return "failed"
+    if not updated_at:
+        return "ok" if meta.get("last_success_at") else "missing"
+    return "stale" if is_snapshot_stale(updated_at, now) else "ok"
+
+
+def _parse_dt(value) -> datetime | None:
+    s = str(value or "").strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[:19], fmt)
+        except ValueError:
+            continue
+    return None
+
+
+# ---------------- meta 读写（与快照同目录 sidecar） ----------------
+
+def _meta_path(lake) -> str:
+    return os.path.join(lake.folder_of(ZONE_INDEX_VALUATION), META_NAME)
+
+
+def load_meta(lake) -> dict:
+    path = _meta_path(lake)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_meta(lake, meta: dict) -> bool:
+    path = _meta_path(lake)
+    folder = os.path.dirname(path)
+    try:
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".snapshot.meta_", suffix=".tmp", dir=folder)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(meta, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+        return True
+    except OSError as exc:
+        logger.warning("写入指数估值元数据失败：%s", exc)
+        return False
+
+
 class IndexValuationService:
-    def __init__(self, lake=None, provider=None):
+    def __init__(self, lake=None, provider=None, providers=None, now_fn=None):
         self._lake = lake
-        self._provider = provider or ReferenceIndexValuationProvider()
+        if providers is not None:
+            self._provider = ProviderChain(providers)
+        elif provider is not None:
+            self._provider = provider
+        else:
+            # 阶段 A 内置主源仍是参考站（其余公开源字段不全，待校验/备源接入）；链式框架就绪
+            self._provider = ProviderChain([ReferenceIndexValuationProvider()])
+        self._now_fn = now_fn
         self._ytd_cache: dict[tuple[str, str, float], float | None] = {}
 
-    # ---------------- 存储 / 刷新 ----------------
+    def _now(self, now: datetime | None = None) -> datetime:
+        if now is not None:
+            return now
+        if callable(self._now_fn):
+            try:
+                return self._now_fn()
+            except Exception:  # noqa: BLE001
+                pass
+        return datetime.now()
+
     def _lake_obj(self):
         return self._lake if self._lake is not None else get_lake()
 
-    def _empty_snapshot(self) -> dict:
+    def _source_name(self) -> str:
+        return str(getattr(self._provider, "last_source_name", "")
+                   or getattr(self._provider, "source_name", "") or SOURCE_NAME)
+
+    # ---------------- 存储 / 刷新 ----------------
+    def _empty_snapshot(self, meta: dict | None = None, now=None) -> dict:
+        meta = meta or {}
+        last_ok = bool(meta.get("last_attempt_ok", True)) if meta else True
+        status = "missing"
+        if meta.get("last_attempt_at") and not last_ok:
+            status = "failed"
         return {
             "ok": False,
             "rows": [],
             "updated_at": "",
             "fetched_at": "",
-            "source": "",
+            "source": str(meta.get("source") or ""),
             "counts": dict(index_registry.category_counts()),
             "reason": "尚未更新指数估值数据",
+            "status": status,
+            "is_stale": False,
+            "last_attempt_at": str(meta.get("last_attempt_at") or ""),
+            "last_attempt_ok": last_ok,
+            "last_error": str(meta.get("last_error") or ""),
+            "last_success_at": str(meta.get("last_success_at") or ""),
+            "validation_status": str(meta.get("validation_status") or ""),
+            "history_last_date": str(meta.get("history_last_date") or ""),
+            "meta": meta,
         }
 
-    def load_snapshot(self) -> dict:
+    def load_snapshot(self, now: datetime | None = None) -> dict:
         lake = self._lake_obj()
+        now = self._now(now)
+        meta = load_meta(lake)
         try:
             df = lake.load_data(ZONE_INDEX_VALUATION, SNAPSHOT_NAME)
         except Exception as exc:  # noqa: BLE001 —— 缓存坏不崩页面，按未更新处理
             logger.warning("读取指数估值快照失败：%s", exc)
-            return self._empty_snapshot()
+            return self._empty_snapshot(meta, now)
         rows = rows_from_frame(df)
         if not rows:
-            return self._empty_snapshot()
+            return self._empty_snapshot(meta, now)
         counts = {k: 0 for k, _ in index_registry.CATEGORY_ORDER}
         for row in rows:
             for key in row.get("category_keys") or ():
@@ -77,28 +224,141 @@ class IndexValuationService:
                     counts[key] += 1
         fetched = [str(r.get("fetched_at") or "") for r in rows if r.get("fetched_at")]
         sources = [str(r.get("source") or "") for r in rows if r.get("source")]
+        updated_at = snapshot_data_date(rows)
+        fetched_at = max(fetched) if fetched else ""
+        last_success = str(meta.get("last_success_at") or fetched_at)
+        last_attempt_at = str(meta.get("last_attempt_at") or fetched_at)
+        last_attempt_ok = bool(meta.get("last_attempt_ok", True)) if meta else True
+        last_error = str(meta.get("last_error") or "")
+        stale = is_snapshot_stale(updated_at, now)
+        status = ("failed" if (meta and meta.get("last_attempt_ok") is False)
+                  else ("stale" if stale else "ok"))
         return {
             "ok": True,
             "rows": rows,
-            "updated_at": snapshot_data_date(rows),
-            "fetched_at": max(fetched) if fetched else "",
-            "source": sources[0] if sources else SOURCE_NAME,
+            "updated_at": updated_at,
+            "fetched_at": fetched_at,
+            "source": str(meta.get("source") or (sources[0] if sources else SOURCE_NAME)),
             "counts": counts,
             "reason": "",
+            "status": status,
+            "is_stale": stale,
+            "last_attempt_at": last_attempt_at,
+            "last_attempt_ok": last_attempt_ok,
+            "last_error": last_error,
+            "last_success_at": last_success,
+            "validation_status": str(meta.get("validation_status") or "external_only"),
+            "history_last_date": str(meta.get("history_last_date") or ""),
+            "meta": meta,
         }
 
-    def refresh(self) -> dict:
-        """抓取并落盘快照；失败抛异常（旧缓存保留不动）。"""
-        blocks = self._provider.fetch_categories()
-        rows = normalize_snapshot_rows(blocks)
-        if not rows:
-            raise RuntimeError("指数估值数据为空（未写入缓存）")
-        df = snapshot_frame(rows)
+    def refresh(self, now: datetime | None = None) -> dict:
+        """抓取并落盘快照/历史/元数据；失败只记失败元数据（旧缓存保持原样）并抛错。"""
+        attempt_dt = self._now(now)
+        attempt_str = attempt_dt.strftime("%Y-%m-%d %H:%M:%S")
+        today = attempt_dt.date().isoformat()
         lake = self._lake_obj()
-        if not lake.save_data(ZONE_INDEX_VALUATION, SNAPSHOT_NAME, df):
-            raise RuntimeError("指数估值快照落盘失败")
-        self._ytd_cache.clear()
-        return self.load_snapshot()
+        prev = load_meta(lake)
+        attempts = (int(prev.get("attempts_today") or 0) + 1
+                    if str(prev.get("attempt_date") or "") == today else 1)
+        try:
+            blocks = self._provider.fetch_categories()
+            source_name = self._source_name()
+            rows = normalize_snapshot_rows(blocks, source=source_name,
+                                           fetched_at=attempt_str)
+            if not rows:
+                raise RuntimeError("指数估值数据为空（未写入缓存）")
+            df = snapshot_frame(rows)
+            if not lake.save_data(ZONE_INDEX_VALUATION, SNAPSHOT_NAME, df):
+                raise RuntimeError("指数估值快照落盘失败")
+            hist = {}
+            try:
+                hist = append_snapshot_history(lake, rows, fetched_at=attempt_str)
+            except Exception as exc:  # noqa: BLE001 —— 历史追加失败不否定本次快照
+                logger.warning("追加指数估值历史失败（忽略）：%s", exc)
+            meta = {
+                "schema": 1,
+                "source": source_name,
+                "last_success_at": attempt_str,
+                "as_of_date": snapshot_data_date(rows),
+                "last_attempt_at": attempt_str,
+                "last_attempt_ok": True,
+                "last_error": "",
+                "attempt_date": today,
+                "attempts_today": attempts,
+                "validation_status": "external_only",
+                "history_last_date": str((hist or {}).get("latest_date")
+                                         or prev.get("history_last_date") or ""),
+                "history_codes": int((hist or {}).get("codes")
+                                     or prev.get("history_codes") or 0),
+            }
+            save_meta(lake, meta)
+            self._ytd_cache.clear()
+            return self.load_snapshot(now=attempt_dt)
+        except Exception as exc:
+            meta = dict(prev) if prev else {}
+            meta.update({
+                "schema": 1,
+                "source": str(meta.get("source") or self._source_name()),
+                "last_attempt_at": attempt_str,
+                "last_attempt_ok": False,
+                "last_error": str(exc)[:300],
+                "attempt_date": today,
+                "attempts_today": attempts,
+                "validation_status": str(meta.get("validation_status")
+                                         or "external_only"),
+            })
+            meta.setdefault("last_success_at", "")
+            meta.setdefault("as_of_date", "")
+            save_meta(lake, meta)
+            raise
+
+    # ---------------- 自动更新判据 ----------------
+    def auto_refresh_due(self, snapshot: dict | None = None,
+                         now: datetime | None = None) -> bool:
+        """是否该在后台自动刷新（打开即用：先展示缓存；后台按收盘节奏静默补最新）。
+
+        · 当日已成功更新 → 不重复；
+        · 当日失败 → 最多重试 `AUTO_MAX_ATTEMPTS_PER_DAY` 次，两次至少间隔 15 分钟；
+        · 无缓存 → 立即拉一次（周末也可，避免首次打开空白）；
+        · 有缓存且已覆盖“应有数据日” → 不刷新；否则后台补一次。
+        """
+        now = self._now(now)
+        snap = snapshot if isinstance(snapshot, dict) else self.load_snapshot(now=now)
+        meta = snap.get("meta") or {}
+        today = now.date().isoformat()
+        last_attempt_date = str(meta.get("attempt_date")
+                                or meta.get("last_attempt_at") or "")[:10]
+        if meta:
+            last_ok = bool(meta.get("last_attempt_ok", True))
+            attempts = (int(meta.get("attempts_today") or 0)
+                        if last_attempt_date == today else 0)
+        else:
+            last_ok, attempts = True, 0
+        if last_attempt_date == today:
+            if last_ok:
+                return False
+            if attempts >= AUTO_MAX_ATTEMPTS_PER_DAY:
+                return False
+            prev_dt = _parse_dt(meta.get("last_attempt_at"))
+            if prev_dt is not None and now - prev_dt < timedelta(minutes=AUTO_RETRY_MINUTES):
+                return False
+            return True
+        if not snap.get("ok"):
+            return True
+        if now.weekday() >= 5 and snap.get("ok"):
+            return False
+        updated = str(snap.get("updated_at") or "")
+        return bool(updated and is_snapshot_stale(updated, now))
+
+    def backfill_history(self, codes=None, metrics=HISTORY_METRICS, years: int = 10,
+                         progress=None) -> dict:
+        """用 Provider 历史接口回填 10 年本地历史（分批调用见 `codes`）。"""
+        return backfill_history(self._lake_obj(), self._provider, codes=codes,
+                                metrics=metrics, years=years, progress=progress)
+
+    def history_summary(self) -> dict:
+        return history_summary(self._lake_obj())
 
     # ---------------- 分类列表 ----------------
     def list_category(self, key: str, snapshot: dict | None = None) -> list[dict]:
@@ -135,7 +395,6 @@ class IndexValuationService:
         except Exception as exc:  # noqa: BLE001
             logger.warning("读取组合失败：%s", exc)
             counts["zuhe"] = 0
-        # 固定按 CATEGORY_ORDER 顺序返回
         return {k: int(counts.get(k, 0)) for k, _ in index_registry.CATEGORY_ORDER}
 
     # ---------------- 自选 / 组合（仅列表 + 今年收益） ----------------

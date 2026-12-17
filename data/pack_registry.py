@@ -117,6 +117,27 @@ _ASSETS = (
         merge_policy="by_coverage",
     ),
     AssetDef(
+        "index_valuation", "指数估值快照", "public_ref", "parquet_flat",
+        "lake", "index/valuation", zone="index_valuation",
+        sidecars=(".meta.json",),
+        publishable="review", default_include=True, pack_group="addon",
+        sources=("参考站公开接口",),
+        source_note="指数估值最新快照（190 只指数当前 PE/PB/股息率/ROE/分位）；"
+                    "snapshot.meta.json 记录最近成功/失败尝试与来源声明；导入默认保留本地。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="keep_local", date_col="update_time",
+    ),
+    AssetDef(
+        "index_valuation_history", "指数估值历史", "public_ref", "parquet_symbol",
+        "lake", "index/valuation_history", zone="index_valuation_history",
+        publishable="review", default_include=True, pack_group="addon",
+        sources=("参考站公开接口（历史回填）", "每日快照追加"),
+        source_note="指数估值按日历史（date/pe/pb/xilv/roe/close/source/fetched_at；"
+                    "roe 为小数口径；逐文件来源见 source/fetched_at）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage", date_col="date",
+    ),
+    AssetDef(
         "kline_min", "股票分钟线", "public_market", "parquet_symbol",
         "lake", "kline/minute", zone="kline_min",
         publishable="allowed", default_include=False, pack_group="addon",

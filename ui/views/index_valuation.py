@@ -10,11 +10,11 @@
 from __future__ import annotations
 
 import logging
+import os
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMessageBox,
-                             QPushButton, QSizePolicy, QStackedWidget,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
+                             QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from core.index_valuation import color_anchor_for_sort, default_sort_for_category
 from data import index_registry
@@ -23,7 +23,7 @@ from ui.theme import theme_tokens
 from ui.workers import IndexValuationRefreshWorker
 from ui.widgets.index_val_parts import (
     IndexHelpDialog, IndexPlaceholderPage, IndexSearchLineEdit, PillButton,
-    StatusChip, Swatch, band_color, build_index_valuation_qss,
+    StatusChip, Swatch, band_color, build_index_valuation_qss, re_polish,
 )
 from ui.widgets.index_val_table import IndexValuationTableModel, IndexValTableView
 
@@ -43,6 +43,9 @@ class IndexValuationView(QWidget):
         self._counts: dict[str, int] = dict(index_registry.category_counts())
         self._category = "jx"
         self._worker: IndexValuationRefreshWorker | None = None
+        self._refreshing = False
+        self._refresh_auto = False
+        self._suppress_auto = False
         self._help_dialog: IndexHelpDialog | None = None
         self._pills: dict[str, PillButton] = {}
         self._legend_swatches: dict[str, Swatch] = {}
@@ -109,8 +112,9 @@ class IndexValuationView(QWidget):
         self.btn_refresh = QPushButton("⟳ 更新数据")
         self.btn_refresh.setObjectName("IdxPrimaryBtn")
         self.btn_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_refresh.setToolTip("从数据源抓取 6 类指数估值快照并缓存到本地数据湖")
-        self.btn_refresh.clicked.connect(self.start_refresh)
+        self.btn_refresh.setToolTip("强制刷新：从数据源抓取 6 类指数估值快照并缓存到本地数据湖"
+                                    "（平时后台会自动更新，无需每次手动点）")
+        self.btn_refresh.clicked.connect(lambda: self.start_refresh(auto=False))
         actions.addWidget(self.btn_refresh)
         self.btn_help = QPushButton("? 口径说明")
         self.btn_help.setObjectName("IdxGhostBtn")
@@ -133,6 +137,13 @@ class IndexValuationView(QWidget):
         self.search.textChanged.connect(self._on_query_changed)
         row.addWidget(self.search)
         root.addLayout(row)
+
+        # ★2.44 阶段 A：非阻塞状态条（自动更新中/失败沿用缓存/陈旧提示；不弹模态框）
+        self.lbl_status = QLabel("")
+        self.lbl_status.setObjectName("IdxStatusBar")
+        self.lbl_status.setWordWrap(True)
+        self.lbl_status.setVisible(False)
+        root.addWidget(self.lbl_status)
 
         # ---- 主表卡片 ----
         card = QFrame()
@@ -231,6 +242,15 @@ class IndexValuationView(QWidget):
             pill.set_active(key == self._category)
 
     # ---------------- 数据刷新 / 渲染 ----------------
+    @staticmethod
+    def _auto_enabled() -> bool:
+        return (os.environ.get("JIAN_AUTO_DAILY", "1") != "0"
+                and os.environ.get("JIAN_AUTO_INDEX_VALUATION", "1") != "0")
+
+    def is_refreshing(self) -> bool:
+        return bool(self._refreshing or (self._worker is not None
+                                         and self._worker.isRunning()))
+
     def refresh_page(self) -> None:
         snap = self._service.load_snapshot()
         self._snapshot = snap or {}
@@ -241,18 +261,88 @@ class IndexValuationView(QWidget):
         self._render_category(reset_sort=False)
         self._refresh_pills()
         self._sync_chrome()
+        # ★2.44 阶段 A：打开即用——先展示本地缓存/历史；过期/缺失时后台静默补最新
+        if (self._auto_enabled() and not self._suppress_auto
+                and not self.is_refreshing()):
+            self.maybe_auto_refresh()
+
+    def _set_status_bar(self, text: str, tone: str = "info") -> None:
+        text = str(text or "").strip()
+        if not text:
+            self.lbl_status.setText("")
+            self.lbl_status.setVisible(False)
+            return
+        self.lbl_status.setProperty("tone", tone)
+        re_polish(self.lbl_status)
+        self.lbl_status.setText(text)
+        self.lbl_status.setVisible(True)
+
+    @staticmethod
+    def _source_display(raw: str) -> str:
+        raw = str(raw or "").strip()
+        if "参考站" in raw:
+            return "参考站接口"
+        return raw or "本地缓存"
 
     def _sync_chrome(self) -> None:
         snap = self._snapshot or {}
         ok = bool(snap.get("ok"))
-        self.chip_date.set_text("数据截至", str(snap.get("updated_at") or "—"))
+        status = str(snap.get("status") or ("ok" if ok else "missing"))
+        updated = str(snap.get("updated_at") or "")
+        self.chip_date.set_text("数据截至", updated or "—")
         self.chip_count.set_text("指数", self._count_text())
-        self.chip_source.set_text("来源", "本地数据湖" if ok else "未更新")
-        source = str(snap.get("source") or "")
-        fetched = str(snap.get("fetched_at") or "")
-        self.chip_source.setToolTip(
-            f"数据源：{source or '—'}\n本地抓取时间：{fetched or '—'}\n"
-            if ok else "尚无本地缓存；点击右上角「更新数据」抓取")
+
+        source_raw = str(snap.get("source") or "")
+        source_label = self._source_display(source_raw) if (source_raw or ok) else "—"
+        if self._refreshing:
+            state_label = "更新中…"
+        else:
+            state_label = {
+                "ok": "最新",
+                "stale": "陈旧",
+                "failed": "更新失败·沿用缓存" if ok else "更新失败",
+                "missing": "未更新",
+            }.get(status, "最新")
+        self.chip_source.set_text("来源", f"{source_label} · {state_label}")
+
+        last_ok = bool(snap.get("last_attempt_ok", True))
+        lines = [
+            f"数据源：{source_raw or '—'}",
+            f"数据截至：{updated or '—'}",
+            f"最近成功更新：{snap.get('last_success_at') or snap.get('fetched_at') or '—'}",
+            f"最近尝试：{snap.get('last_attempt_at') or '—'}"
+            + ("" if last_ok else "（失败，已沿用缓存）"),
+        ]
+        if snap.get("last_error"):
+            lines.append(f"失败原因：{snap.get('last_error')}")
+        val = str(snap.get("validation_status") or "")
+        if val:
+            lines.append("校验状态：" + ("外部源（待自算校验）" if val == "external_only" else val))
+        if snap.get("history_last_date"):
+            lines.append(f"本地历史：截至 {snap.get('history_last_date')}")
+        if self._refreshing:
+            lines.append("正在后台更新…")
+        self.chip_source.setToolTip("\n".join(lines))
+
+        if self._refreshing:
+            return
+        if status == "failed":
+            err = str(snap.get("last_error") or "未知错误")
+            if ok:
+                self._set_status_bar(
+                    f"最近一次更新失败：{err}；已沿用本地缓存（数据截至 {updated or '—'}）。"
+                    "后台会自动重试，也可点「更新数据」。", "error")
+            else:
+                self._set_status_bar(
+                    f"更新失败：{err}；本地暂无缓存。可稍后点「更新数据」重试。", "error")
+        elif status == "stale":
+            self._set_status_bar(
+                f"本地缓存可能不是最新：数据截至 {updated or '—'}；"
+                "后台将在收盘后自动更新，也可点「更新数据」立即重试。", "warn")
+        elif status == "missing":
+            self._set_status_bar("")
+        else:
+            self._set_status_bar("")
 
     def _render_category(self, *, reset_sort: bool = False) -> None:
         key = self._category
@@ -316,7 +406,7 @@ class IndexValuationView(QWidget):
                 "PE/PB 低分位绿、高分位红，股息率反向（越便宜越绿、越贵越红）；点击 ROE / 今年收益则清除"
                 "分位着色 · 涨跌沿用本软件约定（绿涨红跌，+/− 同步标注） · 估值数据仅供内部研究，不构成投资建议。")
             self.model.set_empty_text(
-                "尚未更新指数估值数据，请点击右上角「更新数据」"
+                "本地暂无指数估值数据；后台会自动更新，也可点击右上角「更新数据」"
                 if not (self._snapshot or {}).get("ok") else "暂无指数")
 
     # ---------------- 交互 ----------------
@@ -348,12 +438,36 @@ class IndexValuationView(QWidget):
         self._help_dialog.activateWindow()
 
     # ---------------- 刷新数据 ----------------
-    def start_refresh(self) -> None:
-        if self._worker is not None and self._worker.isRunning():
+    def maybe_auto_refresh(self) -> bool:
+        """按服务判据决定是否后台静默刷新（打开即用，不要求用户点按钮）。"""
+        if not self._auto_enabled() or self.is_refreshing():
+            return False
+        # 主窗口在页面未构建时可能已发起一次自动刷新 ⇒ 不重复抓
+        mw_worker = getattr(self.main_win, "_index_valuation_auto_worker", None)
+        if mw_worker is not None and mw_worker.isRunning():
+            return False
+        try:
+            due = bool(self._service.auto_refresh_due(self._snapshot))
+        except Exception as exc:  # noqa: BLE001 —— 判据异常不阻断浏览
+            logger.debug("指数估值自动更新判据异常：%s", exc)
+            due = False
+        if not due:
+            return False
+        self.start_refresh(auto=True)
+        return True
+
+    def start_refresh(self, auto: bool = False) -> None:
+        if self.is_refreshing():
             return
+        self._refresh_auto = bool(auto)
+        self._refreshing = True
         self.btn_refresh.setEnabled(False)
         self.btn_refresh.setText("更新中…")
         self.btn_refresh.setToolTip("正在抓取 6 类指数估值快照…")
+        self._sync_chrome()
+        self._set_status_bar(
+            "后台自动更新中…（先展示本地缓存，可继续浏览）" if auto
+            else "正在更新指数估值数据…", "info")
         worker = IndexValuationRefreshWorker(self._service, self)
         worker.finished.connect(self._on_refresh_ok)
         worker.failed.connect(self._on_refresh_failed)
@@ -363,24 +477,43 @@ class IndexValuationView(QWidget):
     def _restore_refresh_button(self) -> None:
         self.btn_refresh.setEnabled(True)
         self.btn_refresh.setText("⟳ 更新数据")
-        self.btn_refresh.setToolTip("从数据源抓取 6 类指数估值快照并缓存到本地数据湖")
+        self.btn_refresh.setToolTip(
+            "强制刷新：从数据源抓取 6 类指数估值快照并缓存到本地数据湖"
+            "（平时后台会自动更新，无需每次手动点）")
 
     def _on_refresh_ok(self, snap: dict) -> None:
         self._worker = None
+        self._refreshing = False
         self._restore_refresh_button()
         if isinstance(snap, dict) and snap.get("ok"):
             self._snapshot = snap
-        self.refresh_page()
+        self._suppress_auto = True
+        try:
+            self.refresh_page()
+        finally:
+            self._suppress_auto = False
 
     def _on_refresh_failed(self, reason: str) -> None:
+        auto = self._refresh_auto
         self._worker = None
+        self._refreshing = False
         self._restore_refresh_button()
+        self._suppress_auto = True
         try:
-            QMessageBox.warning(
-                self, "更新失败",
-                f"指数估值数据更新失败：{reason}\n\n已保留本地缓存，可稍后重试。")
-        except Exception:  # noqa: BLE001 —— 无 GUI 环境测试也不崩
-            pass
+            self.refresh_page()       # 重新读元数据（失败已落盘）以同步状态标签/旧缓存
+        finally:
+            self._suppress_auto = False
+        snap = self._snapshot or {}
+        date = str(snap.get("updated_at") or "—")
+        prefix = "后台自动更新失败" if auto else "更新失败"
+        if snap.get("ok"):
+            msg = f"{prefix}：{reason}；已沿用本地缓存（数据截至 {date}）。"
+            msg += ("稍后会自动重试，也可点「更新数据」。" if auto
+                    else "可稍后点「更新数据」重试。")
+        else:
+            msg = f"{prefix}：{reason}；本地暂无缓存。"
+            msg += "可稍后点「更新数据」重试。"
+        self._set_status_bar(msg, "error")
 
     # ---------------- 主题 / 生命周期 ----------------
     def apply_theme(self) -> None:
@@ -394,6 +527,7 @@ class IndexValuationView(QWidget):
         self.chip_source.update()
         for pill in self._pills.values():
             pill.update()
+        re_polish(self.lbl_status)
         self.table.refresh_views()
         if self._help_dialog is not None:
             self._help_dialog.setStyleSheet(build_index_valuation_qss())

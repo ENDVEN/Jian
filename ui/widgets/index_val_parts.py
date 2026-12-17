@@ -123,6 +123,13 @@ QLabel#IdxToolbarRight {{ font-size: 11.5px; color: {c['faint']}; }}
 QLabel#IdxLegendTitle {{ font-size: 11px; font-weight: 600; color: {c['muted']}; }}
 QLabel#IdxLegendText {{ font-size: 11px; color: {c['faint']}; }}
 QLabel#IdxFootNote {{ font-size: 11px; color: {c['faint']}; }}
+QLabel#IdxStatusBar {{ font-size: 11.5px; border-radius: 8px; padding: 7px 10px; }}
+QLabel#IdxStatusBar[tone="info"] {{ background: {c['accent_soft']}; color: {c['accent']};
+    border: 1px solid {c['accent_border']}; }}
+QLabel#IdxStatusBar[tone="warn"] {{ background: {c['warning_soft']}; color: {c['warning']};
+    border: 1px solid {c['warning_border']}; }}
+QLabel#IdxStatusBar[tone="error"] {{ background: {c['negative_soft']}; color: {c['negative']};
+    border: 1px solid {c['negative_border']}; }}
 QLabel#IdxCardMeta {{ font-size: 11px; color: {c['faint']}; }}
 QLabel#IdxPlaceholderTitle {{ font-size: 18px; font-weight: 700; color: {c['text']}; }}
 QLabel#IdxPlaceholderBody {{ font-size: 12.5px; color: {c['muted']}; }}

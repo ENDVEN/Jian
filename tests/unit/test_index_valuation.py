@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from datetime import date, datetime
 
 import pandas as pd
 
@@ -16,9 +17,17 @@ from core.index_valuation import (
 )
 from data import index_registry
 from data.index_valuation_feed import (
-    normalize_snapshot_rows, rows_from_frame, snapshot_data_date, snapshot_frame,
+    IndexValuationFetchError, ProviderChain, normalize_snapshot_rows, rows_from_frame,
+    snapshot_data_date, snapshot_frame,
 )
-from data.index_valuation_service import IndexValuationService, registry_totals
+from data.index_valuation_history import (
+    HISTORY_COLUMNS, ZONE_INDEX_VALUATION_HISTORY, append_snapshot_history,
+    backfill_history, load_history,
+)
+from data.index_valuation_service import (
+    AUTO_MAX_ATTEMPTS_PER_DAY, IndexValuationService, expected_settled_weekday,
+    is_snapshot_stale, load_meta, registry_totals,
+)
 from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore, members_from_entries, new_portfolio
 from data.watchlist_store import WatchlistStore, make_entry
@@ -363,6 +372,242 @@ class TestService(unittest.TestCase):
         self.assertIsNone(c1["pb"])
         c2 = next(r for r in combos if r["name"] == "缺数据组合")
         self.assertIsNone(c2["ytd"])   # 缺数据如实 None，不当 0
+
+
+class _NoFetchProvider(_FakeProvider):
+    """可切换失败 + 带历史接口的测试 Provider。"""
+
+    def __init__(self, blocks=None, fail: bool = False):
+        super().__init__(blocks=blocks, fail=fail)
+        self.history_calls = []
+        self.source_name = "测试主源"
+
+    def fetch_history(self, code, metric="pe", years=10):
+        self.history_calls.append((code, metric, years))
+        base = {"pe": 11.28, "pb": 2.39, "xilv": 2.30, "roe": 21.4}[metric]
+        return [{"date": "2026-12-16", "value": base, "close": 8100.0},
+                {"date": "2026-12-17", "value": base * 1.01, "close": 8155.6}]
+
+
+class TestHistoryAndRecovery(unittest.TestCase):
+    def setUp(self):
+        self._old = settings.USER_DATA_DIR
+        self._tmp = tempfile.TemporaryDirectory(prefix="jian_idx_hist_")
+        settings.USER_DATA_DIR = self._tmp.name
+        self.lake = get_lake()
+        self.now = datetime(2026, 12, 17, 18, 0, 0)
+
+    def tearDown(self):
+        settings.USER_DATA_DIR = self._old
+        self._tmp.cleanup()
+
+    def _row(self, code="000811.CSI", day="2026-12-17", pe=11.2, roe=0.214, **kw):
+        r = {"kind": "index", "code": code, "pe": pe, "pb": 2.4, "xilv": 2.3,
+             "roe": roe, "close": None, "not_applicable": False,
+             "update_time": day, "source": "测试源"}
+        r.update(kw)
+        return r
+
+    def test_append_idempotent_update_and_skip_na(self):
+        res = append_snapshot_history(self.lake, [
+            self._row(), self._row(code="000832.CSI", not_applicable=True,
+                                   update_time="2026-12-17")],
+            fetched_at="2026-12-17 18:00:00")
+        self.assertEqual(res["rows_added"], 1)
+        self.assertEqual(res["codes"], 1)
+        self.assertEqual(res["latest_date"], "2026-12-17")
+        hist = load_history(self.lake, "000811.CSI")
+        self.assertEqual(list(hist.columns), HISTORY_COLUMNS)
+        self.assertEqual(len(hist), 1)
+        self.assertAlmostEqual(hist["pe"].iloc[0], 11.2)
+        self.assertAlmostEqual(hist["roe"].iloc[0], 0.214)   # 小数口径
+        self.assertEqual(list(load_history(self.lake, "000832.CSI").columns),
+                         HISTORY_COLUMNS)
+        self.assertEqual(len(load_history(self.lake, "000832.CSI")), 0)
+
+        # 同日期重复刷新同值 ⇒ 幂等跳过
+        res2 = append_snapshot_history(self.lake, [self._row()],
+                                       fetched_at="2026-12-17 18:05:00")
+        self.assertEqual(res2["skipped"], 1)
+        self.assertEqual(res2["rows_added"], 0)
+        # 同日期数值修正 ⇒ 覆盖当天，不新增行
+        res3 = append_snapshot_history(self.lake, [self._row(pe=11.5)],
+                                       fetched_at="2026-12-17 18:10:00")
+        self.assertEqual(res3["rows_updated"], 1)
+        hist = load_history(self.lake, "000811.CSI")
+        self.assertEqual(len(hist), 1)
+        self.assertAlmostEqual(hist["pe"].iloc[0], 11.5)
+        # 新日期 ⇒ 追加
+        res4 = append_snapshot_history(
+            self.lake, [self._row(day="2026-12-18", pe=12.0)],
+            fetched_at="2026-12-18 18:00:00")
+        self.assertEqual(res4["rows_added"], 1)
+        hist = load_history(self.lake, "000811.CSI")
+        self.assertEqual(list(hist["date"]), ["2026-12-17", "2026-12-18"])
+        self.assertAlmostEqual(hist["pe"].iloc[-1], 12.0)
+
+    def test_backfill_merges_metrics_and_converts_roe(self):
+        # 原有快照行（日期 2026-12-15）不能被回填破坏
+        append_snapshot_history(
+            self.lake, [self._row(day="2026-12-15", pe=10.0)],
+            fetched_at="2026-12-15 18:00:00")
+        provider = _NoFetchProvider()
+        res = backfill_history(self.lake, provider, codes=["000811.CSI"],
+                               metrics=("pe", "pb", "xilv", "roe"))
+        self.assertEqual(res["ok_codes"], 1)
+        self.assertEqual(res["failures"], [])
+        self.assertEqual(len(provider.history_calls), 4)
+        hist = load_history(self.lake, "000811.CSI")
+        self.assertEqual(list(hist["date"]), ["2026-12-15", "2026-12-16", "2026-12-17"])
+        row17 = hist[hist["date"] == "2026-12-17"].iloc[0]
+        self.assertAlmostEqual(row17["pe"], 11.28 * 1.01, places=2)
+        self.assertAlmostEqual(row17["pb"], 2.39 * 1.01, places=2)
+        self.assertAlmostEqual(row17["xilv"], 2.30 * 1.01, places=2)
+        self.assertAlmostEqual(row17["roe"], 0.21614, places=4)  # 21.4% ÷ 100 再 ×1.01
+        self.assertAlmostEqual(row17["close"], 8155.6)
+        self.assertIn("测试主源", row17["source"])
+
+        # 单指标失败只记 failures，不影响其它指标
+        class _Partial(_NoFetchProvider):
+            def fetch_history(self, code, metric="pe", years=10):
+                if metric == "pb":
+                    raise RuntimeError("pb 接口炸了")
+                return super().fetch_history(code, metric, years)
+
+        res2 = backfill_history(self.lake, _Partial(), codes=["000811.CSI"],
+                                metrics=("pe", "pb"))
+        self.assertEqual(res2["ok_codes"], 1)
+        self.assertTrue(any(f["metric"] == "pb" for f in res2["failures"]))
+
+    def test_service_refresh_writes_history_and_meta(self):
+        svc = IndexValuationService(provider=_NoFetchProvider())
+        snap = svc.refresh(now=self.now)
+        self.assertTrue(snap["ok"])
+        self.assertEqual(snap["status"], "ok")
+        self.assertEqual(snap["last_attempt_ok"], True)
+        self.assertEqual(snap["source"], "测试主源")
+        meta = load_meta(self.lake)
+        self.assertTrue(meta["last_attempt_ok"])
+        self.assertEqual(meta["attempt_date"], "2026-12-17")
+        self.assertEqual(meta["attempts_today"], 1)
+        self.assertEqual(meta["as_of_date"], "2026-12-17")
+        self.assertEqual(meta["validation_status"], "external_only")
+        self.assertEqual(meta["history_last_date"], "2026-12-17")
+        # 每只有效指数都落了一份历史，NA 行不落历史
+        codes = self.lake.list_zone(ZONE_INDEX_VALUATION_HISTORY)
+        self.assertEqual(len(codes), 189)
+        jx_code = index_registry.indices_in("jx")[0]["code"]
+        hist = load_history(self.lake, jx_code)
+        self.assertEqual(len(hist), 1)
+        self.assertEqual(hist["date"].iloc[0], "2026-12-17")
+
+    def test_failure_records_meta_and_keeps_cache_with_failed_status(self):
+        provider = _NoFetchProvider()
+        svc = IndexValuationService(provider=provider)
+        self.assertFalse(svc.load_snapshot(now=self.now)["ok"])
+        svc.refresh(now=self.now)
+        provider.fail = True
+        with self.assertRaises(RuntimeError):
+            svc.refresh(now=datetime(2026, 12, 17, 18, 5, 0))
+        snap = svc.load_snapshot(now=datetime(2026, 12, 17, 18, 6, 0))
+        self.assertTrue(snap["ok"])
+        self.assertEqual(len(snap["rows"]), 190)
+        self.assertEqual(snap["status"], "failed")
+        self.assertFalse(snap["last_attempt_ok"])
+        self.assertIn("模拟网络失败", snap["last_error"])
+        self.assertEqual(snap["updated_at"], "2026-12-17")
+        meta = load_meta(self.lake)
+        self.assertFalse(meta["last_attempt_ok"])
+        self.assertEqual(meta["attempt_date"], "2026-12-17")
+        self.assertEqual(meta["attempts_today"], 2)
+        self.assertTrue(meta["last_success_at"])
+
+    def test_status_helpers_and_auto_refresh_due(self):
+        # 交易日/收盘定稿判据
+        self.assertEqual(expected_settled_weekday(datetime(2026, 12, 17, 9, 0)),
+                         date(2026, 12, 16))
+        self.assertEqual(expected_settled_weekday(datetime(2026, 12, 17, 18, 0)),
+                         date(2026, 12, 17))
+        self.assertEqual(expected_settled_weekday(datetime(2026, 12, 19, 10, 0)),
+                         date(2026, 12, 18))   # 周六 → 周五
+        self.assertTrue(is_snapshot_stale("2026-12-16", datetime(2026, 12, 17, 18, 0)))
+        self.assertFalse(is_snapshot_stale("2026-12-17", datetime(2026, 12, 17, 18, 0)))
+        self.assertFalse(is_snapshot_stale("", datetime(2026, 12, 17, 18, 0)))
+
+        provider = _NoFetchProvider()
+        svc = IndexValuationService(provider=provider, now_fn=lambda: self.now)
+        # 无缓存 ⇒ 立即到期
+        self.assertTrue(svc.auto_refresh_due(now=self.now))
+        self.assertFalse(svc.auto_refresh_due(
+            now=self.now,
+            snapshot={"ok": True, "updated_at": "2026-12-17",
+                      "meta": {"last_attempt_ok": True,
+                               "last_attempt_at": "2026-12-17 18:00:00",
+                               "attempt_date": "2026-12-17", "attempts_today": 1}}))
+        stale_snap = {"ok": True, "updated_at": "2026-12-16", "meta": {}}
+        # 周四 9:00：上一工作日=周三，12-16 不陈旧 ⇒ 不刷新
+        self.assertFalse(svc.auto_refresh_due(
+            now=datetime(2026, 12, 17, 9, 0), snapshot=stale_snap))
+        # 周四 18:00：应有数据日=周四 ⇒ 陈旧 ⇒ 到期
+        self.assertTrue(svc.auto_refresh_due(
+            now=datetime(2026, 12, 17, 18, 0), snapshot=stale_snap))
+        # 失败后的有限重试：1 次失败 15 分钟内不重试、15 分钟后重试 1 次、达上限不再重试
+        failed_meta = {"last_attempt_ok": False,
+                       "last_attempt_at": "2026-12-17 18:00:00",
+                       "attempt_date": "2026-12-17", "attempts_today": 1}
+        snap_failed = {"ok": True, "updated_at": "2026-12-17", "meta": failed_meta}
+        self.assertFalse(svc.auto_refresh_due(
+            now=datetime(2026, 12, 17, 18, 5, 0), snapshot=snap_failed))
+        self.assertTrue(svc.auto_refresh_due(
+            now=datetime(2026, 12, 17, 18, 20, 0), snapshot=snap_failed))
+        self.assertFalse(svc.auto_refresh_due(
+            now=datetime(2026, 12, 17, 19, 0, 0),
+            snapshot={"ok": True, "updated_at": "2026-12-17",
+                      "meta": {**failed_meta, "attempts_today": AUTO_MAX_ATTEMPTS_PER_DAY}}))
+        # 周末：有缓存不自动刷
+        self.assertFalse(svc.auto_refresh_due(
+            now=datetime(2026, 12, 19, 10, 0),
+            snapshot={"ok": True, "updated_at": "2026-12-18", "meta": {}}))
+
+    def test_provider_chain_fallback_and_source_provenance(self):
+        bad_blocks = []
+
+        class _Bad:
+            source_name = "主源坏"
+
+            def fetch_categories(self):
+                raise IndexValuationFetchError("主源挂了")
+
+        class _Good:
+            source_name = "备源好"
+
+            def fetch_categories(self):
+                return _fake_blocks()
+
+        chain = ProviderChain([_Bad(), _Good()])
+        blocks = chain.fetch_categories()
+        self.assertEqual(chain.last_source_name, "备源好")
+        self.assertEqual(len(blocks), 6)
+        self.assertIn("主源坏", chain.last_errors[0])
+
+        svc = IndexValuationService(lake=self.lake, providers=[_Bad(), _Good()])
+        snap = svc.refresh(now=self.now)
+        self.assertTrue(snap["ok"])
+        self.assertEqual(snap["source"], "备源好")
+        self.assertEqual(len(snap["rows"]), 190)
+
+        chain2 = ProviderChain([_Bad()])
+        with self.assertRaises(IndexValuationFetchError):
+            chain2.fetch_categories()
+
+    def test_service_backfill_history(self):
+        svc = IndexValuationService(provider=_NoFetchProvider())
+        res = svc.backfill_history(codes=["000811.CSI"], metrics=("pe", "roe"))
+        self.assertEqual(res["ok_codes"], 1)
+        hist = load_history(self.lake, "000811.CSI")
+        self.assertEqual(len(hist), 2)
+        self.assertAlmostEqual(hist["roe"].iloc[0], 0.214)
+        self.assertAlmostEqual(hist["pe"].iloc[0], 11.28)
 
 
 if __name__ == "__main__":

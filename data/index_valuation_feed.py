@@ -22,9 +22,10 @@ from data import index_registry
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "API_BASE", "SOURCE_NAME", "SNAPSHOT_COLUMNS",
-    "ReferenceIndexValuationProvider", "normalize_snapshot_rows",
-    "snapshot_frame", "rows_from_frame", "snapshot_data_date",
+    "API_BASE", "SOURCE_NAME", "SNAPSHOT_COLUMNS", "IndexValuationFetchError",
+    "ReferenceIndexValuationProvider", "ProviderChain",
+    "normalize_snapshot_rows", "snapshot_frame", "rows_from_frame",
+    "snapshot_data_date",
 ]
 
 API_BASE = "https://ai2.jiucaishuo.com/api"
@@ -45,6 +46,8 @@ class IndexValuationFetchError(RuntimeError):
 
 class ReferenceIndexValuationProvider:
     """参考站公开接口 Provider：一次取 6 个分类的当前快照。"""
+
+    source_name = SOURCE_NAME
 
     def __init__(self, base_url: str = API_BASE, timeout: float = 20.0,
                  session: requests.Session | None = None):
@@ -83,6 +86,71 @@ class ReferenceIndexValuationProvider:
                 raise IndexValuationFetchError(f"分类「{label}」返回为空或不完整")
             blocks.append({"key": key, "rows": rows})
         return blocks
+
+    def fetch_history(self, code: str, metric: str = "pe",
+                      years: int = 10) -> list[dict]:
+        """参考站历史接口：返回 series（date/value/close），供阶段 A 历史回填。"""
+        payload = self._get("/index-valuation/history", {
+            "code": str(code or "").strip(),
+            "metric": str(metric or "pe").strip().lower(),
+            "years2": int(years),
+        })
+        series = payload.get("series") if isinstance(payload, dict) else None
+        if not isinstance(series, list) or not series:
+            raise IndexValuationFetchError(
+                f"历史接口返回为空（{code}/{metric}）")
+        return series
+
+
+class ProviderChain:
+    """多源 Provider 链（阶段 A 框架）：按优先级依次尝试，全部失败才抛错。
+
+    当前内置链只有参考站主源（其余公开源字段不全/历史太短，待后续按 §4.5 接入校验或
+    备源）；但服务层/测试已按多源链工作：任一 Provider 失败自动切下一个，并在快照/元数据
+    里记录**实际成功的 source**，绝不混源。
+    """
+
+    source_name = "多源链"
+
+    def __init__(self, providers):
+        self.providers = [p for p in (providers or []) if p is not None]
+        self.last_source_name = ""
+        self.last_errors: list[str] = []
+
+    def fetch_categories(self) -> list[dict]:
+        errors = []
+        for provider in self.providers:
+            name = str(getattr(provider, "source_name", "") or type(provider).__name__)
+            try:
+                blocks = provider.fetch_categories()
+                if not blocks:
+                    raise IndexValuationFetchError("返回为空")
+                self.last_source_name = name
+                self.last_errors = errors
+                return blocks
+            except Exception as exc:  # noqa: BLE001 —— 主源失败切下一个
+                msg = f"{name}: {str(exc)[:160]}"
+                errors.append(msg)
+                logger.warning("指数估值 Provider 失败，尝试下一个：%s", msg)
+        self.last_source_name = ""
+        self.last_errors = errors
+        reason = "；".join(errors) if errors else "未配置任何数据源 Provider"
+        raise IndexValuationFetchError(f"所有数据源均失败（{reason}）")
+
+    def fetch_history(self, code: str, metric: str = "pe",
+                      years: int = 10) -> list[dict]:
+        errors = []
+        for provider in self.providers:
+            fn = getattr(provider, "fetch_history", None)
+            if not callable(fn):
+                continue
+            name = str(getattr(provider, "source_name", "") or type(provider).__name__)
+            try:
+                return fn(code, metric, years)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{name}: {str(exc)[:120]}")
+        detail = "；".join(errors) if errors else "Provider 未实现 fetch_history"
+        raise IndexValuationFetchError(f"历史回填失败（{code}/{metric}）：{detail}")
 
 
 def _as_text(v) -> str:

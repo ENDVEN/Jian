@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import os
 import tempfile
+import time
 import unittest
+from datetime import datetime
+from unittest import mock
 
 import pandas as pd
 from PyQt6.QtWidgets import QApplication
@@ -62,13 +65,19 @@ class TestIndexValuationUI(unittest.TestCase):
         self._old_dir = settings.USER_DATA_DIR
         self._old_path = preferences.path
         self._old_data = dict(preferences._data)
+        self._old_env = {k: os.environ.get(k) for k in (
+            "JIAN_AUTO_DAILY", "JIAN_AUTO_INDEX_VALUATION")}
+        os.environ["JIAN_AUTO_DAILY"] = "0"
+        os.environ["JIAN_AUTO_INDEX_VALUATION"] = "0"
         self._tmp = tempfile.TemporaryDirectory(prefix="jian_idx_ui_")
         settings.USER_DATA_DIR = self._tmp.name
         preferences.path = os.path.join(self._tmp.name, "preferences.json")
         preferences._data = dict(DEFAULTS)
         set_theme("light")
-        self.svc = IndexValuationService(provider=_FakeProvider())
-        self.svc.refresh()
+        self.now = datetime(2026, 12, 17, 18, 0, 0)
+        self.svc = IndexValuationService(provider=_FakeProvider(),
+                                         now_fn=lambda: self.now)
+        self.svc.refresh(now=self.now)
         # 自选 + 组合 + 今年收益的本地日线
         lake = get_lake()
         dates = pd.to_datetime(["2025-12-31", "2026-12-17"])
@@ -95,7 +104,23 @@ class TestIndexValuationUI(unittest.TestCase):
         settings.USER_DATA_DIR = self._old_dir
         preferences.path = self._old_path
         preferences._data = self._old_data
+        for k, v in self._old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
         self._tmp.cleanup()
+
+    @staticmethod
+    def _wait(cond, timeout: float = 12.0) -> bool:
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            app.processEvents()
+            if cond():
+                return True
+            time.sleep(0.02)
+        app.processEvents()
+        return bool(cond())
 
     def test_main_table_default_and_chrome(self):
         model = self.view.table.model()
@@ -113,7 +138,8 @@ class TestIndexValuationUI(unittest.TestCase):
         self.assertEqual(pcts, sorted(pcts))
         self.assertEqual(self.view.chip_date.text(), "数据截至 2026-12-17")
         self.assertEqual(self.view.chip_count.text(), "指数 190 只 · 分类 201 项")
-        self.assertEqual(self.view.chip_source.text(), "来源 本地数据湖")
+        self.assertIn("来源 参考站接口 ·", self.view.chip_source.text())
+        self.assertTrue(self.view.lbl_status.isHidden())
         self.assertEqual(self.view._counts["jx"], 13)
         self.assertEqual(self.view._counts["zx"], 2)
         self.assertEqual(self.view._counts["zuhe"], 1)
@@ -242,6 +268,85 @@ class TestIndexValuationUI(unittest.TestCase):
         finally:
             ts.shutdown()
             ts.deleteLater()
+
+    def _blocks_on_day(self, day: str):
+        blocks = _fake_blocks()
+        for block in blocks:
+            for row in block["rows"]:
+                row["update_time"] = day
+        return blocks
+
+    def test_open_shows_cache_then_auto_refreshes_in_background(self):
+        blocks = self._blocks_on_day("2026-12-18")
+
+        class _Provider:
+            source_name = "测试自动源"
+
+            def __init__(self):
+                self.calls = 0
+
+            def fetch_categories(self):
+                self.calls += 1
+                return blocks
+
+        provider = _Provider()
+        now2 = datetime(2026, 12, 18, 18, 0, 0)
+        svc = IndexValuationService(provider=provider, now_fn=lambda: now2)
+        with mock.patch.dict(os.environ, {"JIAN_AUTO_DAILY": "1",
+                                          "JIAN_AUTO_INDEX_VALUATION": "1"}):
+            view = IndexValuationView(None, service=svc, auto_load=True)
+            try:
+                # 打开即用：先展示旧缓存（12-17），后台自动发起一次刷新
+                self.assertEqual(view.chip_date.text(), "数据截至 2026-12-17")
+                self.assertTrue(view.is_refreshing() or provider.calls == 1)
+                self.assertTrue(self._wait(
+                    lambda: provider.calls == 1 and not view.is_refreshing()
+                    and view._worker is None))
+                self.assertEqual(provider.calls, 1)
+                self.assertEqual(view._snapshot["updated_at"], "2026-12-18")
+                self.assertIn("来源 测试自动源 · 最新", view.chip_source.text())
+                self.assertTrue(view.lbl_status.isHidden())
+                self.assertIn("本地历史", view.chip_source.toolTip())
+            finally:
+                view.shutdown()
+                view.close()
+                view.deleteLater()
+
+    def test_auto_refresh_failure_keeps_cache_and_uses_inline_status(self):
+        class _FailProvider:
+            source_name = "失败测试源"
+
+            def __init__(self):
+                self.calls = 0
+
+            def fetch_categories(self):
+                self.calls += 1
+                raise RuntimeError("模拟接口不可用")
+
+        provider = _FailProvider()
+        now2 = datetime(2026, 12, 18, 18, 0, 0)
+        svc = IndexValuationService(provider=provider, now_fn=lambda: now2)
+        with mock.patch.dict(os.environ, {"JIAN_AUTO_DAILY": "1",
+                                          "JIAN_AUTO_INDEX_VALUATION": "1"}):
+            view = IndexValuationView(None, service=svc, auto_load=True)
+            try:
+                self.assertTrue(self._wait(
+                    lambda: provider.calls == 1 and not view.is_refreshing()
+                    and view._worker is None))
+                self.assertEqual(provider.calls, 1)
+                # 旧缓存保留，页面仍可正常浏览
+                self.assertTrue(view._snapshot["ok"])
+                self.assertEqual(len(view.model.data_rows()), 13)
+                self.assertIn("更新失败·沿用缓存", view.chip_source.text())
+                self.assertFalse(view.lbl_status.isHidden())
+                self.assertIn("后台自动更新失败", view.lbl_status.text())
+                self.assertIn("沿用本地缓存", view.lbl_status.text())
+                self.assertIn("2026-12-17", view.lbl_status.text())
+                self.assertIsNone(QApplication.activeModalWidget())
+            finally:
+                view.shutdown()
+                view.close()
+                view.deleteLater()
 
 
 if __name__ == "__main__":

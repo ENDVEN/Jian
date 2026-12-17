@@ -24,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 __all__ = ['ZoneSchema', 'SCHEMA', 'DAILY', 'ETF_DAILY', 'FUTURES_DAILY',
-           'ETF_SHARE_DAILY', 'INDEX_VALUATION',
+           'ETF_SHARE_DAILY', 'INDEX_VALUATION', 'INDEX_VALUATION_HISTORY',
            'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
 
 
@@ -78,12 +78,20 @@ INDEX_VALUATION = ZoneSchema(
               'not_applicable', 'desc', 'source', 'fetched_at'),
 )
 
+# ★2.44 / INDEX-VALUATION 阶段 A：指数估值本地历史（per-symbol parquet，按日追加）
+INDEX_VALUATION_HISTORY = ZoneSchema(
+    zone='index_valuation_history',
+    required=('date',),
+    optional=('pe', 'pb', 'xilv', 'roe', 'close', 'source', 'fetched_at'),
+)
+
 SCHEMA = {
     'kline_daily': DAILY,
     'etf_daily': ETF_DAILY,
     'etf_share_daily': ETF_SHARE_DAILY,
     'futures_daily': FUTURES_DAILY,
     'index_valuation': INDEX_VALUATION,
+    'index_valuation_history': INDEX_VALUATION_HISTORY,
     # 指数日线：无 `amount`（实测 29 个文件都没有）⇒ 显式登记为 optional，不许当 required
     'index_daily': ZoneSchema('index_daily', DAILY.required, ('amount',)),
     # 分钟线：实测"只有 6 列、无 symbol" ⇒ 这两样在合约里都是 optional（require 就会砍坏数据）

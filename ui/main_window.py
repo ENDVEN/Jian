@@ -165,6 +165,7 @@ class JianMainWindow(QMainWindow):
         #   必须在**任何 `resizeEvent` 之前**就位 —— 重摆浮窗的路径会读它。
         self._hub_offset = (0, 0)
         self._startup_check_worker = None
+        self._index_valuation_auto_worker = None
         self._prefetch_day = ""
         
         central_widget = QWidget()
@@ -377,6 +378,8 @@ class JianMainWindow(QMainWindow):
         if now.time() < now.replace(hour=15, minute=10, second=0,
                                     microsecond=0).time():
             return
+        # ★2.44 阶段 A：指数估值打开即用+自动日更（按服务自身 17:00 定稿/重试判据触发）
+        self._maybe_auto_index_valuation()
         today = now.date().isoformat()
         if self._prefetch_day == today:
             return
@@ -390,6 +393,61 @@ class JianMainWindow(QMainWindow):
         if self._maybe_prompt_offline_pack():
             return
         self._maybe_auto_daily_snapshot()
+        self._maybe_auto_index_valuation()
+
+    def _maybe_auto_index_valuation(self) -> None:
+        """★2.44 阶段 A：指数估值后台自动更新（不阻塞首屏；失败保留旧缓存）。
+
+        · 交易系统页已构建 ⇒ 交给指数估值页自己的判据/worker（它会把状态条/来源 chip 刷新）；
+        · 尚未构建交易系统页 ⇒ 主窗口用服务判据在后台跑一次，页面以后打开直接读新缓存；
+        · 仍受 `JIAN_AUTO_DAILY=0`（测试默认关）与 `JIAN_AUTO_INDEX_VALUATION=0` 控制。
+        """
+        if os.environ.get("JIAN_AUTO_DAILY", "1") == "0" or self._exiting:
+            return
+        if os.environ.get("JIAN_AUTO_INDEX_VALUATION", "1") == "0":
+            return
+        ts = self._built_pages.get("trading_system")
+        page = getattr(ts, "index_valuation_view", None) if ts is not None else None
+        if page is not None:
+            fn = getattr(page, "maybe_auto_refresh", None)
+            if callable(fn):
+                try:
+                    fn()
+                except Exception as e:  # noqa: BLE001 —— 自动更新异常不打断 UI
+                    logger.warning("指数估值自动更新触发失败（忽略）：%s", e)
+            return
+        worker = getattr(self, "_index_valuation_auto_worker", None)
+        if worker is not None and worker.isRunning():
+            return
+        try:
+            from data.index_valuation_service import IndexValuationService
+            svc = IndexValuationService()
+            if not svc.auto_refresh_due():
+                return
+            from ui.workers import IndexValuationRefreshWorker
+            w = IndexValuationRefreshWorker(svc, self)
+            w.finished.connect(self._on_index_valuation_auto_done)
+            w.failed.connect(self._on_index_valuation_auto_done)
+            self._index_valuation_auto_worker = w
+            w.start()
+        except Exception as e:  # noqa: BLE001 —— 启动兜底绝不阻断 UI
+            logger.warning("指数估值后台自动更新启动失败（忽略）：%s", e)
+
+    def _on_index_valuation_auto_done(self, *_a) -> None:
+        self._index_valuation_auto_worker = None
+        ts = self._built_pages.get("trading_system")
+        page = getattr(ts, "index_valuation_view", None) if ts is not None else None
+        if page is not None and not getattr(page, "is_refreshing", lambda: False)():
+            try:
+                page._suppress_auto = True
+                page.refresh_page()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("指数估值页刷新失败（忽略）：%s", e)
+            finally:
+                try:
+                    page._suppress_auto = False
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _maybe_prompt_offline_pack(self) -> bool:
         """空数据湖且用户未选择过「以后再说」时弹引导；返回 True = 已处理（不再自动快照）。"""
@@ -412,6 +470,9 @@ class JianMainWindow(QMainWindow):
                 dp.mark_empty_prompt_dismissed(roots, True)
             if choice == "online":
                 self._maybe_auto_daily_snapshot()
+                fn = getattr(self, "_maybe_auto_index_valuation", None)
+                if callable(fn):
+                    fn()
             elif choice == "import":
                 self.switch_to("data")
                 self.page_data._open_pack_dialog()

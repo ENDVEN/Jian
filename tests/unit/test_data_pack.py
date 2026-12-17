@@ -110,6 +110,37 @@ class TestDataPackCore(unittest.TestCase):
         with self.assertRaises(dp.PackError):
             self._build(["trade_calendar"], source_notes={"trade_calendar": " "})
 
+    def test_index_valuation_assets_pack_with_meta_sidecar(self):
+        snap = pd.DataFrame([{
+            "code": "000811.CSI", "name": "细分有色", "kind": "index",
+            "update_time": "2026-12-17", "pe": 11.28, "pe_pct": 0.49,
+            "source": "参考站公开接口", "fetched_at": "2026-12-17 18:00:00",
+        }])
+        _write_parquet(self.roots, "index/valuation", "snapshot.parquet", snap)
+        meta_dir = os.path.join(self.roots.lake_root, "index", "valuation")
+        with open(os.path.join(meta_dir, "snapshot.meta.json"), "w", encoding="utf-8") as f:
+            json.dump({"schema": 1, "last_attempt_ok": True,
+                       "source": "参考站公开接口"}, f, ensure_ascii=False)
+        hist = pd.DataFrame({
+            "date": ["2026-12-16", "2026-12-17"], "pe": [11.0, 11.28],
+            "pb": [2.3, 2.39], "xilv": [2.4, 2.3], "roe": [0.21, 0.214],
+            "close": [8100.0, 8155.6], "source": ["参考站公开接口"] * 2,
+            "fetched_at": ["2026-12-17 18:00:00"] * 2,
+        })
+        _write_parquet(self.roots, "index/valuation_history", "000811.CSI.parquet", hist)
+        manifest = self._build(["index_valuation", "index_valuation_history"])
+        self.assertEqual(set(manifest["assets"]),
+                         {"index_valuation", "index_valuation_history"})
+        snap_files = [f["path"] for f in manifest["assets"]["index_valuation"]["files"]]
+        self.assertIn("snapshot.parquet", snap_files)
+        self.assertIn("snapshot.meta.json", snap_files)
+        hist_files = [f["path"] for f in manifest["assets"]["index_valuation_history"]["files"]]
+        self.assertIn("000811.CSI.parquet", hist_files)
+        rep = dp.verify_pack(self.out, app_version=APP_VERSION)
+        self.assertTrue(rep.ok, rep.errors)
+        self.assertEqual(set(rep.assets),
+                         {"index_valuation", "index_valuation_history"})
+
     def test_verify_rejects_tamper_extra_file_and_private_path(self):
         self._build(["kline_daily"])
         tampered = os.path.join(self.tmp.name, "tampered.jianpack")
