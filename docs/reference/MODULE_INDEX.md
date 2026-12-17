@@ -79,6 +79,7 @@ verified: auto
 | `data/formula_store.py` | 公式配方库（函数资产化）—— §7-B3 P7。 | 8 | 268 |
 | `data/fundamentals.py` | 财报 / 每日估值的**纯数据整形**（★2.13 / DATA-PLATFORM P4-2）。 | 6 | 92 |
 | `data/futures.py` | 国内期货代码与动态名册的**纯函数**（★2.15 / DATA-PLATFORM P4-4）。 | 8 | 124 |
+| `data/hithink_credentials.py` | 同花顺金融数据 API Key 凭据出口（★2.48）—— 本机加密存储 + 环境变量兼容。 | 15 | 206 |
 | `data/hub_assets.py` | ƒ 函数总库的**数据层助手**（★1.61 / §7-B16 · 实现方案书 `docs/plans/done/HUB.md`）。 | 10 | 190 |
 | `data/hub_migration.py` | ƒ 函数总库的**一次性资产收编**（★1.61 / §7-B16 · H1 · 方案书 `docs/plans/done/HUB.md` §3）。 | 4 | 97 |
 | `data/index_registry.py` | 指数估值注册表（★2.43 / INDEX-VALUATION P0）。 | 4 | 244 |
@@ -99,7 +100,7 @@ verified: auto
 | `data/pack_common.py` | 离线数据包 · 公共类型与小工具（DATA-PACK DP1 拆件）。 | 17 | 161 |
 | `data/pack_import.py` | 离线数据包 · 导入执行/备份回滚（DATA-PACK DP1 拆件）。 | 5 | 267 |
 | `data/pack_plan.py` | 离线数据包 · 导入计划（DATA-PACK DP1 拆件）。 | 3 | 196 |
-| `data/pack_registry.py` | 离线数据包 · 数据资产登记表（DATA-PACK DP1 · 单一真源）。 | 6 | 260 |
+| `data/pack_registry.py` | 离线数据包 · 数据资产登记表（DATA-PACK DP1 · 单一真源）。 | 6 | 261 |
 | `data/pack_state.py` | 离线数据包 · 安装状态 / 备份目录 / 原子落盘（DATA-PACK DP1）。 | 12 | 165 |
 | `data/pack_verify.py` | 离线数据包 · 校验（DATA-PACK DP1 拆件）。 | 5 | 362 |
 | `data/planner.py` | 数据补全计划器（★2.09 / DATA-PLATFORM P3-2）。 | 4 | 126 |
@@ -160,6 +161,7 @@ verified: auto
 | `tests/ui_smoke/test_enrich_scheduler.py` | — | 1 | 21 |
 | `tests/ui_smoke/test_etf_flow_ui.py` | ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。 | 2 | 649 |
 | `tests/ui_smoke/test_etf_p2.py` | ETF-LOF P2 冒烟（★2.42）：回测/参数研究统一读口 + 基准映射接线。 | 7 | 205 |
+| `tests/ui_smoke/test_hithink_settings_ui.py` | 设置页 · 同花顺金融数据 API Key 配置入口 UI 冒烟（★2.48）。 | 1 | 87 |
 | `tests/ui_smoke/test_hub_context.py` | — | 3 | 51 |
 | `tests/ui_smoke/test_index_valuation_detail_ui.py` | 指数详情页 · UI 冒烟（★2.46 / INDEX-VALUATION S2）。 | 5 | 546 |
 | `tests/ui_smoke/test_index_valuation_ui.py` | 指数估值 · 交易系统子分类主列表 UI 冒烟（★2.43）。 | 3 | 378 |
@@ -196,6 +198,7 @@ verified: auto
 | `tests/unit/test_fund_roster.py` | — | 3 | 108 |
 | `tests/unit/test_fundamentals.py` | — | 2 | 77 |
 | `tests/unit/test_futures.py` | — | 7 | 182 |
+| `tests/unit/test_hithink_credentials.py` | 同花顺 API Key 本机凭据存储单测（★2.48）。 | 1 | 103 |
 | `tests/unit/test_index_valuation.py` | 指数估值 · 纯计算 / 注册表 / 快照 Provider / 服务（★2.43）。 | 8 | 550 |
 | `tests/unit/test_index_valuation_detail.py` | 指数详情 · 纯计算 / 数据服务 / 主列表分位对齐单测（★2.46）。 | 6 | 557 |
 | `tests/unit/test_library_crypto.py` | — | 2 | 38 |
@@ -230,6 +233,7 @@ verified: auto
 | `ui/dialogs/etf_flow_trend_groups.py` | 国家队跟踪 · 资金走势分组编辑弹窗（M2 ②）。 | 2 | 206 |
 | `ui/dialogs/fill_model_help.py` | 「成交模型怎么选？」用户教学弹窗 (v6.17 · §7-B5)。 | 1 | 139 |
 | `ui/dialogs/formula_overlay.py` | 行情页「公式叠加」编辑器（§7-B3 P4/P5 · v6.8 支持多副图）。 | 2 | 259 |
+| `ui/dialogs/hithink_key.py` | 同花顺金融数据 API Key 配置对话框（★2.48）—— 设置页「账号与数据源」唯一入口。 | 2 | 138 |
 | `ui/dialogs/import_futures.py` | — | 1 | 171 |
 | `ui/dialogs/indicator_params.py` | `⚙` 指标参数窗口（v6.24 · §7-B8 R16）—— **内置项与用户配方共用同一个组件**。 | 2 | 240 |
 | `ui/dialogs/library_transfer.py` | 函数总库导出/导入窗口（V3 Porcelain & Cobalt + V2 居中窗口）。 | 4 | 700 |
@@ -244,7 +248,7 @@ verified: auto
 | `ui/download_hub.py` | 全局后台下载调度器 (v1.43 · §7-B11) —— 把"下载任务"的归属从**弹窗**搬到**主窗口**。 | 3 | 586 |
 | `ui/download_jobs.py` | 下载任务的"数据与判据"件（★v6.70 / §4 体积债：从 `ui/download_hub.py` 拆出）。 | 3 | 183 |
 | `ui/main_window.py` | — | 2 | 1237 |
-| `ui/settings_registry.py` | 设置项的**唯一真源**（★v6.73 / §7-B13 · S2 路径表 **S2-0**）。 | 40 | 636 |
+| `ui/settings_registry.py` | 设置项的**唯一真源**（★v6.73 / §7-B13 · S2 路径表 **S2-0**）。 | 44 | 671 |
 | `ui/theme.py` | 全局主题系统（★2.30 / THEME-DARK T0–T4）。 | 22 | 608 |
 | `ui/theme_runtime.py` | 主题运行时（★THEME-DARK T1–T4）：把 `ui.theme` 的令牌落到 Qt 应用。 | 11 | 246 |
 | `ui/views/__init__.py` | — | 0 | 0 |
@@ -396,4 +400,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 382 个 .py 文件。
+> 共 386 个 .py 文件。

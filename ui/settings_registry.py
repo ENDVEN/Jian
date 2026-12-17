@@ -91,8 +91,8 @@ class Item:
 # 分组（S2 左侧列表 · 顺序即显示顺序）
 # ==========================================
 GROUPS = (
-    Group('account', '账号与数据源', '登录档位 · 每日额度 · 地址族 · 代理策略', '🔑',
-          todo='S2-1 接入：东财登录/退出（`data/em_auth` 已就绪）· 今日额度 · 地址族 · 代理策略 · 网络自检'),
+    Group('account', '账号与数据源', '东财/同花顺凭据 · 登录档位 · 每日额度 · 地址族 · 代理策略', '🔑',
+          todo='S2-1 接入：东财登录/退出（`data/em_auth` 已就绪）· 同花顺 API Key（`data/hithink_credentials`）· 今日额度 · 地址族 · 代理策略 · 网络自检'),
     Group('download', '下载与取数', '全局节流参数 —— 一处调、处处生效', '⬇'),
     Group('appearance', '外观与个性化', '主题 · 强调色 · 涨跌配色 · 字体 · 密度', '🎨',
           todo='S2-3 续（后续）：强调色/涨跌配色/字体/密度；自定义主题走 `ui.theme.register_theme()` 自动出现在主题选项里'),
@@ -150,6 +150,31 @@ def _do_logout():
     from data import em_auth, em_market
     em_auth.clear()
     return f"已退出登录 —— 现在走 {em_market.tier_text()}"
+
+
+# ---- ★2.48：同花顺金融数据 API Key（本机凭据文件，不进仓库/离线包）----
+def _hithink_key_text() -> str:
+    from data import hithink_credentials as hc
+    return hc.status_text()
+
+
+def _hithink_key_help() -> str:
+    from data import hithink_credentials as hc
+    return hc.status_detail()
+
+
+def _open_hithink_key_dialog():
+    from ui.dialogs.hithink_key import open_key_dialog
+    return open_key_dialog()
+
+
+def _clear_hithink_key():
+    from data import hithink_credentials as hc
+    had = hc.clear()
+    text = "已清除本机保存的同花顺 API Key" if had else "本机没有保存中的同花顺 API Key"
+    if hc.env_present():
+        text += "（环境变量 HITHINK_FINANCE_API_KEY 仍生效）"
+    return text
 
 
 def _self_check_worker(parent=None):
@@ -562,6 +587,24 @@ _ITEMS_V1 = (
          help='**只发 1 个请求**（问 1 只票）—— 自检不刷量（避免被反爬盯上），其余全是读本机状态。\n'
               '报告同时写进日志（~/.jian_data/logs/app.log），便于事后复盘。\n'
               '多行报告看状态行；鼠标悬停在状态行上可看全文并复制。'),
+    # ---- ★2.48：同花顺金融数据 API Key（设置页配置入口；本机加密保存）----
+    Item('hithink.key_state', 'account', '同花顺数据源（可选）', KIND_READONLY, default='—',
+         where='readonly:data/hithink_credentials.status（只报是否配置/来源/加密，绝不回显 Key）',
+         readonly=True, value_fn=_hithink_key_text,
+         tip='开发辅助/可选数据源：普通用户无需配置；离线包与本地自算不依赖它。',
+         help=_hithink_key_help()),
+    Item('hithink.key', 'account', '配置同花顺 API Key（开发/可选）', KIND_ACTION, default='配置 API Key…',
+         where='action:ui/dialogs/hithink_key.open_key_dialog（原子写 ~/.jian_data/hithink_key.json）',
+         action=_open_hithink_key_dialog,
+         tip='仅开发验证/可选校对用；粘贴同花顺金融数据管理页签发的 API Key（掩码输入、只存本机、优先 DPAPI 加密）。',
+         help='普通用户无需配置：离线包、本地自算与已上线功能均不依赖此 Key。\n'
+              '申请/管理页：https://fuyao.aicubes.cn/admin/\n'
+              'Key 存 ~/.jian_data/hithink_key.json（不进仓库、不进离线包、不随配置导出）；\n'
+              '环境变量 HITHINK_FINANCE_API_KEY 若存在则优先；界面/日志永不回显 Key 值。'),
+    Item('hithink.clear', 'account', '清除同花顺 Key', KIND_ACTION, default='清除本机 Key',
+         where='action:data/hithink_credentials.clear（删除 ~/.jian_data/hithink_key.json）',
+         action=_clear_hithink_key,
+         tip='删除本机保存的辅助 Key（环境变量不受影响）；不影响已在本地的数据。'),
 )
 
 ITEMS = list(_ITEMS_V1)

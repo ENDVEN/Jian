@@ -285,6 +285,7 @@ Row = {
 3. **关联基金后续接入**（详见 §3.6 第 1 条）：动态数据（需定期刷新，不依赖离线静态包）；首期只保留占位入口；接入后做热门/全部/场内/场外 + 双击场内 ETF/LOF 弹窗（加入自选 + 跳转市场行情），场外不显示这些操作。
 
 **阶段 B 落地进度（2.47 已提交，2026-12-18，待用户实机验收/未 push）**：
+- **同花顺数据源调研与入口（2.48 已提交；开发/可选辅助，普通用户无需配置）**：已完成只读调研 + 真实 Key 可行性探测（`valuations/snapshot` 的 PE TTM / PB MRQ 与本地自算高度一致；财报批量/公告日/ROE 与本地一致；Market Dumps 全市场 10 年 raw 日线约 175 MiB、10 日增量约 1 MiB、复权事件约 0.3 MiB；`.CSI` 指数与宏观 10Y 国债不支持）。设置页「账号与数据源」已增加同花顺 API Key 配置入口（本机加密存储 + 环境变量优先 + 永不回显），并在界面标明仅开发/可选；**产品功能不依赖它，同花顺 Provider 尚未接线**。
 - **已确认口径（用户 2026-12-18 拍板）**：PE(TTM)=不复权收盘 ÷ EPS_TTM，EPS_TTM = 上年报 EPS + 本期累计 EPS − 去年同期累计 EPS（任一缺 ⇒ 不计算）；PB(LF)=不复权收盘 ÷ 最新已知报告期每股净资产；ROE 取最新报告期（fin_report 百分数 ÷100 转小数，与行模型 `fmt_roe` 一致）；亏损（EPS_TTM≤0）与净资产为负/缺失 ⇒ 对应 PE/PB 为 None（「—」），组合聚合时剔除并重新归一权重；股息率近 12 月本地暂无分红底稿 ⇒ None（不拿外部快照冒充）。
 - **纯计算** `core/stock_valuation.py`：`ttm_eps`、`select_asof_report`（按公告日历史时点选报告）、`calc_stock_valuation`、`aggregate_portfolio_valuation`（PE/PB 加权调和平均、ROE/股息率加权算术平均，剔除无效成员后重新归一）、`compare_to_reference` / `summarize_audit`（PB 判定；外部 `valuation` 快照 PE 为东财动态 PE 非 TTM，PE 仅参考不参与判定并写入 benchmark_note）。
 - **数据服务** `data/stock_valuation_service.py`：只读本地 `fin_report` + `kline_daily_raw` + `valuation`（对账），同步只读不联网；幂等追加自算历史到新分区 `stock_valuation_self`（`fundamentals/self_valuation`，`lake_schema.STOCK_VALUATION_SELF` 登记；`pack_registry.KNOWN_EXCLUDED` 标 derived）；分位按该分区历史重算，积累满 20 个交易日后展示。

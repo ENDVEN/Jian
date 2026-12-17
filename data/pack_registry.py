@@ -227,6 +227,7 @@ KNOWN_EXCLUDED = {
     "portfolios.json": "private：用户组合",
     "jian_trades.db": "private：交易数据库",
     "em_cookie.json": "private：登录凭据",
+    "hithink_key.json": "private：同花顺金融数据 API Key",
     "formula_library.json": "private：函数总库",
     "watchlist.json": "private：自选股",
     "annotations.json": "private：图表标注",

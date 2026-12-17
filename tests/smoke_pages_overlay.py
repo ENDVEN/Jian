@@ -125,7 +125,7 @@ RUN_STARTED_AT = time.time()
 #   （本轮实测：应用开着时该断言 3 次里飘 2 次）。内容指纹能分清"被动过"与"被我们写过"。
 _REAL_LIB_FILES = ("annotations.json", "formula_library.json", "watchlist.json",
                    "backtest_strategies.json", "preferences.json", "trade_calendar.json",
-                   "scan_strategies.json", "industry_map.json",
+                   "scan_strategies.json", "industry_map.json", "hithink_key.json",
                    # ★v6.86 / §7-B15 SW-4（方案书 §8-18）：B15 两个新落点进名单 ——
                    #   指数切块缓存（core/index_regimes）+ 参数研究快照库（data/sweep_archive）
                    "index_regimes.json", os.path.join("sweep_results", "_index.json"))
@@ -6119,8 +6119,8 @@ _OUR_KEYS = ("desk_ui", "scan_ui", "breadth_ui", "review_ui", "download_prefs", 
              "sweep_ui", "backtest_prefs", "portfolios_ui", "ui_scale")
 for _name in ("annotations.json", "formula_library.json", "watchlist.json",
               "backtest_strategies.json", "preferences.json", "trade_calendar.json",
-              "scan_strategies.json", "industry_map.json", "backtest_results",
-              "index_regimes.json", "sweep_results", "index_detail"):
+              "scan_strategies.json", "industry_map.json", "hithink_key.json",
+              "backtest_results", "index_regimes.json", "sweep_results", "index_detail"):
     _path = os.path.join(settings.USER_DATA_DIR, _name)
     _untouched = (not os.path.exists(_path)) or os.path.getmtime(_path) < RUN_STARTED_AT
     if not _untouched and _name in _AFTER_LIB:

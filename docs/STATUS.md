@@ -17,10 +17,10 @@ verified: 2026-12-18
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.47**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.47 指数估值 阶段B 个股估值自算` |
+| 版本 | **2.48**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.48 账号数据源 同花顺凭据 可选辅助` |
 | 推送 | ⬜ 本版已提交、待推送 |
-| 工作区 | ✅ 无未提交改动（**2.47 已提交：阶段 B 本地个股 PE/PB/ROE 自算 + 对账 + 自选/组合接入，未 push；待用户实机验收**）—— 新增 `core/stock_valuation.py`、`data/stock_valuation_service.py`、`scripts/backfill_stock_valuation.py`、`tests/unit/test_stock_valuation.py`；新增数据湖分区 `stock_valuation_self`（自算历史从启用日按日幂等积累）；`IndexValuationService._watch_rows/_portfolio_rows` 填入自算/组合聚合值并更新 UI 提示；真实自选+组合池已补 6 季财报（2025-06-30~2026-09-30）+ 9 只不复权日线并完成 2026-11-26 对账（PB 相对误差中位 0.10% / P90 0.38%、9/9 validated；外部 `valuation` 快照 PE 为东财动态 PE 非 TTM，PE 仅参考不参与判定）；unit 367 / integration 3 / ui_smoke 83 全绿；2.46/2.47 已提交未 push |
+| 工作区 | ✅ 无未提交改动（**2.48 已提交：同花顺开发/可选辅助凭据入口，普通用户无需配置；未 push**）—— 新增 `data/hithink_credentials.py`（本机 `~/.jian_data/hithink_key.json`，优先 DPAPI 加密，环境变量优先；日志/界面/导出不回显；不进离线包/配置导出）与 `ui/dialogs/hithink_key.py`；设置页「账号与数据源」新增状态/配置/清除三项并标明开发/可选；`pack_registry.KNOWN_EXCLUDED`、`storage_maintenance.NEVER_TOUCH` 与冒烟防污染名单已登记；同花顺数据源本身未接线、产品功能不依赖它；unit **373** / integration **3** / ui_smoke **85** 全绿；overlay **1292 / 2**（既有基线） |
 | 最近三版 | `2.41` 主题系统 深色主题 设置切换 · `2.40` 离线数据包 导出界面 构建取消 · `2.39` 离线数据包 导入校验 覆盖回滚 |
 
 ---
@@ -43,6 +43,8 @@ verified: 2026-12-18
 > 2026-12-17 2.46 已提交（S2 详情页 Qt，待实机验收）：unit **357 / 0**（+17 详情纯计算/服务/分位对齐）、integration **3 / 0**、ui_smoke **82 / 0**（+6 详情页；放大窗口断言已扩充）；旧冒烟 chart **1080 / 0**、overlay **1291 / 2**（既有本机数据水位 `000004` + `param_sweep.py` 402 行基线，非本轮引入）；`scripts/check_docs.py` 全过；对照截图 `design/2.45-index-valuation-detail/qt-*.png`（10 张，按样式稿样例 000811.CSI 渲染，含放大窗口 2 张）。
 
 > 2026-12-18 2.47 已提交（阶段 B 个股估值自算，待实机验收/未 push）：unit **367 / 0**（+10 个股自算纯计算/服务/对账/自选组合接入）、integration **3 / 0**、ui_smoke **83 / 0**（+1 自选/组合自算 UI 展示）；旧冒烟 chart **1080 / 0**、overlay **1291 / 2**（同为既有本机数据水位 + `param_sweep.py` 基线）；真实自选+组合 9 只已补齐 6 季财报与不复权日线并落自算历史；对账 2026-11-26：PB 中位相对误差 0.10% / P90 0.38%（9/9 validated），外部快照 PE 为东财动态 PE（非 TTM）仅作参考。
+
+> 2026-12-18 2.48 已提交（开发/可选辅助凭据入口，普通用户无需配置；待用户最终验收/未 push）：unit **373 / 0**（+6 同花顺凭据存储）、ui_smoke **85 / 0**（+2 设置入口/对话框）、integration **3 / 0**；overlay **1292 / 2**（既有基线）；同花顺仅开发验证/可选校对，不作为产品运行依赖。
 
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/done/TEST-HARNESS.md` §4；连跑 10/10 通过。

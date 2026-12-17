@@ -28,7 +28,7 @@ EXPORT_FILE_NAME = 'jian_config.json'
 
 # 数据目录下的"绝不清"清单（写出来是为了让审查者一眼看到边界）
 NEVER_TOUCH = ('data_lake', 'backtest_results', 'screenshots', 'jian_trades.db',
-               'em_cookie.json', 'watchlist.json', 'annotations.json')
+               'em_cookie.json', 'hithink_key.json', 'watchlist.json', 'annotations.json')
 
 
 def _root(root: str = None) -> str:
@@ -118,7 +118,7 @@ def export_config(path: str, prefs=None) -> dict:
         return {'ok': False, 'count': 0, 'path': '', 'text': f'读取设置失败：{e}'}
     doc = {'app': settings.APP_NAME, 'version': settings.APP_VERSION,
            'exported_at': time.strftime('%Y-%m-%d %H:%M:%S'),
-           'note': '不含登录凭据（凭据只存在本机 em_cookie.json，从不导出）',
+           'note': '不含凭据（东财/同花顺凭据只存在本机 em_cookie.json / hithink_key.json，从不导出）',
            'preferences': data}
     try:
         with open(path, 'w', encoding='utf-8') as f:
