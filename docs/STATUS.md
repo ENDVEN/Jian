@@ -17,10 +17,10 @@ verified: 2026-12-17
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.44**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.44 指数估值阶段A 打开即用 自动更新 历史状态条` |
+| 版本 | **2.45**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.45 指数估值详情 样式稿 拍板记录` |
 | 推送 | ⬜ 本版已提交、待推送 |
-| 工作区 | ✅ 无未提交改动（2.44 已纳入：**指数估值阶段 A 数据底座加固** —— 快照 meta 状态（ok/stale/failed/missing）/失败有限重试/自动更新到期判定；`data/index_valuation_history.py` + `index_valuation_history` 分区（每日幂等追加 + 10 年历史回填 + `scripts/backfill_index_valuation_history.py`）；`ProviderChain` 多源框架；UI 打开即用 + 来源/状态 chip + 非阻塞状态条；主窗口启动/收盘后自动更新钩子；离线包新增 `index_valuation`（含 `.meta.json` sidecar）与 `index_valuation_history` 资产；unit 340 / integration 3 / ui_smoke 76 全绿） |
+| 工作区 | ✅ 无未提交改动（2.45 已提交：**S2 指数详情页样式稿 + 11 条拍板记录** —— `design/2.45-index-valuation-detail/`（6标签样式稿+截图已按拍板修订：叠加默认关/风险溢价差值比值/仅申万/关联基金占位/ROE去标注/导出图片按钮）+ 计划书 §3.6（拍板结果与 Qt 落地规格）+ 设计/状态文档）；**下一会话直接按 §3.6 实现详情页 Qt**；2.43/2.44 已提交（主列表/阶段A，unit 340 / integration 3 / ui_smoke 76） |
 | 最近三版 | `2.41` 主题系统 深色主题 设置切换 · `2.40` 离线数据包 导出界面 构建取消 · `2.39` 离线数据包 导入校验 覆盖回滚 |
 
 ---
