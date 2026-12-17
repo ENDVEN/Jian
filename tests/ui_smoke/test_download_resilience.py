@@ -125,6 +125,51 @@ class _StubService:
                 "message": kind, "rows": 0, "skipped": False}
 
 
+class TestDownloadPolicyEastmoneyScope(unittest.TestCase):
+    """★2.42：东财冷却自动降档只应作用于真会访问东财的任务（A 股日线）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_only_eastmoney_zones_downgrade_on_cooldown(self):
+        from data.sync_service import (ZONE_ETF, ZONE_FUTURES, ZONE_INDEX,
+                                       ZONE_KLINE, ZONE_KLINE_RAW)
+        from ui.download_hub import download_policy_from_prefs, zone_uses_eastmoney
+
+        class _P:
+            def get(self, key, default=None):
+                if key == "download_prefs":
+                    return {"interval": 0.4, "jitter": False,
+                            "concurrency": 3, "circuit_breaker": 12}
+                return default
+
+        with patch("data.em_throttle.is_cooling", return_value=True):
+            stock = download_policy_from_prefs(
+                _P(), uses_eastmoney=zone_uses_eastmoney(ZONE_KLINE))
+            raw = download_policy_from_prefs(
+                _P(), uses_eastmoney=zone_uses_eastmoney(ZONE_KLINE_RAW))
+            etf = download_policy_from_prefs(
+                _P(), uses_eastmoney=zone_uses_eastmoney(ZONE_ETF))
+            idx = download_policy_from_prefs(
+                _P(), uses_eastmoney=zone_uses_eastmoney(ZONE_INDEX))
+            fut = download_policy_from_prefs(
+                _P(), uses_eastmoney=zone_uses_eastmoney(ZONE_FUTURES))
+            default = download_policy_from_prefs(_P())   # 默认行为保持不变
+        self.assertGreaterEqual(stock.interval, 1.2)
+        self.assertEqual(stock.concurrency, 1)
+        self.assertGreaterEqual(raw.interval, 1.2)
+        self.assertGreaterEqual(default.interval, 1.2)
+        for pol in (etf, idx, fut):
+            self.assertAlmostEqual(pol.interval, 0.4)
+            self.assertEqual(pol.concurrency, 3)
+        self.assertTrue(zone_uses_eastmoney(ZONE_KLINE))
+        self.assertTrue(zone_uses_eastmoney(ZONE_KLINE_RAW))
+        self.assertFalse(zone_uses_eastmoney(ZONE_ETF))
+        self.assertFalse(zone_uses_eastmoney(ZONE_INDEX))
+        self.assertFalse(zone_uses_eastmoney(ZONE_FUTURES))
+
+
 class TestSyncWorkerNoData(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -176,6 +221,30 @@ class TestSyncWorkerNoData(unittest.TestCase):
         self.assertEqual(stats.get("aborted_by"), "circuit")
         self.assertEqual(stats.get("fail"), 3)
         self.assertEqual(stats.get("no_data"), 1)
+
+    def test_serial_data_quality_failures_do_not_trip_circuit(self):
+        # ★2.42：数据质量拒收（源端数据异常）计入失败清单，但不重试、不计连续失败熔断
+        syms = [f"Q{i:02d}" for i in range(15)]
+        stats, failed, stub = self._run(
+            syms, lambda s: "data_quality",
+            ThrottlePolicy(interval=0.0, jitter=0.0, circuit_breaker=3))
+        self.assertFalse(stats.get("aborted"))
+        self.assertEqual(stats.get("fail"), 15)
+        self.assertEqual(stats.get("data_quality"), 15)
+        self.assertEqual(len(stats.get("symbols_data_quality", [])), 15)
+        self.assertEqual(len(failed), 15)
+        self.assertEqual(len(stub.calls), 15)
+
+    def test_pool_data_quality_failures_do_not_trip_circuit(self):
+        syms = [f"Q{i:02d}" for i in range(15)]
+        stats, failed, _stub = self._run(
+            syms, lambda s: "data_quality",
+            ThrottlePolicy(interval=0.0, jitter=0.0, concurrency=3,
+                           circuit_breaker=3))
+        self.assertFalse(stats.get("aborted"))
+        self.assertEqual(stats.get("fail"), 15)
+        self.assertEqual(stats.get("data_quality"), 15)
+        self.assertEqual(len(stats.get("symbols_data_quality", [])), 15)
 
 
 class TestDailySnapshotCatalog(unittest.TestCase):

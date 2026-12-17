@@ -41,6 +41,7 @@ from data.fetch_messages import (abort_reason_text, failure_hint,
                                 friendly_constituent_message, friendly_fetch_message)
 from data.akshare_feed import (ADJUST_NONE, ADJUST_QFQ, DAILY_KEEP_COLUMNS,
                                AkShareFeed, last_fetch_error)
+from data.asset_codes import is_fund_code
 from data.futures import normalize_future_symbol, parse_future_symbol
 from data.market_db import get_lake
 # ★v6.72：代理指纹的**定义**已搬 `data/net_env.py`（`em_market` 传输层也要用，反向 import 会成环）；
@@ -349,7 +350,8 @@ class ThrottlePolicy:
 
 def _catalog_record(symbol, zone, merged, source: str = "sync") -> None:
     """单只落盘后增量更新 catalog；失败只记日志，绝不影响行情保存。"""
-    _catalog_dataset = {ZONE_KLINE: "bar_daily", ZONE_FUTURES: "futures_daily"}.get(zone)
+    _catalog_dataset = {ZONE_KLINE: "bar_daily", ZONE_ETF: "etf_daily",
+                        ZONE_FUTURES: "futures_daily"}.get(zone)
     if _catalog_dataset is None or os.environ.get("JIAN_CATALOG", "1") == "0":
         return
     try:
@@ -360,7 +362,8 @@ def _catalog_record(symbol, zone, merged, source: str = "sync") -> None:
             last = "" if pd.isna(last) else last.strftime("%Y-%m-%d")
         Catalog().record(_catalog_dataset, symbol, last_date=last,
                          rows=0 if merged is None else len(merged),
-                         source=source)
+                         source=source,
+                         asset_type="etf" if zone == ZONE_ETF else "stock")
     except Exception as e:  # noqa: BLE001
         logger.info("catalog 记录失败 [%s]: %s", symbol, e)
 
@@ -541,6 +544,12 @@ class MarketSyncService:
         """
         symbol = str(symbol or "").strip()
         policy = policy or ThrottlePolicy()
+        # ★2.42 / ETF-LOF P1.5（用户 2026-12-17 拍板）：基金代码自动分流。
+        #   粘贴代码/自选/M2-M3/数据管理错选股票分区时，若代码是场内基金（is_fund_code），
+        #   取数与落盘统一改走 etf_daily —— 不再触发 save_data 的「禁写股票分区」护栏
+        #   而被当成普通失败计入连续失败熔断；续传/重试同口径。落盘护栏本身保留。
+        if zone in (ZONE_KLINE, ZONE_KLINE_RAW) and is_fund_code(symbol):
+            zone = ZONE_ETF
         if zone == ZONE_FUTURES:
             parsed = parse_future_symbol(symbol)
             if parsed is None:
@@ -588,10 +597,11 @@ class MarketSyncService:
                     # ⚠ 分钟**不做"已最新就跳过"**：它的"最新"精确到分钟（盘中每分钟都在变），
                     # 而 `_is_fresh` 只比到"天" ⇒ 盘中会把 10:00 的旧快照当成"已是今天=最新"。
                     # 分钟快照单只约 5 秒，宁可每次都真拉一次（用户点同步就是要最新）。
-                    # ETF 即使本地末日已最新也要重算：分红表可能新增事件，而源端
-                    # 只给不复权价，必须整段重算才能把前复权因子刷新。
+                    # ETF（★2.42 / P1.5）：恢复「已最新跳过」——本地末日 ≥ 最近已定稿交易日
+                    #   且未选强制全量时直接跳过（不再每轮 2100 只全量重下+重算）；要刷新
+                    #   分红/前复权因子由「重新全量下载」(force_full=True) 强制重拉。
                     # 期货有夜盘且交易日归属不能套 A 股日历；主动同步一律重取合并。
-                    if zone not in (ZONE_MIN, ZONE_ETF, ZONE_FUTURES) and not force_full \
+                    if zone not in (ZONE_MIN, ZONE_FUTURES) and not force_full \
                             and self._is_fresh(last, policy.fresh_within_days,
                                                policy.expected_latest) \
                             and policy.skip_fresh:
@@ -646,11 +656,18 @@ class MarketSyncService:
                 _src_err = ""
             if not new.empty:
                 break
+            if _src_err and not last_reason:
+                last_reason = _classify_error(_src_err)
+                last_err = _src_err
             # ★1.92 / B：**源正常返回空表 = 这只票真的没有**（退市 / 长期停牌 / 代码错）⇒ **不重试**。
             #   旧版一律重试 `max_retries+1` 次（退避 1+2+4 秒）⇒ 全 A 里几百只死票白等十几分钟；
             #   用户 2026-10-29 的原话："从零和补全一样慢，到底哪里慢" —— 这是尾巴上的大头之一。
             if not _src_err and not last_reason:
                 logger.debug("源正常返回但无数据（不重试，省退避时间）: %s", symbol)
+                break
+            # ★2.42 / P1.5：确定性数据质量问题（质量/量额闸门拒收）重试不会变好，
+            #   1 次即止；也不计入连续失败熔断（worker 按 reason 分流）。
+            if last_reason == "data_quality":
                 break
             if attempt < attempts - 1:
                 sleep_fn(policy.backoff_base * (2 ** attempt))
@@ -694,6 +711,10 @@ class MarketSyncService:
                 new, merged, rescaled = full, full, True
             else:
                 merged = self._merge(old, new)   # 退化：至少把重叠段修对（整段下次再试）
+        elif zone == ZONE_ETF:
+            # ETF 源每次回全量且已在本地算好等比前复权：整段替换，避免「旧前复权行
+            # + 新前复权行」混用但 meta 被新值覆盖的静默口径漂移（P1.5 顺带收口）。
+            merged = new
         else:
             merged = new if (force_full or old.empty) else self._merge(old, new)
 
@@ -971,8 +992,11 @@ class MarketSyncService:
             return None
 
 
-def estimate_seconds(count: int, policy: ThrottlePolicy, stale_count: int = None) -> int:
+def estimate_seconds(count: int, policy: ThrottlePolicy, stale_count: int = None,
+                     requests_per_symbol: int = 1) -> int:
     """粗略预估批量任务耗时（秒），仅供 UI 提示，不保证精确。
+
+    `requests_per_symbol`：每只实际发出的请求数（ETF/LOF = 日线 + 分红表 ≈ 2；A 股 = 1）。
 
     ★v1.40/§7-E5：`stale_count`（**真正会发请求**的只数）给定时按它算 ——
     已新鲜的一只不发请求、零耗时。旧版一律按 `count` 算，于是哪怕该干的是 0 件，
@@ -997,7 +1021,7 @@ def estimate_seconds(count: int, policy: ThrottlePolicy, stale_count: int = None
     #   收益上限约 2×、且只在该延迟 > interval×K 时才体现。
     #   旧公式 `n / k * per` 在 K=7 时把 34.5 分钟算成 5.7 分钟 —— 弹窗写"最多约 6 分钟"，
     #   用户按它安排时间，必然觉得"下载如此之慢"。宁可说得保守，也不许再骗一次。
-    return int(n * per + 0.999)
+    return int(n * max(1, int(requests_per_symbol or 1)) * per + 0.999)
 
 
 def format_duration(seconds) -> str:
@@ -1041,8 +1065,16 @@ def _error_text(value) -> str:
     return str(value or "").lower()
 
 
+# ★2.42 / ETF-LOF P1.5：确定性数据质量问题（源端返回了数据，但质量/量额闸门拒收）。
+#   与网络/限流失败不同：重试不会变好，也不应计入连续失败熔断（worker 按 reason 分流）。
+_DATA_QUALITY_HINTS = (
+    "etf质量:",
+    "etf成交量与成交额不匹配",
+)
+
+
 def _classify_error(error: Exception) -> str:
-    """异常 -> "proxy"（疑似本机代理问题）/ "network"（网络/超时/被限流）/ "error"（其它）。
+    """异常/错误文本 -> "proxy" / "network" / "data_quality" / "error"。
 
     ⚠⚠ **判定顺序是有讲究的，别随手调换**：
       `requests.exceptions.ProxyError` 继承自 `requests.exceptions.ConnectionError`
@@ -1054,6 +1086,8 @@ def _classify_error(error: Exception) -> str:
     text = _error_text(error)
     if looks_like_proxy_error(text):
         return "proxy"
+    if any(hint in text for hint in _DATA_QUALITY_HINTS):
+        return "data_quality"
     if isinstance(error, (ConnectionError, TimeoutError, OSError)):
         return "network"
     return "network" if any(hint in text for hint in _NET_HINTS) else "error"
@@ -1066,6 +1100,9 @@ def short_fetch_reason(result: dict) -> str:
         return "疑似本机代理问题（请检查代理软件是否在运行）"
     if reason == "network":
         return "网络请求失败（断网 / 超时 / 被限流）"
+    if reason == "data_quality":
+        msg = str((result or {}).get("message", "") or "").strip()
+        return f"数据质量未通过（源端数据异常，非网络问题）{('：' + msg) if msg else ''}"
     if reason == "no_data":
         return "无行情数据（代码有误？或已退市 / 长期停牌）"
     return str((result or {}).get("message", "") or "未知原因")

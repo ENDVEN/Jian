@@ -31,6 +31,7 @@ from core.preferences import preferences
 from core.utils import align_by_date
 from data.akshare_feed import is_index_symbol, is_stock_code
 from ui.widgets.symbol_pick import pick_symbol   # ★共用件：选标的的搜索/校验/提示口径
+from data.etf_benchmarks import tracking_index_for   # ★2.42 / ETF-LOF P2：ETF→跟踪指数基准
 from data.backtest_archive import SOURCE_AUTO, SOURCE_MANUAL, BacktestArchive, build_record
 from data.sync_service import ZONE_INDEX, ZONE_KLINE, friendly_fetch_message
 from data.trade_calendar import latest_settled_trading_day
@@ -91,6 +92,19 @@ class BacktestFlow:
         p.current_symbol = symbol
         p.current_name = name
         p.txt_symbol.setText(symbol)
+        # ★2.42 / ETF-LOF P2：已知跟踪指数的 ETF 自动把指数门控默认指数设为跟踪指数
+        ti = tracking_index_for(symbol)
+        if ti is not None:
+            hint = f"{hint} · 跟踪指数：{ti['name']}({ti['symbol']})"
+            try:
+                if hasattr(p, "cmb_index"):
+                    p.cmb_index.setCurrentText(f"{ti['symbol']}  {ti['name']}")
+                    if hasattr(p, "_refresh_index_status"):
+                        p._refresh_index_status()
+                    if hasattr(p, "_refresh_summary"):
+                        p._refresh_summary()
+            except Exception:  # noqa: BLE001 —— 指数控件异常不拦选标的
+                pass
         p.lbl_symbol.setText(hint)
         p._render_compare()
 
@@ -173,7 +187,7 @@ class BacktestFlow:
     def start_backtest(self):
         p = self.page
         if not p.current_symbol:
-            QMessageBox.information(p, "提示", "请先选择一只A股标的。")
+            QMessageBox.information(p, "提示", "请先选择一只A股 / 场内基金标的。")
             return
         if not p._programs:
             QMessageBox.information(p, "提示", "请先完成函数检测。")
@@ -271,22 +285,28 @@ class BacktestFlow:
 
     def _prepare_stock_then_run(self):
         p = self.page
-        df = p.data_lake.load_data(ZONE_KLINE, p.current_symbol)
+        symbol = p.current_symbol
+        # ★2.42 / ETF-LOF P2：按资产类型走统一读口（A 股 kline_daily / 场内基金 etf_daily）
+        zone = (p.data_lake.daily_zone_for(symbol)
+                if callable(getattr(p.data_lake, "daily_zone_for", None)) else ZONE_KLINE)
+        df = (p.data_lake.load_daily(symbol)
+              if callable(getattr(p.data_lake, "load_daily", None))
+              else p.data_lake.load_data(zone, symbol))
         # 滞后自动补（§7-B10 / 拍板 #3）：由“仅无数据才补”放宽为
         # “该标的本地末日 < 回测终点也补”（含 `df.empty`）。
         need = p.date_end.date()
         local_last = self._qdate_last(df)
         if df.empty or local_last is None or local_last < need:
-            if self._stock_gate.blocked_by(p.current_symbol, ZONE_KLINE):
+            if self._stock_gate.blocked_by(symbol, zone):
                 # 这只标的正在批量下载 ⇒ 本地文件可能被另一个写者改着，不拿它跑回测
-                self._set_busy(False, f"{p.current_symbol} 正在后台下载队列里，请稍后再跑。")
+                self._set_busy(False, f"{symbol} 正在后台下载队列里，请稍后再跑。")
                 return
-            # ★v6.66：回测只认**前复权**那一份（`ZONE_KLINE`）—— 补数据时也要说清，别让用户以为
-            #   自己切到不复权后回测也会跟着换口径（回测/扫描口径与图表口径是**两件事**，§10-10）
+            # ★v6.66：回测只认**前复权**那一份（A 股 `kline_daily` / 场内基金 `etf_daily`）——
+            #   补数据时也要说清，别让用户以为自己切到不复权后回测也会跟着换口径（§10-10）
             self._set_busy(True, f"本地前复权日线未到 {need.toString('yyyy-MM-dd')}，正在联网补全...")
-            p._sync_thread = SingleSyncWorker(p.current_symbol, zone=ZONE_KLINE, parent=p)
+            p._sync_thread = SingleSyncWorker(symbol, zone=zone, parent=p)
             p._sync_thread.finished.connect(self._on_synced)
-            self._stock_gate.hold(p.current_symbol, ZONE_KLINE)
+            self._stock_gate.hold(symbol, zone)
             p._sync_thread.start()
         else:
             self._on_data_ready(df)
@@ -304,7 +324,12 @@ class BacktestFlow:
             self._set_busy(False, "行情同步失败。")
             QMessageBox.warning(p, "同步失败", friendly_fetch_message(symbol, result))
             return
-        df = p.data_lake.load_data(ZONE_KLINE, symbol)
+        df = (p.data_lake.load_daily(symbol)
+              if callable(getattr(p.data_lake, "load_daily", None))
+              else p.data_lake.load_data(
+                  p.data_lake.daily_zone_for(symbol)
+                  if callable(getattr(p.data_lake, "daily_zone_for", None)) else ZONE_KLINE,
+                  symbol))
         if df.empty:
             self._set_busy(False, "行情同步失败，请检查网络。")
             QMessageBox.critical(p, "同步失败", f"无法获取 {symbol} 日线数据。")

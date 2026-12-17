@@ -145,7 +145,9 @@ class PoolSweepWorker(QThread):
             total = max(1, len(self._members) * len(self._folds))
             done, out = 0, {}
             for sym, _w in self._members:
-                df = lake.load_data("kline_daily", str(sym))
+                df = (lake.load_daily(str(sym))
+                      if hasattr(lake, "load_daily")
+                      else lake.load_data("kline_daily", str(sym)))
                 if df is None or not len(df):
                     out[str(sym)] = []          # 缺数据 ⇒ 空（界面写"数据不足"，不补 0）
                     done += len(self._folds)

@@ -212,7 +212,7 @@ class SingleStockBacktestView(BacktestPreviewMixin, QWidget):
 
         # —— 标的组 ——
         self.txt_symbol = QLineEdit()
-        self.txt_symbol.setPlaceholderText("搜索 A股代码 / 名称，回车选择")
+        self.txt_symbol.setPlaceholderText("搜索 A股/场内基金代码或名称，回车选择")
         self.txt_symbol.setFixedWidth(230)
         self.txt_symbol.setFixedHeight(ctrl_height)
         self.txt_symbol.returnPressed.connect(self.select_symbol)

@@ -156,17 +156,25 @@ class TestEtfPartition(unittest.TestCase):
         self.assertFalse(lake.save_data("kline_daily_raw", "510300", df))
         self.assertFalse(lake.exists("kline_daily", "510300"))
         self.assertTrue(lake.save_data("etf_daily", "510300", df))
+        # 53/55 前缀同样受护栏保护
+        df530 = df.assign(symbol="530000")
+        self.assertFalse(lake.save_data("kline_daily", "530000", df530))
+        self.assertTrue(lake.save_data("etf_daily", "530000", df530))
 
     def test_fund_code_and_daily_zone_routing(self):
         self.assertTrue(is_fund_code("510300"))
         self.assertTrue(is_fund_code("sh510300"))
         self.assertTrue(is_fund_code("sz159915"))
         self.assertTrue(is_fund_code("161725"))
+        self.assertTrue(is_fund_code("530000"))    # ★2.42：上证 530xxx/551xxx ETF
+        self.assertTrue(is_fund_code("sh551030"))
         self.assertFalse(is_fund_code("600000"))
 
         route = DataLakeManager.daily_zone_for
         self.assertEqual(route("510300"), "etf_daily")
         self.assertEqual(route("sz159915"), "etf_daily")
+        self.assertEqual(route("530000"), "etf_daily")
+        self.assertEqual(route("551030"), "etf_daily")
         self.assertEqual(route("600000"), "kline_daily")
         # 显式资产类型优先于代码段（名单确认后不靠猜）
         self.assertEqual(route("510300", asset_type="stock"), "kline_daily")

@@ -38,7 +38,8 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from core.preferences import preferences
 from data.scheduler import PRIORITY   # ★2.11：队列优先级单一真源
 from data.sync_service import (DEFAULT_DOWNLOAD_CONCURRENCY, MAX_DOWNLOAD_CONCURRENCY,
-                               ZONE_FUTURES, ZONE_KLINE, ThrottlePolicy, format_duration)
+                               ZONE_FUTURES, ZONE_KLINE, ZONE_KLINE_RAW, ThrottlePolicy,
+                               format_duration)
 from ui.workers import DailySnapshotWorker, FuturesSyncWorker, SyncWorker
 
 # ★v6.70 / §4 体积债：任务形状、状态口径、单只互斥已拆到 `ui/download_jobs.py`
@@ -59,7 +60,19 @@ logger = logging.getLogger(__name__)
 _ORPHAN_WORKERS: list = []
 
 
-def download_policy_from_prefs(prefs=None) -> ThrottlePolicy:
+def zone_uses_eastmoney(zone: str) -> bool:
+    """该下载分区是否可能访问东财接口 —— 决定是否吃「东财限流冷却」的自动降档。
+
+    ★2.42 / ETF-LOF P1.5：
+      · 股票日线（前复权/不复权）会走东财快照秒补与东财兜底源 ⇒ True；
+      · 场内基金 day 线/分红、指数、期货、分钟全部走新浪等非东财源 ⇒ False。
+    旧版把东财冷却无差别套到所有下载任务上：当时 ETF 批次根本没访问东财，
+    却被压到 interval≥1.2s / K=1（实测 45 只要 343s），既慢又容易被误认为卡死。
+    """
+    return str(zone or "") in (ZONE_KLINE, ZONE_KLINE_RAW)
+
+
+def download_policy_from_prefs(prefs=None, *, uses_eastmoney: bool = True) -> ThrottlePolicy:
     """★v1.45 / §7-B11 后续：从**全局下载偏好**构造节流策略（批量下载的唯一真源）。
 
     所有批量 submit（数据管理 / 预下载弹窗 / M2/M3）均经 `DownloadHub.submit` 读同一份，
@@ -68,6 +81,8 @@ def download_policy_from_prefs(prefs=None) -> ThrottlePolicy:
     由用户在设置页选，默认仍是 2）；其余逐项直读。
     【容错】偏好缺键/脏值 ⇒ 逐项回落默认（“锦上添花”原则，绝不让偏好坏了阻断下载）。
     :param prefs: 测试可注入带 `get()` 的对象；None ⇒ 用进程级 `preferences` 单例。
+    :param uses_eastmoney: 本次任务是否会访问东财（见 `zone_uses_eastmoney`）；
+                           只有会访问东财的任务才受「东财冷却自动降档」影响。
     """
     store = preferences if prefs is None else prefs
     try:
@@ -98,14 +113,15 @@ def download_policy_from_prefs(prefs=None) -> ThrottlePolicy:
     # ★v6.74（B 档 · 用户 2026-09-27 拍板）：**检测到东财限流 ⇒ 自动降到最保守档**（1.2s / K=1）。
     #   依据：用户实测自己的 `0.3s × K=3`（≈10 请求/秒）正是被限流的形态；一旦已在退避中，
     #   先把**我们这一侧**的请求率压到底，别拿账号去硬试（§10-10：直说，不静默）。
-    try:
-        from data import em_throttle as _thr_dl
-        if _thr_dl.is_cooling():
-            interval = max(interval, 1.2)
-            conc = 1
-            logger.info("东财取数在退避中 ⇒ 本次下载自动降档（interval≥1.2s / 并发 1）")
-    except Exception:  # noqa: BLE001 —— 判据坏了就按原档走（不阻断下载）
-        pass
+    if uses_eastmoney:
+        try:
+            from data import em_throttle as _thr_dl
+            if _thr_dl.is_cooling():
+                interval = max(interval, 1.2)
+                conc = 1
+                logger.info("东财取数在退避中 ⇒ 本次下载自动降档（interval≥1.2s / 并发 1）")
+        except Exception:  # noqa: BLE001 —— 判据坏了就按原档走（不阻断下载）
+            pass
     return ThrottlePolicy(
         interval=interval,
         jitter=0.3 if d.get("jitter", True) else 0.0,
@@ -178,7 +194,8 @@ class DownloadHub(QObject):
             self.cancel(self._running.id)
         # ★v1.45：未传策略 ⇒ 读全局下载偏好（间隔/抖动/熍断/跳过/并发均一处真源）；
         #   传了策略（目前仅单测/去重验证会传）⇒ 完全尊重它，不再自动升档。
-        policy = policy if policy is not None else download_policy_from_prefs()
+        policy = policy if policy is not None else download_policy_from_prefs(
+            uses_eastmoney=zone_uses_eastmoney(zone))
         dup = self._find_duplicate(syms, zone, force_full, min_date, policy, origin)
         if dup is not None:
             logger.info(f"重复的下载任务被合并（已在 #{dup.id} {dup.status}）：{label}")

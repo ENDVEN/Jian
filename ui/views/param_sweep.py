@@ -301,7 +301,9 @@ class ParamSweepView(SweepInputMixin, SweepRegimesMixin, SweepSnapshotsMixin,
 
     def _start_worker(self, stage: str, done_keys: frozenset) -> None:
         spec, grid, iv = self._spec, self._grid, self._interval
-        df = self._lake.load_data("kline_daily", spec.symbol)
+        df = (self._lake.load_daily(spec.symbol)
+              if hasattr(self._lake, "load_daily")
+              else self._lake.load_data("kline_daily", spec.symbol))
         self._stage = stage
         # ★1.81：记下**本批研究**用的佣金（结论条按它印；事后改设置不改历史结论）
         self._study_commission = commission_rate_from_prefs()

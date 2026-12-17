@@ -217,7 +217,9 @@ class SweepCostMixin:
         from ui.workers import ParamSweepWorker     # 局部 import：混入件不必与线程件互相引用
 
         rate = self._cost_levels_run[self._cost_index]
-        df = self._lake.load_data("kline_daily", self._spec.symbol)
+        df = (self._lake.load_daily(self._spec.symbol)
+              if hasattr(self._lake, "load_daily")
+              else self._lake.load_data("kline_daily", self._spec.symbol))
         self._stage = "cost"                        # ⚠ 独立阶段：绝不污染 `_oos_out`
         self.form.set_running(True)
         job = self._guard.next()

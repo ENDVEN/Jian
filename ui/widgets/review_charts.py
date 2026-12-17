@@ -168,8 +168,13 @@ class ReviewCharts:
             return p._trading_cal[root]
         dates: list = []
         try:
-            if p.data_lake.exists("kline_daily", root):
-                df_k = p.data_lake.load_data("kline_daily", root)
+            zone = (p.data_lake.daily_zone_for(root)
+                    if hasattr(p.data_lake, "daily_zone_for") else "kline_daily")
+            if not p.data_lake.exists(zone, root) and zone != "kline_daily" \
+                    and p.data_lake.exists("kline_daily", root):
+                zone = "kline_daily"
+            if p.data_lake.exists(zone, root):
+                df_k = p.data_lake.load_data(zone, root)
                 if not df_k.empty and 'date' in df_k.columns:
                     dates = list(pd.to_datetime(df_k['date']).dropna().unique())
         except Exception:

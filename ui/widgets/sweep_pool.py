@@ -162,7 +162,10 @@ def build_target_block(page) -> QFrame:
         if not members:
             QMessageBox.information(blk, "这个组合没有成分", "去「组合 → ✏ 编辑成分」加几只票。")
             return
-        df = get_lake().load_data("kline_daily", members[0][0])
+        _lake = get_lake()
+        df = (_lake.load_daily(members[0][0])
+              if hasattr(_lake, "load_daily")
+              else _lake.load_data("kline_daily", members[0][0]))
         if df is None or not len(df):
             QMessageBox.information(blk, "读不到日线",
                                     f"{members[0][0]} 本机没有日线 —— 先去「数据管理」补齐。")

@@ -40,6 +40,11 @@ def friendly_fetch_message(symbol: str, result: dict) -> str:
                 f"可能原因：① 代码/名称输入有误；\n"
                 f"② 该股已退市或长期停牌，行情源不再提供（属正常现象，本地已缓存的历史仍可用）；\n"
                 f"③ 次新/特殊标的，两个行情源暂未收录。")
+    if reason == "data_quality":
+        detail = str((result or {}).get("message", "") or "源端数据未通过质量校验")
+        return (f"{symbol} 未能同步：{detail}\n\n"
+                "这不是网络或限流问题（源端已返回数据，但数据质量校验未通过）；"
+                "稍后重试通常也不会变。本次已跳过该标的，其余标的可继续下载。")
     return (f"{symbol} 未能同步：{result.get('message', '未知原因')}\n\n"
             f"建议稍后重试；若反复失败请到「🗄 数据管理」查看是否已停止更新。")
 
@@ -105,4 +110,7 @@ def failure_hint(stats: dict) -> str:
     if stats.get("aborted_by") == "proxy":
         return ("④ 本机代理软件断连 —— 表现为短时间每一只都失败，"
                 "请先检查代理软件（重试无用）。\n" + base)
+    if int(stats.get("data_quality", 0) or 0):
+        return (base + "\n⑤ 数据质量校验未通过（源端数据异常，不是网络/限流问题；"
+                "已跳过相关标的，不影响其余下载）。")
     return base

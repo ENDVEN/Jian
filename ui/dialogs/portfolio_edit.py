@@ -24,7 +24,9 @@ from PyQt6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QH
                              QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from core.portfolio_stats import cap_weights, market_of
+from data.akshare_feed import INDEX_PRESETS
 from data.asset_codes import is_fund_code, normalize_code
+from data.etf_benchmarks import common_tracking_index
 from data.portfolio_store import (DEFAULT_BASE, REBALANCE_LABELS, WEIGHT_LABELS,
                                   diff_members, normalize_weights)
 from data.watchlist_store import WatchlistStore
@@ -156,6 +158,14 @@ class PortfolioEditDialog(QDialog):
             _b.clicked.connect(lambda _c=False, c=_code, n=_name: (
                 self.in_base_code.setText(c), self.in_base_name.setText(n)))
             cand.addWidget(_b)
+        # ★2.42 / ETF-LOF P2：按持仓 ETF 的跟踪指数一键填基准（未收录映射不猜）
+        self.btn_base_etf = QPushButton("用ETF跟踪指数")
+        self.btn_base_etf.setStyleSheet(_BTN)
+        self.btn_base_etf.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_base_etf.setToolTip("按持仓中 ETF/LOF 的跟踪指数填基准；多只 ETF 跟踪不同指数或未收录时不改")
+        self.btn_base_etf.clicked.connect(
+            lambda: self._apply_etf_benchmark_suggestion(force=True))
+        cand.addWidget(self.btn_base_etf)
         lay.addLayout(cand)
         reb = QHBoxLayout()
         reb.setSpacing(6)
@@ -446,16 +456,38 @@ class PortfolioEditDialog(QDialog):
         self._after_members_changed()
 
     def _after_members_changed(self) -> None:
-        """增/删成分之后：**等权模式就重新均分**。
+        """增/删成分之后：**等权模式就重新均分**；必要时按 ETF 跟踪指数推荐基准。
 
         ★1.90：旧版增删后只是重画 ⇒ 标着「等权」却变成 33/33/34 或 66%（用户无从判断哪份是真的）。
         「自定义」模式保持用户手填的数不动（那是他的意图）。
         """
+        self._apply_etf_benchmark_suggestion(force=False)
         if str(self.cmb_mode.currentData() or "") == "equal":
             self._on_equal()
             return
         self._render_rows()
         self._refresh_total()
+
+    def _apply_etf_benchmark_suggestion(self, *, force: bool = False) -> None:
+        """★2.42 / ETF-LOF P2：成员 ETF 跟踪指数唯一时，把基准设为该指数。
+
+        仅当基准仍是默认/空（或 force=True 点「用ETF跟踪指数」）时生效；用户自定义基准、
+        多只 ETF 跟踪不同指数或未收录映射都不覆盖（不猜）。
+        """
+        code = str(self.in_base_code.text() or "").strip()
+        name = str(self.in_base_name.text() or "").strip()
+        if not force:
+            def_code = str(DEFAULT_BASE.get("code") or "")
+            def_name = str(DEFAULT_BASE.get("name") or "")
+            is_default = (not code and not name) or (
+                code in ("", def_code) and name in ("", def_name))
+            if not is_default:
+                return
+        hit = common_tracking_index([m.get("symbol") for m in self._members])
+        if hit is None:
+            return
+        self.in_base_code.setText(hit["code"])
+        self.in_base_name.setText(hit["name"])
 
     def _on_del(self) -> None:
         rows = sorted({i.row() for i in self.tbl.selectedIndexes()}, reverse=True)
@@ -500,8 +532,7 @@ class PortfolioEditDialog(QDialog):
         # 基准：常见指数自动命名 + 归类；其余按个股处理（**不假装是指数**）
         _code = str(self.in_base_code.text() or "").strip()
         _name = str(self.in_base_name.text() or "").strip()
-        _known = {"000300": "沪深300", "000905": "中证500", "000001": "上证指数",
-                  "399001": "深证成指", "399006": "创业板指"}
+        _known = {str(_s)[2:]: str(_n) for _s, _n in INDEX_PRESETS.items()}
         if not _code and not _name:
             out["base"] = dict(DEFAULT_BASE)
         else:

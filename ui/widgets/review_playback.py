@@ -97,8 +97,14 @@ class ReviewPlayback:
             if not candidate:
                 continue
             # 【性能要点】先用轻量探针判断，避免为不存在的文件读取整个 Parquet
-            if p.data_lake.exists("kline_daily", candidate):
-                df_k = p.data_lake.load_data("kline_daily", candidate)
+            # ★2.42：按资产类型取分区（场内基金 etf_daily / 股票 kline_daily）
+            zone = (p.data_lake.daily_zone_for(candidate)
+                    if hasattr(p.data_lake, "daily_zone_for") else "kline_daily")
+            if not p.data_lake.exists(zone, candidate) and zone != "kline_daily" \
+                    and p.data_lake.exists("kline_daily", candidate):
+                zone = "kline_daily"
+            if p.data_lake.exists(zone, candidate):
+                df_k = p.data_lake.load_data(zone, candidate)
             if not df_k.empty:
                 break
 

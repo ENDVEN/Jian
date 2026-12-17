@@ -13,9 +13,9 @@ import pandas as pd
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from data.daily_store import merge_row, normalize_snapshot, write_snapshot
-from data.sync_service import (MarketSyncService, ThrottlePolicy, ZONE_FUTURES,
-                               ZONE_KLINE, is_daily_bar_settled, network_self_check,
-                               short_fetch_reason)
+from data.sync_service import (MarketSyncService, ThrottlePolicy, ZONE_ETF,
+                               ZONE_FUTURES, ZONE_KLINE, is_daily_bar_settled,
+                               network_self_check, short_fetch_reason)
 from data.trade_calendar import (latest_settled_trading_day, previous_trading_day)
 from ui.workers_throttle import (RateGovernor, _load_calendar_safely,
                                  inject_expected_latest)
@@ -90,6 +90,15 @@ class SyncWorker(QThread):
     def run(self):
         # ★2.04：兼容旧打桩点 `ui.workers.MarketSyncService`（拆件不改变测试边界）
         service = _resolve_worker_dep("MarketSyncService", MarketSyncService)()
+        # ★2.42 / ETF-LOF P1.5：ETF 批量路径也先单线程预热 V8（与 main.setup_env /
+        #   fetch_daily_auto 同源），避免并发首个 MiniRacer 初始化竞争。
+        try:
+            from data.asset_codes import is_fund_code
+            if self._zone == ZONE_ETF or any(is_fund_code(s) for s in self._symbols):
+                from data.akshare_feed import ensure_js_engine
+                ensure_js_engine()
+        except Exception:  # noqa: BLE001 —— 预热失败不阻断下载
+            pass
         # ★v1.92 / F：吞吐计时的起点（只用于日志，不改任何调度）
         self._t0 = time.monotonic()
         # ★v1.45：日历一次取，inject 与 spot 共用（保证“每批只取一次”，§7-E5）
@@ -98,8 +107,9 @@ class SyncWorker(QThread):
         # ★v1.45 / §7-B11 后续：daily qfq job 且非盘中 ⇒ 1 次全市场快照，秒补“只差当天”那根
         self._spot_ctx = self._build_spot_ctx(service, policy, calendar)
         stats = {"ok": 0, "fail": 0, "no_data": 0, "skipped": 0, "added": 0, "spot_hit": 0,
+                 "data_quality": 0,
                  "aborted": False, "aborted_by": "", "symbols_failed": [],
-                 "symbols_no_data": [],
+                 "symbols_no_data": [], "symbols_data_quality": [],
                  # ★v6.70 / §9-F②：**真正跑过一只请求**的清单（含“已最新跳过”）——
                  #   它是“中断后还剩哪些没碰”的**唯一正确依据**：`done` 只是计数，
                  #   并发下与提交顺序无关 ⇒ 拿 `symbols[done:]` 切会同时漏抓与重抓。
@@ -197,6 +207,14 @@ class SyncWorker(QThread):
                 #   遇到退市股密集段必触发 "连续失败过多" 中断）。
                 stats["no_data"] += 1
                 stats["symbols_no_data"].append(symbol)
+            elif str(result.get("reason") or "") == "data_quality":
+                # ★2.42 / P1.5：确定性数据质量问题（源端数据异常，不是网络/限流）——
+                #   计入失败清单便于查看，但**不重试、不计连续失败熔断**。
+                stats["fail"] += 1
+                stats["data_quality"] += 1
+                stats["symbols_failed"].append(symbol)
+                stats["symbols_data_quality"].append(symbol)
+                self.failed.emit(symbol, short_fetch_reason(result))
             else:
                 stats["fail"] += 1
                 consecutive_fail += 1
@@ -254,6 +272,13 @@ class SyncWorker(QThread):
                     # ★2.38：无数据不是失败（退市/停牌/区间空）—— 不计失败、不触发熔断
                     stats["no_data"] += 1
                     stats["symbols_no_data"].append(symbol)
+                elif str(result.get("reason") or "") == "data_quality":
+                    # ★2.42 / P1.5：数据质量问题不计连续失败熔断（原因见串行分支）
+                    stats["fail"] += 1
+                    stats["data_quality"] += 1
+                    stats["symbols_failed"].append(symbol)
+                    stats["symbols_data_quality"].append(symbol)
+                    fail_reason = short_fetch_reason(result)
                 else:
                     stats["fail"] += 1
                     consec["fail"] += 1

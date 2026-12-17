@@ -15,8 +15,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from data.sync_service import (ZONE_KLINE, ThrottlePolicy, abort_reason_text,
-                               estimate_seconds, failure_hint, format_duration)
+from data.sync_service import (ZONE_ETF, ZONE_KLINE, ThrottlePolicy,
+                               abort_reason_text, estimate_seconds, failure_hint,
+                               format_duration)
 
 
 # 任务状态（面板与下载条共用同一套标签，别处不许再写中文状态字面量）
@@ -87,7 +88,8 @@ class DownloadJob:
             return ""
         remain = max(0, self.total - self.done)
         pol = self.policy if self.policy is not None else ThrottlePolicy()
-        return f"约剩 {format_duration(estimate_seconds(self.total, pol, stale_count=remain))}"
+        rps = 2 if self.zone == ZONE_ETF else 1          # ETF/LOF：日线 + 分红表两次请求
+        return (f"约剩 {format_duration(estimate_seconds(self.total, pol, stale_count=remain, requests_per_symbol=rps))}")
 
     def receipt_text(self) -> str:
         """结束回执（成功 / 已最新 / 失败 + 中断原因）。原因只走 `abort_reason_text`。"""
@@ -95,6 +97,8 @@ class DownloadJob:
         base = (f"成功 {s.get('ok', 0)} · 已最新 {s.get('skipped', 0)}"
                 + (f" · 无数据 {int(s.get('no_data', 0) or 0)}"
                    if int(s.get('no_data', 0) or 0) else "")
+                + (f" · 数据质量 {int(s.get('data_quality', 0) or 0)}"
+                   if int(s.get('data_quality', 0) or 0) else "")
                 + f" · 失败 {s.get('fail', 0)} · 新增 {s.get('added', 0)} 行")
         spot = int(s.get('spot_hit', 0) or 0)      # ★v1.45：多少只走了 1 次全市场快照秒补
         if spot:

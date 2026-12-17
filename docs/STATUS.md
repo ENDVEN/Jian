@@ -17,11 +17,11 @@ verified: 2026-12-17
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.41**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.41 主题系统 深色主题 设置切换` |
-| 推送 | ✅ 已推送 origin/main |
-| 工作区 | ✅ 无未提交改动（2.41 已纳入：**THEME-DARK T1–T4** —— 可扩展主题注册表 `ui/theme.py` + 旧配色翻译层 + `ui/theme_runtime.py` 全局运行时；设置页 `appearance.theme` 浅色/深色/跟随系统/自定义主题**即时切换**；QSS/富文本/调色板/自绘/图表统一 token 化迁移；用户初步实机测试无具体问题；unit 304 / integration 3 / ui_smoke 55 全绿） |
-| 最近三版 | `2.37` M2 资金走势 资金结构 分组编辑 · `2.36` M2 资金结构 资金走势 样例确认 · `2.35` 松烟墨青 两层评分 历史批量回补 |
+| 版本 | **2.42**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.42 ETF下载可靠性 回测接入 基准映射 代码补齐` |
+| 推送 | ⬜ 本版已提交、待推送 |
+| 工作区 | ✅ 无未提交改动（2.42 已纳入：**ETF-LOF 收尾** —— P1.5 下载可靠性：量额闸门二次收口（高振幅日静默/VWAP∈[low,high] 硬约束判单位错）、质量失败不重试不熔断、ETF 已最新跳过、基金自动分流、53/55 代码段补齐、东财冷却仅降档东财任务、粘贴纯基金直走 etf_daily、catalog asset_type；P2：回测/参数研究/池化统一 `load_daily`、`data/etf_benchmarks.py` 人工核对基准表接入回测指数门控与组合基准推荐；unit 319 / integration 3 / ui_smoke 64 全绿） |
+| 最近三版 | `2.41` 主题系统 深色主题 设置切换 · `2.40` 离线数据包 导出界面 构建取消 · `2.39` 离线数据包 导入校验 覆盖回滚 |
 
 ---
 
@@ -38,6 +38,8 @@ verified: 2026-12-17
 | `py tests/ui_smoke/smoke_boot.py` | **8 / 0**（离屏启动 / 惰性建页 / 组合页首次可见 / 崩溃报告 / 修复 Worker 执行） |
 | `.github/workflows/ci.yml` | `static` + `unit` + `integration` + `ui_smoke` 四个 job；unit 不联网、不读用户目录、不装 Qt；ui_smoke 用 `tests/seed_data.py` |
 
+> 2026-12-17 工作区（ETF-LOF 收尾 P1.5 + P2）：unit **319 / 0** · integration **3 / 0** · ui_smoke **64 / 0**；量额闸门已二次收口（高振幅日不再刷“少数行不匹配” WARNING，改用 VWAP∈[low,high] 硬约束判单位错）。
+
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/done/TEST-HARNESS.md` §4；连跑 10/10 通过。
 > ✅ **退出挂死已复现并收口**（2026-11-03 / 2.22）：退出时仍有 **2 个 `ScanWorker`**；`os._exit` 卡在 `ExitProcess`、主线程持 GIL（watchdog 也跑不起来）⇒ 冒烟改 `TerminateProcess` 硬退出；2 个 `ScanWorker` 来源已定位并修复（数据管理页切区覆盖旧线程），overlay/chart 退出均 QThread 0 个。
@@ -53,7 +55,7 @@ verified: 2026-12-17
 | [`active/ETF-FLOW-TOPIC.md`](plans/active/ETF-FLOW-TOPIC.md) | **M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（工作区，待实机验收）** | 交易系统一级导航 + 可排序子分类；国家队跟踪页（仪表/四指标卡/满宽双榜/核心池速览前 6；`QTableView+model+delegate` 明细；来源卡片）；P0/P1 + 刷新/回补 worker + 合并写份额保留旧历史；**松烟·墨青配色（v2 高对比 token）**；**历史回看 B/C + 批量历史回补（方案 B）**；**signal_v4 两层模型**；**M2 资金结构 20 日全景（独立页签）+ 资金走势（归一化分组折线、分组可编辑持久化）** | 实机验收；④ 估值量价、⑤ 历史研究已整体移除（后续另议）；全局深色 S2-3 排在 DATA-PACK 后 |
 | [`active/DATA-PACK.md`](plans/active/DATA-PACK.md) | **DP0–DP2 已提交 2.39；导出 UI 已提交 2.40（待验收）· DP3 待上传 Releases** | 登记表+适配器扩展架构（`pack_registry`/`pack_adapters`/`pack_build`/`pack_verify`/`pack_plan`/`pack_import`/`pack_state`/`data_pack`）；`scripts/build_data_pack.py`；数据管理页「📦 离线数据包」弹窗（预览/合并/覆盖/备份回滚/校验完整性/状态）；首次启动空湖二选一（`JIAN_PACK_PROMPT=0` 可关）；DP0 真机实测：275.07MB / 6410 文件，构建 6s、校验 1.92s、导入 15.96s；unit 8 条 + ui_smoke 7 条；导出界面（`ui/dialogs/offline_pack_export.py` + `DataPackBuildWorker`）已补齐，full/test 抽样/可取消/回执 SHA256 | 人工：用界面或 CLI 产出正式包 → 上传 GitHub Releases → 补 `data/packs/index.json`；DP4 待定（分卷/增量包/外部盘挂载/行级合并） |
 | [`active/THEME-DARK.md`](plans/active/THEME-DARK.md) | **T0–T4 已提交 2.41（2026-12-17，用户初步实机测试无具体问题）** | `ui/theme.py` token+`ThemeSpec` 注册表+旧配色翻译表；`ui/theme_runtime.py` QSS/富文本钩子+调色板+pyqtgraph 即时换肤；设置页 `appearance.theme`（浅色/深色/跟随系统/自定义主题）；30+ 文件自绘/图表/弹窗颜色迁移；unit 7 + ui_smoke 4 条测试 | 实机逐页视觉走查（可选）；S2-3 续项：强调色/涨跌配色/字体/密度（可选） |
-| [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 全部完成；P2 遗漏** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持 | **P2 延申**：回测/参数研究仍硬编码 `kline_daily`（`backtest_flow.py` / `sweep_input.py` / `sweep_cost.py` / `sweep_pool.py` / `param_sweep.py`），ETF 尚不能回测/参数研究；ETF→跟踪指数基准映射未做 |
+| [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 + P1.5 + P2 已完成（2.42 工作区，待实机验收）** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持；P1.5：量额闸门放宽+少数行保留、质量失败 `data_quality` 不重试不熔断、ETF 恢复 `skip_fresh`、基金自动分流、53/55 代码段补齐、东财冷却只降档东财任务、粘贴纯基金直走 `etf_daily`；P2：回测/参数研究/池化统一 `load_daily`、`etf_benchmarks` 人工核对基准表接入回测指数门控与组合基准推荐 | 实机验收后移入 `done/`；ETF 仍不进 A 股扫描/广度；基准表可选人工扩充 |
 | [`active/DATA-PLATFORM.md`](plans/active/DATA-PLATFORM.md) | **主体完成，余项暂缓/待演练** | P1/P2/P3；P4-1 ETF、P4-2 财报估值、P4-4 期货；P5 质量体检 / 修复工作流 / 快照压实 / 只读审计 | P3-5 planner 启动灰度（用户拍板暂缓）；P4-3 港股（暂缓）；P4-5 分钟线（口径已定、待定保留期限/复权/范围）；P5 冷热分层（不做）；受控实机修复演练（等真实自动候选） |
 | [`active/ARCH-PERF.md`](plans/active/ARCH-PERF.md) | **P0/P1/P2 测试分层完成** | 启动优化（2.03/2.16）；测试分层 225 / 3 / 23+8 与 CI 四 job（2.21） | P2-3 目录归置（`models/`→`core/models/`、`samples/` 迁移、`widgets/` 按页分组）；P3 全市场扫描耗时（先计时再动） |
 ### 3.2 已完成（done · 8 份）
@@ -90,7 +92,7 @@ verified: 2026-12-17
 1. **宽基 ETF 份额专题（国家队跟踪）**：**M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（工作区，待实机验收）**；页签顺序：概览 / 资金走势 / 资金结构 / 成分明细 / 数据来源；**资金结构**：20 日全景（4 摘要卡 + 20 行逐日表，行内条/箭头/红绿强度条/占比高亮）；**资金走势**：3 摘要卡 + 归一化份额分组折线 + 图例点选 + 悬停读数 + 编辑分组（落 `etf_flow_trend_groups.json`）；**④ 估值量价、⑤ 历史研究已整体移除**；详见 `plans/active/ETF-FLOW-TOPIC.md` §14–§21。下一步：实机验收 + DATA-PACK 排期。
 2. **离线数据包（SD卡/换电式）**：**DP0–DP2 已提交 2.39；导出界面已提交 2.40（待验收）**；核心=资产登记表+适配器（新增数据源/类型只需登记）；UI=数据管理页「📦 离线数据包」/「📤 导出数据包」+ 首次启动空湖二选一；DP3 仅余人工上传 GitHub Releases 并更新 `data/packs/index.json`；详见 `plans/active/DATA-PACK.md` §8。
 3. **全局深色主题 / S2-3 外观与个性化**：**T0–T4 已提交 2.41（2026-12-17，用户初步实机测试无具体问题）**；`ui/theme.py` token 注册表（预留 `register_theme()` 特色主题接口）+ `ui/theme_runtime.py` 全局即时换肤（QSS/富文本/调色板/自绘/图表）+ 设置页「界面主题」（浅色/深色/跟随系统/自定义主题）+ 旧色翻译表；剩余可选择做的逐页视觉走查与 S2-3 续项（强调色/涨跌配色/字体/密度）；详见 `plans/active/THEME-DARK.md` §6。
-4. **ETF 回测 / 参数研究接入（ETF-LOF P2 遗漏项）**：把 `backtest_flow` / `sweep_input` / `sweep_cost` / `sweep_pool` / `param_sweep` 中硬编码的 `load_data("kline_daily", ...)` 统一改为 `load_daily`；补 ETF→跟踪指数基准映射（人工核对表）。
+4. **ETF 回测 / 参数研究接入（ETF-LOF P2，已完成 2.42 工作区待验收）**：`backtest_flow` / `sweep_input` / `sweep_cost` / `sweep_pool` / `param_sweep` / `workers_backtest` / `review_*` 统一走 `load_daily`；`data/etf_benchmarks.py` 人工核对 ETF→跟踪指数表接入回测指数门控与组合基准推荐；下载可靠性（P1.5）同步收尾。
 5. **组合行业覆盖 B17**：组合页只走按池补行业；全市场只做渐进续抓，不硬打 56 页；当前行业缓存约 1670/5169 ≈32%。
 6. **分钟线 P4-5**：只做 5/15/30/60 分钟（不做 1 分钟）；只允许自选/指定范围按需下载；等保留期限/复权口径/下载范围讨论清楚再排期。
 7. **受控实机修复演练**：等真实自动候选出现后做一次单文件修复演练（当前真实数据未写盘）。

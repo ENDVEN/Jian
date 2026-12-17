@@ -104,7 +104,12 @@ class SweepInputMixin:
     def _refresh_symbol_receipt(self, symbol: str) -> None:
         """把"这只票本地有没有数据"写在数据回执里（有 ⇒ 给区间；没有 ⇒ 明确指向预下载）。"""
         symbol = str(symbol or "").strip()
-        df = self._lake.load_data("kline_daily", symbol) if symbol else None
+        if symbol:
+            df = (self._lake.load_daily(symbol)
+                  if hasattr(self._lake, "load_daily")
+                  else self._lake.load_data("kline_daily", symbol))
+        else:
+            df = None
         if df is None or df.empty:
             self.form.set_data_receipt(
                 f"{symbol or '该标的'}：本地没有前复权日线 —— 先去 🗄 数据管理 预下载，"
@@ -183,7 +188,9 @@ class SweepInputMixin:
             self.form.set_receipt(f"参数网格：{grid.rejection}")
             return None
         iv = self.form.interval()
-        df = self._lake.load_data("kline_daily", symbol)
+        df = (self._lake.load_daily(symbol)
+              if hasattr(self._lake, "load_daily")
+              else self._lake.load_data("kline_daily", symbol))
         data_start = data_end = ""
         if df is not None and not df.empty and "date" in df.columns:
             d = pd.to_datetime(df["date"])

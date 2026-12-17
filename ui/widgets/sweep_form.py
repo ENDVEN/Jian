@@ -151,7 +151,7 @@ class SweepForm(QWidget):
         # ★用户 2026-10-01 追加需求：标的行要**像 M1 一样** —— 手输（回车即选）+ 一颗「选择」按钮，
         #   选好后给 M1 同款的文字提示（`贵州茅台 (600519) · 已缓存`）。口径在
         #   `ui.widgets.symbol_pick`（M1 与本站共用一份，别各写一套提示文案）。
-        self.in_symbol.setPlaceholderText("搜索 A股代码 / 名称，回车选择")
+        self.in_symbol.setPlaceholderText("搜索 A股/场内基金代码或名称，回车选择")
         self.in_symbol.returnPressed.connect(self.pick_requested)
         row_sym = QHBoxLayout()
         row_sym.setSpacing(4)
@@ -159,7 +159,7 @@ class SweepForm(QWidget):
         self.btn_pick = QPushButton("选择")
         self.btn_pick.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_pick.setStyleSheet(FLAT_QSS)
-        self.btn_pick.setToolTip("按代码或名称在花名册里查一只 A 股（与「单股回测」同一套口径）")
+        self.btn_pick.setToolTip("按代码或名称在花名册里查一只 A 股/场内基金（与「单股回测」同一套口径）")
         self.btn_pick.clicked.connect(self.pick_requested)
         row_sym.addWidget(self.btn_pick)
         self.lbl_symbol = _hint("未选择标的 —— 填代码后点「选择」，或从策略带入")

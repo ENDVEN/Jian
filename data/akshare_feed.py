@@ -621,7 +621,7 @@ class AkShareFeed:
         df['date'] = pd.to_datetime(df['date'], errors='coerce')
         df = df.dropna(subset=['date'])
 
-        for col in tuple(OHLCV_COLUMNS[1:]) + ('open_interest',):
+        for col in tuple(OHLCV_COLUMNS[1:]) + ('amount', 'open_interest'):
             if col in df.columns:
                 df[col] = pd.to_numeric(df[col], errors='coerce')
 
@@ -688,9 +688,9 @@ class AkShareFeed:
             return sym.lower()
         if not sym.isdigit() or len(sym) != 6:
             return ""
-        if sym.startswith(('60', '68', '90', '50', '51', '56', '58', '52')):
+        if sym.startswith(('60', '68', '90', '50', '51', '53', '55', '56', '58', '52')):
             return f"sh{sym}"
-        if sym.startswith(('00', '30', '20', '15', '16', '12')):
+        if sym.startswith(('00', '30', '20', '15', '16', '18', '12')):
             return f"sz{sym}"
         # ★1.70 / §11.5-131：**北交所**（老代码段 43/83/87/88；**2023 起启用的新代码段 92**）。
         #   旧版一条北交所都没列 ⇒ 这里返回 "" ⇒ **新浪源被整段跳过**，全押在东财兜底上；
@@ -834,7 +834,26 @@ class AkShareFeed:
     @staticmethod
     def _etf_volume_amount_ok(df: pd.DataFrame, symbol: str,
                               tol: float = 0.05) -> bool:
-        """校验收盘价 × 成交量 ≈ 成交额；不通过 ⇒ 拒写（防 100× 单位事故）。"""
+        """校验 ETF 日线的量价单位是否自洽；不通过 ⇒ 拒写（防 100× 单位事故）。
+
+        ★2.42 / ETF-LOF P1.5（用户 2026-12-17 拍板 + 同日二次收口）：
+        `close × volume` **不是**成交额的等式：`amount = Σ(逐笔价×量) = VWAP × volume`，
+        `|close×volume/amount − 1| = |close/VWAP − 1|`。在高振幅日（振幅 ≥7%，
+        收盘落在最高/最低附近），close 与全天均价 VWAP 天然可差 5%~8% —— 这是
+        **数学上必然的正常现象**，全市场大跌/大涨日几乎每只长历史 ETF 都会命中，
+        不是源数据错误、更不是单位事故。旧版把它按行判 5% 且保留时仍逐只打
+        WARNING ⇒ 下载时几乎每只 ETF 都刷一条“少数行不匹配”，纯属噪声。
+
+        新判据只拦**真正的单位/口径级错误**，正常波动静默通过：
+          ① 整体尺度：`median(|close×volume/amount − 1|) > tol`
+             （真实原始数据中位数通常 0.2%~0.8%；100× / 手↔股 / 元↔万元错会到 90%+）；
+          ② 局部单位错（有 low/high 时）：`VWAP = amount / volume` 必须落在当日
+             `[low, high]`（1% 容差）—— 单位错会让 VWAP 偏离 100×/0.01× 而越界；
+             越界行占比 > 20% ⇒ 拒写。没有 low/high 的旧式窄表回落到 `bad_ratio > 20%`。
+        少数正常高振幅行**静默保留**（不再逐只 WARNING）；只有拒写才记一条 WARNING。
+        ⚠ 本判据只用于**落盘前的原始（未复权）日线**；落盘后的 qfq 只缩放 OHLC，
+          `amount/volume` 保持原值，不能再拿它做量额比对。
+        """
         if df is None or df.empty or "amount" not in df.columns:
             return True                       # amount 是可选列，没有就不做这项判据
         close = pd.to_numeric(df["close"], errors="coerce")
@@ -846,20 +865,40 @@ class AkShareFeed:
             return True
         rel = (calc[mask] - amount[mask]).abs() / amount[mask]
         bad = rel > float(tol)
-        if not bad.any():
-            return True
-        # 源端偶有零星空成交额/盘后修正行（实测 510300 4/3523、159920 2/3420），
-        # 不能因此整段拒收；100× 单位错误会是中位数/比例整体异常。
-        bad_ratio = float(bad.mean())
         median_rel = float(rel.median())
-        if median_rel > float(tol) or bad_ratio > 0.01:
+        # 量额整体尺度错：与是否有单行超 tol 无关，先判这一条
+        if median_rel > float(tol):
             logging.warning(
-                "ETF 成交量/成交额整体不匹配 [%s]: %d/%d 行超 %.0f%%，中位偏差 %.1f%%（拒写）",
-                symbol, int(bad.sum()), int(mask.sum()), tol * 100, median_rel * 100)
+                "ETF 成交量/成交额整体不匹配 [%s]: 中位偏差 %.1f%%（拒写）",
+                symbol, median_rel * 100)
             return False
-        logging.warning(
-            "ETF 成交量/成交额少数行不匹配 [%s]: %d/%d 行超 %.0f%%（保留，已记录）",
-            symbol, int(bad.sum()), int(mask.sum()), tol * 100)
+        # VWAP 硬约束（数学恒成立：全天成交均价必在最低~最高价之间）
+        vwap_out_ratio = None
+        if "low" in df.columns and "high" in df.columns:
+            low = pd.to_numeric(df["low"], errors="coerce")
+            high = pd.to_numeric(df["high"], errors="coerce")
+            vmask = (amount.notna() & volume.notna() & (amount > 0) & (volume > 0)
+                     & low.notna() & high.notna() & (low > 0) & (high > 0))
+            if vmask.any():
+                vwap = amount[vmask] / volume[vmask]
+                inside = ((vwap >= low[vmask] * 0.99)
+                          & (vwap <= high[vmask] * 1.01))
+                vwap_out_ratio = float((~inside).mean())
+        if vwap_out_ratio is not None:
+            if vwap_out_ratio > 0.20:
+                logging.warning(
+                    "ETF 成交量/成交额整体不匹配 [%s]: VWAP 越出当日高低价区间 %.0f%% 行"
+                    "（中位 close×volume 偏差 %.1f%%；拒写）",
+                    symbol, vwap_out_ratio * 100, median_rel * 100)
+                return False
+            return True
+        # 兼容无 low/high 的窄表：只保留「局部单位错」占比兜底
+        bad_ratio = float(bad.mean())
+        if bad_ratio > 0.20:
+            logging.warning(
+                "ETF 成交量/成交额整体不匹配 [%s]: %d/%d 行超 %.0f%%（拒写）",
+                symbol, int(bad.sum()), int(mask.sum()), tol * 100)
+            return False
         return True
 
     @staticmethod
@@ -872,6 +911,7 @@ class AkShareFeed:
         - `date` 过滤、OHLCV 质量闸门、`close×volume≈amount` 单位闸门均通过才返回；
         - 失败返回空表并写 `note_fetch_error`，上层按既有网络/质量失败口径处理。
         """
+        note_fetch_error("")
         if not is_fund_code(symbol):
             logging.warning("非场内基金代码，拒绝走 ETF 日线接口: %s", symbol)
             return pd.DataFrame()
@@ -879,8 +919,8 @@ class AkShareFeed:
         if not sina_symbol:
             logging.warning("ETF 代码无法映射市场前缀: %s", symbol)
             return pd.DataFrame()
-        note_fetch_error("")
         try:
+            ensure_js_engine()                  # ★2.25/2.42：ETF 批量路径同样先单线程预热 V8
             df = ak.fund_etf_hist_sina(symbol=sina_symbol)
         except Exception as e:                  # noqa: BLE001 —— 网络异常绝不外泄
             logging.warning("ETF 日线拉取失败 [%s]: %s", sina_symbol, e)
@@ -948,6 +988,7 @@ class AkShareFeed:
         sina_symbol = AkShareFeed._to_sina_stock_symbol(symbol)
         if not sina_symbol:
             return pd.DataFrame(columns=["date", "cumdiv"])
+        ensure_js_engine()
         df = ak.fund_etf_dividend_sina(symbol=sina_symbol)
         if df is None or df.empty:
             return pd.DataFrame(columns=["date", "cumdiv"])
