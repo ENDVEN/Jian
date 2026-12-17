@@ -49,6 +49,8 @@ from ui.widgets.annotation_layouts import (DrawCtx, PlaceCtx,
                                            read_infinite, read_reg_channel, read_roi,
                                            read_span, read_text, reg_clamp, reg_fit,
                                            reg_price, reshape_reg_channel)
+from ui.theme import theme_color
+from ui.theme import qcolor as theme_qcolor
 # 本文件内部的旧名（`_xy` / `_connect` / `_infinite`）保留为别名 —— 实现统一在 items
 _xy = points_to_xy
 _connect = connect
@@ -208,7 +210,7 @@ def _make_text(ctx: DrawCtx, *, border=None, fill=None, anchor=(0.0, 0.5)):
 
 
 def _make_comment(ctx: DrawCtx):
-    return _make_text(ctx, border=pg.mkPen("#B0BEC5"), fill=pg.mkBrush("#FFFDE7"),
+    return _make_text(ctx, border=pg.mkPen(theme_qcolor("#B0BEC5")), fill=pg.mkBrush(theme_qcolor("#FFFDE7")),
                       anchor=(0.0, 0.5))
 
 

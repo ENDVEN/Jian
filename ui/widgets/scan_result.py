@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QHeaderView, QTableWidget, QTableWidgetItem
 from core.cross_section import FILTERED, HIT, INSUFFICIENT, MISS, STATUS_LABELS
 from ui.widgets.kpi_card import DEFAULT_KPI_FG, kpi_html   # ★R1：KPI 卡唯一实现
 from ui.widgets.styles import KPI_CARD_QSS
+from ui.theme import qcolor as theme_qcolor
 
 __all__ = ['ScanResult', 'STATUS_BG', 'STATUS_FG', 'MAX_TABLE_ROWS']
 
@@ -283,18 +284,18 @@ class ScanResult:
                 for col, text in enumerate(cells):
                     item = QTableWidgetItem(str(text))
                     if col == COL_NUM:                    # 行号：居中 + 弱化色
-                        item.setForeground(QColor('#B4BECB'))
+                        item.setForeground(theme_qcolor("#B4BECB"))
                         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     elif col == COL_STATUS:               # 状态 pill
-                        item.setForeground(QColor(STATUS_FG.get(state, '#1F2430')))
-                        item.setBackground(QColor(STATUS_BG.get(state, '#FFFFFF')))
+                        item.setForeground(theme_qcolor(STATUS_FG.get(state, '#1F2430')))
+                        item.setBackground(theme_qcolor(STATUS_BG.get(state, '#FFFFFF')))
                         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     elif col == COL_ROE:
                         item.setToolTip(
                             f"财报报告期 {roe_date}；未披露/缺失显示 —（不拿 0 冒充）"
                             if roe_date else "本机暂无财报报告期数据")
                     elif col == COL_DETAIL and text:      # 说明列才有 tooltip
-                        item.setForeground(QColor('#8A94A6'))
+                        item.setForeground(theme_qcolor("#8A94A6"))
                         item.setToolTip(str(text))
                     table.setItem(row, col, item)
             if resize:                                  # ★只在**新扫描**时测一次列宽；

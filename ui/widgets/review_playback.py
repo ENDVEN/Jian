@@ -23,6 +23,8 @@ from core.utils import (extract_root_symbol, format_points, format_price,
                         format_trade_time, record_net_amount, row_points)
 from ui.widgets.adaptive_axis import attach_date_axis, slice_span
 from ui.widgets.custom_widgets import CandlestickItem
+from ui.theme import theme_color
+from ui.theme import qcolor as theme_qcolor
 
 # 交易回放上下文窗口 (交易时间前后各多少天) 与可容忍的锚点误差
 PLAYBACK_CONTEXT_DAYS = 45
@@ -65,7 +67,7 @@ class ReviewPlayback:
         # 【数据防御】无有效交易时间则无法锚定，给出提示而不是渲染空图
         if pd.isna(trade_time):
             p.playback_chart.setTitle("⚠️ 该记录缺少交易时间，无法回放。",
-                                      color="#FF9800", size="11pt")
+                                      color=theme_qcolor("#FF9800"), size="11pt")
             p.review_chart_tabs.setCurrentIndex(0)
             return
 
@@ -103,7 +105,7 @@ class ReviewPlayback:
         if df_k.empty:
             p.playback_chart.setTitle(
                 f"⚠️ 缺乏 {symbol} 的本地行情，请先前往 [市场行情] 页面进行云端同步！",
-                color="#FF9800", size="11pt")
+                color=theme_qcolor("#FF9800"), size="11pt")
             # 自动跳回累积盈亏，防止用户盯着空图看
             p.review_chart_tabs.setCurrentIndex(0)
             return
@@ -116,7 +118,7 @@ class ReviewPlayback:
         if df_slice.empty:
             p.playback_chart.setTitle(
                 f"⚠️ {symbol} 缺少 {format_trade_time(ts_min)} 附近 {PLAYBACK_CONTEXT_DAYS} 天的K线数据，请先同步。",
-                color="#FF9800", size="11pt")
+                color=theme_qcolor("#FF9800"), size="11pt")
             p.review_chart_tabs.setCurrentIndex(0)
             return
 
@@ -138,7 +140,7 @@ class ReviewPlayback:
             p.playback_chart.setTitle(
                 f"⚠️ {symbol} 本地数据距该交易日已达 {worst_gap} 天，无法可靠回放。\n"
                 f"请核对交易日期或先前往 [市场行情] 补充同步。",
-                color="#FF9800", size="11pt")
+                color=theme_qcolor("#FF9800"), size="11pt")
             p.review_chart_tabs.setCurrentIndex(0)
             return
 
@@ -149,7 +151,7 @@ class ReviewPlayback:
                   for i, row in df_slice.iterrows()]
         p.playback_chart.addItem(CandlestickItem(k_data))
         p.playback_chart.plot(x_data, df_slice['MA_20'],
-                              pen=pg.mkPen(color='#FF9800', width=1.5,
+                              pen=pg.mkPen(color=theme_qcolor("#FF9800"), width=1.5,
                                            style=Qt.PenStyle.DashLine))
 
         is_long = record['direction'] == 'LONG'
@@ -175,29 +177,29 @@ class ReviewPlayback:
 
             # 垂直虚线：开仓(蓝) / 平仓(橙)
             p.playback_chart.addLine(x=entry_idx,
-                                     pen=pg.mkPen(color='#1E88E5', width=1.4,
+                                     pen=pg.mkPen(color=theme_qcolor("#1E88E5"), width=1.4,
                                                   style=Qt.PenStyle.DashLine))
             p.playback_chart.addLine(x=exit_idx,
-                                     pen=pg.mkPen(color='#FB8C00', width=1.4,
+                                     pen=pg.mkPen(color=theme_qcolor("#FB8C00"), width=1.4,
                                                   style=Qt.PenStyle.DashLine))
             # 水平价格线：开仓价(蓝) / 平仓价(橙)
             p.playback_chart.addLine(y=e_p,
-                                     pen=pg.mkPen(color='#1E88E5', width=1,
+                                     pen=pg.mkPen(color=theme_qcolor("#1E88E5"), width=1,
                                                   style=Qt.PenStyle.DotLine))
             p.playback_chart.addLine(y=x_p,
-                                     pen=pg.mkPen(color='#FB8C00', width=1,
+                                     pen=pg.mkPen(color=theme_qcolor("#FB8C00"), width=1,
                                                   style=Qt.PenStyle.DotLine))
 
             # 价格图例（右缘顶部）
             price_legend = pg.TextItem(
                 f"开 {format_price(entry_price)}   平 {format_price(exit_price)}",
-                color='#455A64', anchor=(1, 0))
+                color=theme_qcolor("#455A64"), anchor=(1, 0))
             price_legend.setPos(len(df_slice) - 1, hi_y)
             p.playback_chart.addItem(price_legend)
 
             p.playback_chart.setTitle(
                 f"🎯 {symbol} | 开仓 {p._format_leg_time(entry_time)} → 平仓 {p._display_time(record)}",
-                color="#1976D2", size="12pt", bold=True)
+                color=theme_qcolor("#1976D2"), size="12pt", bold=True)
 
             # 平仓锚点：方向箭头 + 点数 + 盈亏
             bar = df_slice.loc[exit_idx]
@@ -225,14 +227,14 @@ class ReviewPlayback:
         else:
             # ================= 单点锚定（降级） =================
             p.playback_chart.addLine(x=exit_idx,
-                                     pen=pg.mkPen(color='#90A4AE', width=1,
+                                     pen=pg.mkPen(color=theme_qcolor("#90A4AE"), width=1,
                                                   style=Qt.PenStyle.DashLine))
             title_txt = (f"🎯 {symbol} | 交易 {p._display_time(record)} "
                          f"(就近K线 {format_trade_time(df_slice['date'].iloc[exit_idx])})")
             degraded = is_orphan or not _valid_price(entry_price)
             p.playback_chart.setTitle(
                 title_txt + ("　⚠️ 开仓信息缺失，单点回放" if degraded else ""),
-                color="#F57C00" if degraded else "#1976D2", size="12pt", bold=True)
+                color=theme_qcolor("#F57C00") if degraded else "#1976D2", size="12pt", bold=True)
 
             bar = df_slice.loc[exit_idx]
             anchor_y = bar['low'] * 0.97 if is_long else bar['high'] * 1.03
@@ -240,7 +242,7 @@ class ReviewPlayback:
             # 平仓价水平线参考（若有）
             if _valid_price(exit_price):
                 p.playback_chart.addLine(
-                    y=float(exit_price), pen=pg.mkPen(color='#FB8C00', width=1,
+                    y=float(exit_price), pen=pg.mkPen(color=theme_qcolor("#FB8C00"), width=1,
                                                       style=Qt.PenStyle.DotLine))
 
             marker = pg.ScatterPlotItem(

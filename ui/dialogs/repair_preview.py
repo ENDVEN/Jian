@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QDialog,
 from config import settings
 from data.repair import RepairPlan
 from ui.widgets.custom_widgets import FLAT_QSS_WIDE
+from ui.theme import qcolor as theme_qcolor
 
 _COLUMNS = ("标的", "问题", "预演结论", "风险 / 下一步")
 _MAX_ROWS = 500
@@ -221,11 +222,11 @@ class RepairPreviewDialog(QDialog):
                 cell.setToolTip("；".join(problems) if col == 1 else str(cell.text()))
                 self.table.setItem(row, col, cell)
             if decision == "自动候选":
-                cells[2].setForeground(QColor("#2E7D32"))
+                cells[2].setForeground(theme_qcolor("#2E7D32"))
             elif decision == "需人工确认":
-                cells[2].setForeground(QColor("#B26A00"))
+                cells[2].setForeground(theme_qcolor("#B26A00"))
             else:
-                cells[2].setForeground(QColor("#8A94A6"))
+                cells[2].setForeground(theme_qcolor("#8A94A6"))
         if len(self._rows()) > _MAX_ROWS:
             self.setWindowTitle(f"🛠 数据修复预演（仅显示前 {_MAX_ROWS} 项）")
 

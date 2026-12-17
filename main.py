@@ -61,32 +61,28 @@ def _make_splash(app):
     ⚠ 只显示"正在加载"，**不报进度**（没有真实进度就别编）；失败就返回 None，绝不拦启动。
     """
     try:
-        from PyQt6.QtGui import QColor, QFont, QPainter, QPixmap
+        from PyQt6.QtGui import QColor, QPainter, QPixmap
         from PyQt6.QtWidgets import QSplashScreen
+        from ui.theme import theme_tokens
+        from ui.widgets.styles import ui_font as _splash_font
 
+        t = theme_tokens()
         pm = QPixmap(560, 240)
-        pm.fill(QColor("#FFFFFF"))
+        pm.fill(QColor(t.surface))
         painter = QPainter(pm)
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(QColor("#1F2A37"))
-            title_font = QFont()
-            title_font.setFamilies(["Microsoft YaHei UI", "Noto Sans SC", "Source Han Sans SC"])
-            title_font.setPixelSize(30)
-            title_font.setBold(True)
-            painter.setFont(title_font)
+            painter.setPen(QColor(t.text))
+            painter.setFont(_splash_font(30, bold=True))
             painter.drawText(pm.rect().adjusted(36, 54, -36, 0),
                              Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
                              settings.APP_NAME.split(" - ")[0])
-            painter.setPen(QColor("#5A6577"))
-            sub_font = QFont()
-            sub_font.setFamilies(["Microsoft YaHei UI", "Noto Sans SC", "Source Han Sans SC"])
-            sub_font.setPixelSize(15)
-            painter.setFont(sub_font)
+            painter.setPen(QColor(t.muted))
+            painter.setFont(_splash_font(15))
             painter.drawText(pm.rect().adjusted(36, 108, -36, 0),
                              Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
                              f"v{settings.APP_VERSION} · 正在加载页面与数据…")
-            painter.setPen(QColor("#D7DEE8"))
+            painter.setPen(QColor(t.border))
             painter.drawLine(36, 214, 524, 214)
         finally:
             painter.end()
@@ -128,8 +124,6 @@ def setup_env():
     except Exception as e:                    # noqa: BLE001 —— 预热失败不拦启动
         logging.warning("V8 预热入口失败（不拦启动）: %s: %s", type(e).__name__, e)
         
-    pg.setConfigOption('background', settings.COLOR_BACKGROUND)
-    pg.setConfigOption('foreground', settings.COLOR_TEXT_PRIMARY)
     pg.setConfigOptions(antialias=True)
 
 def main():
@@ -164,6 +158,10 @@ def main():
     app = QApplication(sys.argv)
     # ★2.17：最早装崩溃报告器；随后才导入主窗口，启动期异常也能留下可复制报告。
     _crash_reporter = _install_excepthook(app)
+    # ★THEME-DARK T2：建窗/建页之前读取主题偏好（light/dark/auto/自定义主题），
+    #   装 QSS 边界翻译钩子并同步 pyqtgraph；palette 由下方 apply_app_palette(app) 应用。
+    from ui.theme_runtime import init_theme
+    init_theme(app)
     from ui.main_window import JianMainWindow
 
     # ★1.69 / §10-15：全站字体**在应用层钉一次**（唯一出口）—— 必须在建窗 / 建页**之前**。

@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy,
 
 from config import settings
 from ui.widgets.chart_style import apply_pokorny_style
+from ui.theme import theme_color
+from ui.theme import qcolor as theme_qcolor
 
 __all__ = ['MiniEquityChart', 'ScanStatBar', 'SectionCard',
            'SCAN_SEGMENTS', '_TEXT', '_ACCENT', '_CENTER',
@@ -56,7 +58,7 @@ class MiniEquityChart(pg.PlotWidget):
 
     def _empty(self, text: str = "选中一份存档查看净值曲线"):
         self.clear()
-        self.getPlotItem().setTitle(text, color="#9AA3B2", size="10pt")
+        self.getPlotItem().setTitle(text, color=theme_qcolor("#9AA3B2"), size="10pt")
 
     def set_series(self, rows: list) -> None:
         """画一次净值序列（含买卖点）。⚠ 方法名不能叫 `plot` —— 会遮蔽 `PlotWidget.plot`。"""
@@ -70,7 +72,7 @@ class MiniEquityChart(pg.PlotWidget):
         # ⚠ `PlotWidget` 的 `plot` 是 `__getattr__` 转发到 PlotItem 的，不在 MRO 里 ⇒
         # `super().plot(...)` 会 AttributeError；必须显式走 `getPlotItem().plot(...)`。
         self.getPlotItem().plot(list(range(len(ys))), ys, pen=pg.mkPen(_ACCENT, width=2))
-        self.addLine(y=1.0, pen=pg.mkPen('#BDBDBD', style=Qt.PenStyle.DashLine))
+        self.addLine(y=1.0, pen=pg.mkPen(theme_qcolor("#BDBDBD"), style=Qt.PenStyle.DashLine))
         for key, symbol, color in (("buy_at", 't', settings.COLOR_PROFIT),
                                    ("sell_at", 'd', settings.COLOR_LOSS)):
             xs = [i for i, r in enumerate(rows) if r.get(key) is not None]

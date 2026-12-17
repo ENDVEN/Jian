@@ -121,48 +121,43 @@ def ui_font_status(widget=None) -> str:
             "装「思源黑体 / Noto Sans CJK SC」（免费可商用）即可还原设计观感）")
 
 # ==========================================
-# 应用调色板：**钉死浅色**（v1.69 · §10-17）
+# 应用调色板：**唯一出口**（v1.69 · §10-17；★THEME-DARK T2/T4 改为主题驱动）
 # ==========================================
-# 【为什么必须有这一条】本项目**没有主题系统**（全站背景色由各页内联 QSS 各自声明），
-#   于是"没写背景色 / 没写文字色"的控件**全部吃系统调色板**。用户实测（2026-10-11，
-#   本机 `AppsUseLightTheme=0` = Windows 深色模式）撞出两类硬伤：
-#     ① **白底白字 ⇒ 整列不可读**：交易流水表内联 QSS 只写了 `background: white`，
-#        文字色没写 ⇒ 吃 `Palette.Text`（深色下 = `#ffffff`）⇒ 实测 Text/Base 对比度 **1.00**；
-#     ② **黑块**：未设背景的容器与分栏间隙透出 `Palette.Window`（`#1e1e1e`）/
-#        `Base`（`#2d2d2d`）⇒ 设置页下半、函数总库面板、复盘分栏间隙、预下载弹窗整片发黑。
-#   ⇒ **设计稿与全部 QSS 都是浅色**，本应用就必须**显式钉浅色**、不得随系统漂移。
-#   深色主题是 §7-B13 S2-3 的正式课题（那要"分批令牌化"，不是让每个控件去猜系统色）。
-#
-# ⚠ 只在**应用层**调用一次（`main.py` 建 `QApplication` 之后、建窗之前）；控件级禁改调色板
-#   （唯一例外 = `backtest_history_ui` 的 delegate：它按单元格语义改前景色，不碰全局）。
+# 【为什么必须有这一条】本项目大量旧页面/控件未显式写背景色或文字色，会直接吃系统调色板。
+#   Windows 深色模式下曾实测「白底白字」「整片黑块」两类硬伤。现在改为：
+#     · 浅色主题：与原钉死浅色的值逐项一致（旧外观零变化）；
+#     · 深色/自定义主题：经 `ui.theme.theme_color()` 把同一组语义色翻译成当前主题 token，
+#       并同步 `styleHints().setColorScheme()`（连原生标题栏/系统菜单一起跟主题走）。
+#   仍只在应用层调用（main.py 建窗之前 + 主题切换时由 theme_runtime 调用）；控件级禁改调色板。
 def apply_app_palette(app) -> None:
-    """把应用调色板钉成浅色（唯一出口）。传 `QApplication` 实例。"""
+    """按当前主题设置应用调色板（唯一出口）。传 `QApplication` 实例。"""
     if app is None:
         return
-    if hasattr(app, "styleHints"):                 # Qt 6.8+：连标题栏一起回到浅色
-        try:
-            app.styleHints().setColorScheme(Qt.ColorScheme.Light)
-        except Exception:                          # noqa: BLE001 —— 老 Qt 无此 API，不影响
-            pass
+    from ui.theme import theme_color  # noqa: PLC0415 —— 局部导入避免循环
+
+    def _c(value: str) -> QColor:
+        return QColor(theme_color(value))
+
     pal = QPalette()
-    txt = QColor(settings.COLOR_TEXT_PRIMARY)
-    base = QColor(settings.COLOR_BACKGROUND)
-    pal.setColor(QPalette.ColorRole.Window, QColor("#FAFAFA"))
+    txt = _c(settings.COLOR_TEXT_PRIMARY)
+    base = _c(settings.COLOR_BACKGROUND)
+    pal.setColor(QPalette.ColorRole.Window, _c("#FAFAFA"))
     pal.setColor(QPalette.ColorRole.WindowText, txt)
     pal.setColor(QPalette.ColorRole.Base, base)
-    pal.setColor(QPalette.ColorRole.AlternateBase, QColor("#F5F7FA"))
+    pal.setColor(QPalette.ColorRole.AlternateBase, _c("#F5F7FA"))
     pal.setColor(QPalette.ColorRole.Text, txt)
-    pal.setColor(QPalette.ColorRole.Button, QColor("#F5F5F5"))
+    pal.setColor(QPalette.ColorRole.Button, _c("#F5F5F5"))
     pal.setColor(QPalette.ColorRole.ButtonText, txt)
     pal.setColor(QPalette.ColorRole.ToolTipBase, base)
     pal.setColor(QPalette.ColorRole.ToolTipText, txt)
-    pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#9E9E9E"))
-    pal.setColor(QPalette.ColorRole.Highlight, QColor("#1976D2"))
-    pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
-    pal.setColor(QPalette.ColorRole.Link, QColor("#1976D2"))
+    pal.setColor(QPalette.ColorRole.PlaceholderText, _c("#9E9E9E"))
+    pal.setColor(QPalette.ColorRole.Highlight, _c("#1976D2"))
+    pal.setColor(QPalette.ColorRole.HighlightedText, _c("#FFFFFF"))
+    pal.setColor(QPalette.ColorRole.Link, _c("#1976D2"))
+    _disabled = _c("#9E9E9E")
     for _role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text,
                   QPalette.ColorRole.ButtonText, QPalette.ColorRole.PlaceholderText):
-        pal.setColor(QPalette.ColorGroup.Disabled, _role, QColor("#9E9E9E"))
+        pal.setColor(QPalette.ColorGroup.Disabled, _role, _disabled)
     app.setPalette(pal)
 
 

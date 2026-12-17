@@ -19,6 +19,7 @@ from PyQt6.QtGui import QColor, QFontMetrics, QPainter, QPen, QPolygonF
 from PyQt6.QtWidgets import QWidget
 
 from ui.widgets.styles import ui_font
+from ui.theme import qcolor as theme_qcolor
 
 REGIME_COLORS = {"up": "#2f7b62", "down": "#a5453d", "sideways": "#64748b"}
 REGIME_NAMES = {"up": "单边上涨", "down": "单边下跌", "sideways": "震荡箱体"}
@@ -252,11 +253,11 @@ class RangePriceChart(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         g = self._geom()
-        p.fillRect(0, 0, g["w"], g["h"], QColor("#ffffff"))
+        p.fillRect(0, 0, g["w"], g["h"], theme_qcolor("#ffffff"))
         self._handle_boxes = []
         self._label_boxes = []
         if not (self._segments or self._closes):
-            p.setPen(QPen(QColor("#8a94a6")))
+            p.setPen(QPen(theme_qcolor("#8a94a6")))
             p.setFont(ui_font(12))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._hint)
             p.end()
@@ -285,9 +286,9 @@ class RangePriceChart(QWidget):
         for k in range(6):
             v = y0 + (y1 - y0) * k / 5.0
             y = y_of(v)
-            p.setPen(QPen(QColor("#eef1f5"), 1))
+            p.setPen(QPen(theme_qcolor("#eef1f5"), 1))
             p.drawLine(int(L), int(y), int(R), int(y))
-            p.setPen(QPen(QColor("#93a0b0")))
+            p.setPen(QPen(theme_qcolor("#93a0b0")))
             p.drawText(QRectF(4, y - 9, L - 10, 18),
                        int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
                        f"{v:,.0f}")
@@ -300,9 +301,9 @@ class RangePriceChart(QWidget):
             if d < lo or d > hi:
                 continue
             x = L + (d - lo).days / max(1, (hi - lo).days) * (R - L)
-            p.setPen(QPen(QColor("#f0f2f6"), 1))
+            p.setPen(QPen(theme_qcolor("#f0f2f6"), 1))
             p.drawLine(int(x), int(T), int(x), int(g["band_y"] + g["band_h"]))
-            p.setPen(QPen(QColor("#93a0b0")))
+            p.setPen(QPen(theme_qcolor("#93a0b0")))
             p.drawText(QRectF(x - 24, g["axis_y"] - 12, 48, 18),
                        int(Qt.AlignmentFlag.AlignCenter), str(yr))
         # ③ 切块背景 + 底部色带
@@ -312,7 +313,7 @@ class RangePriceChart(QWidget):
                 continue
             x0 = L + (max(a, lo) - lo).days / max(1, (hi - lo).days) * (R - L)
             x1 = L + (min(b, hi) - lo).days / max(1, (hi - lo).days) * (R - L)
-            c = QColor(REGIME_COLORS.get(seg.get("regime"), "#64748b"))
+            c = theme_qcolor(REGIME_COLORS.get(seg.get("regime"), "#64748b"))
             tint = QColor(c)
             tint.setAlpha(14)
             p.fillRect(QRectF(x0, T, max(1.0, x1 - x0), PB - T), tint)
@@ -320,7 +321,7 @@ class RangePriceChart(QWidget):
             solid.setAlpha(225)
             p.fillRect(QRectF(x0, g["band_y"], max(1.0, x1 - x0), g["band_h"]), solid)
             if x1 - x0 > 52:
-                p.setPen(QPen(QColor("#ffffff")))
+                p.setPen(QPen(theme_qcolor("#ffffff")))
                 p.setFont(ui_font(10, bold=True))
                 txt = REGIME_NAMES.get(seg.get("regime"), "") if x1 - x0 > 88 \
                     else SHORT_NAMES.get(seg.get("regime"), "")
@@ -333,7 +334,7 @@ class RangePriceChart(QWidget):
             poly = QPolygonF([QPointF(
                 L + (_qdate(d) - lo).days / max(1, (hi - lo).days) * (R - L), y_of(v))
                 for d, v in vis if _qdate(d)])
-            p.setPen(QPen(QColor("#334155"), 1.8))
+            p.setPen(QPen(theme_qcolor("#334155"), 1.8))
             p.drawPolyline(poly)
         # ⑥ 每段起止日期（直接标在图上；重叠错行）
         self._paint_segment_labels(p, g, lo, hi, L, R, T)
@@ -351,10 +352,10 @@ class RangePriceChart(QWidget):
             d = _qdate(iso)
             return L + ((d or lo) - lo).days / span * (R - L)
 
-        specs = (("is_start", "is_end", IS_COLOR, QColor("#eef3ff"),
-                  QColor("#c6d6fb"), "样本内"),
-                 ("oos_start", "oos_end", OOS_COLOR, QColor("#fff5e7"),
-                  QColor("#ecd3ae"), "样本外"))
+        specs = (("is_start", "is_end", IS_COLOR, theme_qcolor("#eef3ff"),
+                  theme_qcolor("#c6d6fb"), "样本内"),
+                 ("oos_start", "oos_end", OOS_COLOR, theme_qcolor("#fff5e7"),
+                  theme_qcolor("#ecd3ae"), "样本外"))
         fm = ui_font(11, bold=True)
         p.setFont(fm)
         labels = []
@@ -367,12 +368,12 @@ class RangePriceChart(QWidget):
                 min(R, xof(self._marks[1 if tag == "样本内" else 3]))
             if x1 <= x0:
                 continue
-            tint = QColor(color)
+            tint = theme_qcolor(color)
             tint.setAlpha(26)
             p.fillRect(QRectF(x0, T, x1 - x0, g["band_y"] + g["band_h"] - T), tint)
             # 括号
             by = 36 if not labels else 60
-            p.setPen(QPen(QColor(color), 1.6))
+            p.setPen(QPen(theme_qcolor(color), 1.6))
             p.drawLine(int(x0), by, int(x0), by - 5)
             p.drawLine(int(x0), by - 5, int(x1), by - 5)
             p.drawLine(int(x1), by - 5, int(x1), by)
@@ -390,7 +391,7 @@ class RangePriceChart(QWidget):
             p.setPen(QPen(border, 1))
             p.setBrush(soft)
             p.drawRoundedRect(QRectF(lx, ly, tw, 22), 7, 7)
-            p.setPen(QPen(QColor(color)))
+            p.setPen(QPen(theme_qcolor(color)))
             p.drawText(QRectF(lx, ly, tw, 22), int(Qt.AlignmentFlag.AlignCenter), text)
             labels.append((lx, lx + tw))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -419,10 +420,10 @@ class RangePriceChart(QWidget):
         tw = p.fontMetrics().horizontalAdvance(text) + 22
         mid = (x0 + x1) / 2
         lx = max(L, min(R - tw, mid - tw / 2))
-        p.setPen(QPen(QColor("#ecd3ae"), 1))
-        p.setBrush(QColor("#fff5e7"))
+        p.setPen(QPen(theme_qcolor("#ecd3ae"), 1))
+        p.setBrush(theme_qcolor("#fff5e7"))
         p.drawRoundedRect(QRectF(lx, 34, tw, 22), 7, 7)
-        p.setPen(QPen(QColor(OOS_COLOR)))
+        p.setPen(QPen(theme_qcolor(OOS_COLOR)))
         p.drawText(QRectF(lx, 34, tw, 22), int(Qt.AlignmentFlag.AlignCenter), text)
         p.setBrush(Qt.BrushStyle.NoBrush)
 
@@ -453,10 +454,10 @@ class RangePriceChart(QWidget):
         for it in items:
             x = max(L + 2, min(R - it["w"] - 2, it["cx"] - it["w"] / 2))
             y = T + 6 + it["lane"] * 30
-            c = QColor(REGIME_COLORS.get(it["seg"].get("regime"), "#64748b"))
+            c = theme_qcolor(REGIME_COLORS.get(it["seg"].get("regime"), "#64748b"))
             border = QColor(c)
             border.setAlpha(120)
-            bg = QColor("#ffffff")
+            bg = theme_qcolor("#ffffff")
             bg.setAlpha(232)
             p.setPen(QPen(border, 1))
             p.setBrush(bg)
@@ -486,12 +487,12 @@ class RangePriceChart(QWidget):
             if not d or d < lo or d > hi:
                 continue
             x = L + (d - lo).days / span * (R - L)
-            color = QColor(IS_COLOR if key.startswith("is") else OOS_COLOR)
+            color = theme_qcolor(IS_COLOR if key.startswith("is") else OOS_COLOR)
             p.setPen(QPen(color, 1.4))
             p.drawLine(int(x), 36, int(x), int(g["band_y"] + g["band_h"]))
             rect = QRectF(x - 6, T - 14, 12, 24)
             p.setPen(QPen(color, 1.8))
-            p.setBrush(QColor("#ffffff"))
+            p.setBrush(theme_qcolor("#ffffff"))
             p.drawRoundedRect(rect, 6, 6)
             p.setPen(QPen(color, 1.2))
             p.drawLine(int(x - 1.5), int(T - 5), int(x - 1.5), int(T + 4))
@@ -503,9 +504,9 @@ class RangePriceChart(QWidget):
                 tw = fm.horizontalAdvance(iso) + 16
                 lx = max(L, min(R - tw, x - tw / 2))
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor("#26364b"))
+                p.setBrush(theme_qcolor("#26364b"))
                 p.drawRoundedRect(QRectF(lx, T - 42, tw, 21), 6, 6)
-                p.setPen(QPen(QColor("#ffffff")))
+                p.setPen(QPen(theme_qcolor("#ffffff")))
                 p.drawText(QRectF(lx, T - 42, tw, 21), int(Qt.AlignmentFlag.AlignCenter), iso)
                 p.setBrush(Qt.BrushStyle.NoBrush)
 

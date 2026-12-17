@@ -40,6 +40,7 @@ from ui.widgets.chart_style import apply_pokorny_style
 from ui.widgets.custom_widgets import (OUTLINE_QSS, FlowHost, ScrollRegion,
                                         apply_ui_font, mono_font_css)
 from ui.widgets.history_kinds import ACTION_ORDER, KIND_SPECS, spec_of
+from ui.theme import qcolor as theme_qcolor
 # ★2.04 / P2 拆件：纯显示小件（迷你净值 / 四态条 / 卡片）+ 它们用的常量
 from ui.widgets.history_parts import (MiniEquityChart, ScanStatBar, SectionCard,
                                       SCAN_SEGMENTS, _ACCENT, _CENTER, _TEXT)
@@ -107,7 +108,7 @@ class _SignedValueDelegate(QStyledItemDelegate):
             if sign is not None:
                 option = QStyleOptionViewItem(option)
                 option.palette.setColor(QPalette.ColorRole.Text,
-                                        QColor(_MONEY if sign >= 0 else _LOSS))
+                                        theme_qcolor(_MONEY if sign >= 0 else _LOSS))
         super().paint(painter, option, index)
 
 

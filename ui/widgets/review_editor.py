@@ -23,6 +23,7 @@ from core.preferences import preferences
 from core.utils import (format_fill_time, format_points, format_price,
                         format_trade_time, record_net_amount, row_points)
 from ui.widgets.custom_widgets import COMBO_QSS_EDIT, COMBO_QSS_EDIT_OK
+from ui.theme import qcolor as theme_qcolor
 
 
 class ReviewEditor:
@@ -78,7 +79,7 @@ class ReviewEditor:
 
             list_item = QListWidgetItem(txt)
             list_item.setData(Qt.ItemDataRole.UserRole, idx)
-            list_item.setForeground(QColor(settings.COLOR_PROFIT_TEXT) if pnl > 0 else QColor(settings.COLOR_LOSS_TEXT))
+            list_item.setForeground(theme_qcolor(settings.COLOR_PROFIT_TEXT) if pnl > 0 else theme_qcolor(settings.COLOR_LOSS_TEXT))
             tip = "金额为「净额」= 平仓盈亏 − 手续费（真实到手），颜色按净额正负判定。"
             if is_orphan:
                 tip += "\n\n待缝合：未找到开仓记录。可补导更早月份交割单，或在选中后手工补录开仓价。"

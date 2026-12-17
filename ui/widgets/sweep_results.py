@@ -35,6 +35,7 @@ from core.sweep_stats import (pbo_cscv, platform_spike_flags,  # ★R4
 from data.sweep_archive import TOP_N_DAILY, build_snapshot, top_candidate_rows
 from ui.widgets.kpi_card import set_kpi   # ★R1：KPI 小卡与 M2 结果区同一实现
 from ui.widgets.styles import ACCORD_STATE_COLOR
+from ui.theme import qcolor as theme_qcolor
 
 CANDIDATE_SHOW_MAX = 100     # 候选表最多显示行数（诚实截断）
 
@@ -337,7 +338,7 @@ class SweepResultsMixin:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 item.setToolTip(tip)
                 if not row.get("kept"):          # ★R5：没过的**灰显保留**（不是删掉）
-                    item.setForeground(QColor("#B4BECB"))
+                    item.setForeground(theme_qcolor("#B4BECB"))
                 self.table.setItem(r, c, item)
         self.table.setUpdatesEnabled(True)
         if hasattr(self, "_apply_table_rows"):

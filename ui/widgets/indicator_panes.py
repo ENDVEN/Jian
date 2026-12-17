@@ -19,6 +19,8 @@ from PyQt6.QtCore import Qt
 from pyqtgraph import QtGui
 
 from config import settings
+from ui.theme import theme_color
+from ui.theme import qcolor as theme_qcolor
 
 
 def fill_volume_pane(plot_item, df, x_data) -> None:
@@ -33,9 +35,9 @@ def fill_volume_pane(plot_item, df, x_data) -> None:
 
 def fill_macd_pane(plot_item, df, x_data) -> None:
     """MACD 副图：DIF / DEA 两条线 + 红绿柱（国内习惯把柱子放大 2 倍）。"""
-    plot_item.addLine(y=0, pen=pg.mkPen(color='#BDBDBD', style=Qt.PenStyle.DashLine))
-    plot_item.plot(x_data, df['MACD_line'], pen=pg.mkPen(color='#212121', width=1.5))
-    plot_item.plot(x_data, df['MACD_signal'], pen=pg.mkPen(color='#FF9800', width=1.5))
+    plot_item.addLine(y=0, pen=pg.mkPen(color=theme_qcolor("#BDBDBD"), style=Qt.PenStyle.DashLine))
+    plot_item.plot(x_data, df['MACD_line'], pen=pg.mkPen(color=theme_qcolor("#212121"), width=1.5))
+    plot_item.plot(x_data, df['MACD_signal'], pen=pg.mkPen(color=theme_qcolor("#FF9800"), width=1.5))
 
     hist = df['MACD_hist']
     hist_colors = [settings.COLOR_PROFIT if value > 0 else settings.COLOR_LOSS for value in hist]

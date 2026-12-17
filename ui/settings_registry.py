@@ -70,6 +70,7 @@ class Item:
     tip: str = ''                             # 一行说明（详情行右侧）
     help: str = ''                            # 长帮助（tooltip，可多行）
     choices: tuple = ()                       # enum：((值, 显示名), ...)
+    choices_fn: object = None                 # 动态 enum 选项：可调用 → ((值, 显示名), ...)
     lo: float = 0.0
     hi: float = 1e9
     step: float = 1.0
@@ -94,7 +95,7 @@ GROUPS = (
           todo='S2-1 接入：东财登录/退出（`data/em_auth` 已就绪）· 今日额度 · 地址族 · 代理策略 · 网络自检'),
     Group('download', '下载与取数', '全局节流参数 —— 一处调、处处生效', '⬇'),
     Group('appearance', '外观与个性化', '主题 · 强调色 · 涨跌配色 · 字体 · 密度', '🎨',
-          todo='S2-3 接入：需先把全站硬编码颜色**令牌化**（`ui/theme.py`），分壳/卡片/表格 → 图表两批'),
+          todo='S2-3 续（后续）：强调色/涨跌配色/字体/密度；自定义主题走 `ui.theme.register_theme()` 自动出现在主题选项里'),
     Group('defaults', '回测与扫描默认', '新任务的默认值（可被页面临时覆盖）', '📐'),
     Group('storage', '存储与维护', '数据目录 · 缓存 · 日志 · 配置备份', '🗄'),
     Group('keys', '快捷键与交互', '现有交互一览（v1 只读，不做假开关）', '⌨',
@@ -290,6 +291,34 @@ def _apply_log_level(value) -> None:
             pass
 
 
+def _theme_choices() -> tuple:
+    """主题下拉选项：内置 light/dark + 跟随系统 + 所有已注册自定义主题（动态生成）。
+
+    后续新增特色主题只需 `ui.theme.register_theme()`，这里自动出现。
+    """
+    try:
+        from ui import theme
+        out = []
+        for spec in theme.available_themes():
+            label = str(spec.display_name or spec.id)
+            if spec.description:
+                label = f"{label}（{spec.description}）"
+            out.append((spec.id, label))
+        out.append((theme.AUTO_THEME, '跟随系统（自动深浅）'))
+        return tuple(out)
+    except Exception:                                         # noqa: BLE001
+        return (('light', '浅色'), ('dark', '深色'), ('auto', '跟随系统'))
+
+
+def _apply_theme(value) -> None:
+    """主题改完立即生效（唯一出口 = `ui.theme_runtime.apply_theme`；失败不阻断保存）。"""
+    try:
+        from ui import theme_runtime
+        theme_runtime.apply_theme(None, str(value or 'light'))
+    except Exception as e:                                    # noqa: BLE001
+        logger.warning(f"主题应用失败（已保存，重启后生效）: {type(e).__name__}: {e}")
+
+
 # ==========================================
 # 设置项（v1：先接已在用的真项 ⇒ 改了立刻生效）
 # ==========================================
@@ -363,6 +392,14 @@ _ITEMS_V1 = (
               '不传 timeout 的调用全被套上；连 TLS 握手一起管）；② 进程级 socket 默认超时（兜非 requests 通道）。\n'
               '⚠ 实测提醒：**只设 socket 默认超时是没用的** —— requests/urllib3 会 `settimeout(None)` 覆盖它。\n'
               '调大 = 容忍更慢的源（坏连接也拖得更久）；调小 = 更早判失败（但慢源会被误判成失败）。'),
+    # ---- ★THEME-DARK T2：全局主题（浅色 / 深色 / 跟随系统 / 已注册自定义主题）----
+    Item('appearance.theme', 'appearance', '界面主题', KIND_ENUM, default='light',
+         where='theme', restart=False,
+         choices_fn=_theme_choices,
+         tip='全站配色（含主界面、弹窗、表格与图表）；改完**立即生效**。',
+         help='浅色（松烟）保持历史界面外观；深色（墨青）使用深色画布与高对比文字，'
+              '自动翻译旧页面硬编码颜色与自绘图表；「跟随系统」随 Windows 深浅色自动切换。\n'
+              '后续特色主题通过 `ui.theme.register_theme()` 注册后会自动出现在此下拉中。'),
     # ---- ★S2-3a：外观的第一枚真项 —— **全局比例尺**（不动页面 QSS，整体等比缩放）----
     Item('appearance.ui_scale', 'appearance', '界面缩放', KIND_ENUM, default='auto',
          where='ui_scale', restart=True,
@@ -535,6 +572,7 @@ _AFTER_SET = {
     'net.proxy_mode': lambda _v: _apply_net(),
     'net.timeout': lambda _v: _apply_net(),                  # ★1.70：改完即时生效（进程级超时）
     'storage.log_level': lambda v: _apply_log_level(v),      # ★v6.75 S2-5：改完即时生效
+    'appearance.theme': lambda v: _apply_theme(v),           # ★THEME-DARK T2：立即换肤
 }
 
 
@@ -681,13 +719,24 @@ def reset_value(item: Item) -> bool:
     return set_value(item, item.default)
 
 
+def item_choices(item: Item) -> tuple:
+    """枚举项的当前可选值（静态 `choices` 或动态 `choices_fn()` 唯一取口）。"""
+    fn = getattr(item, 'choices_fn', None)
+    if callable(fn):
+        try:
+            return tuple(fn())
+        except Exception as e:                                # noqa: BLE001
+            logger.warning(f"动态选项失败({item.key}): {type(e).__name__}: {e}")
+    return tuple(item.choices or ())
+
+
 def value_text(item: Item) -> str:
     """当前值的**人话**（只读项/状态行用）。"""
     val = get_value(item)
     if item.kind == KIND_TOGGLE:
         return '开' if val else '关'
     if item.kind == KIND_ENUM:
-        for v, label in item.choices:
+        for v, label in item_choices(item):
             if v == val:
                 return str(label)
         return str(val)

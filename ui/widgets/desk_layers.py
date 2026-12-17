@@ -36,6 +36,8 @@ from ui.widgets.custom_widgets import CandlestickItem
 from ui.widgets.draw_overlay import OverlayPainter, overlay_extent
 from ui.widgets.indicator_panes import fill_macd_pane, fill_volume_pane
 from ui.widgets.layer_model import DRAFT_KEY, TARGET_MAIN, TARGET_SUB
+from ui.theme import theme_color
+from ui.theme import qcolor as theme_qcolor
 
 # 附图（成交量 / MACD / 公式副图）统一高度
 SUB_PLOT_HEIGHT = 150
@@ -192,7 +194,7 @@ class DeskLayers:
         if span and span[0] <= 0 <= span[1]:
             # 穿越 0 的振荡型指标给一条零轴参考线（不穿越就不画，免得误导）
             pane.plot_item.addLine(
-                y=0, pen=pg.mkPen(color='#BDBDBD', style=Qt.PenStyle.DashLine))
+                y=0, pen=pg.mkPen(color=theme_qcolor("#BDBDBD"), style=Qt.PenStyle.DashLine))
         p.formula_plots[pane_key] = pane.plot_item
 
     # ==========================================

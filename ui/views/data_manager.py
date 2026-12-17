@@ -47,6 +47,7 @@ from ui.dialogs.bulk_download import BulkDownloadDialog
 from ui.dialogs.repair_preview import RepairPreviewDialog
 from ui.workers import (FundamentalsWorker, QualityAuditWorker,
                         ReadinessWorker, RepairWorker, ScanWorker)
+from ui.theme import qcolor as theme_qcolor
 
 # 分区按“资产/用途”分组：同一类数据排在一起，不再把基金混进股票、把宏观混进财报。
 # 左栏会渲染组标题；组内顺序 = 日常使用频率（股票日线 → 基金 → 指数/分钟 → 基本面 → 另类）。
@@ -379,7 +380,7 @@ class DataManagerView(QWidget):
         for group, zones in ZONE_GROUPS:
             head = QListWidgetItem(group)
             head.setFlags(Qt.ItemFlag.NoItemFlags)      # 组标题不可选，避免被当成分区
-            head.setForeground(QColor("#8A94A6"))
+            head.setForeground(theme_qcolor("#8A94A6"))
             _f = head.font()
             _f.setBold(True)
             head.setFont(_f)
@@ -800,8 +801,8 @@ class DataManagerView(QWidget):
             check = QTableWidgetItem("☑" if name in self._checked else "☐")
             check.setFlags(Qt.ItemFlag.ItemIsEnabled)   # 只读样式：禁止编辑/选中/原生勾选
             check.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            check.setForeground(QColor("#1976D2") if name in self._checked
-                                else QColor("#C9CFD9"))
+            check.setForeground(theme_qcolor("#1976D2") if name in self._checked
+                                else theme_qcolor("#C9CFD9"))
             check.setToolTip("点击本格切换勾选")
             self.table.setItem(row, _COL_CHECK, check)
 
@@ -819,7 +820,7 @@ class DataManagerView(QWidget):
             for col, text in enumerate(values, start=2):
                 cell = QTableWidgetItem(text)
                 if col in (2, 3, 4):   # 行数 / 起始 / 结束 用弱化色
-                    cell.setForeground(QColor("#5B6472"))
+                    cell.setForeground(theme_qcolor("#5B6472"))
                 self.table.setItem(row, col, cell)
 
         self.table.blockSignals(False)
@@ -892,7 +893,7 @@ class DataManagerView(QWidget):
             return
         checked = name_cell.text() in self._checked
         mark.setText("☑" if checked else "☐")
-        mark.setForeground(QColor("#1976D2") if checked else QColor("#C9CFD9"))
+        mark.setForeground(theme_qcolor("#1976D2") if checked else theme_qcolor("#C9CFD9"))
 
     def _update_selected_count(self):
         count = len(self._checked_names())

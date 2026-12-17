@@ -22,6 +22,7 @@ from math import atan2, degrees
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
 
+from ui.theme import theme_color
 from ui.widgets import chart_style
 
 # ---- 可视常量（**全 app 唯一来源**；`annotation_layer` 从这里再导出，既有 import 零改动）----
@@ -309,7 +310,7 @@ def highlight(graphic, color: str, selected: bool, pen) -> None:
     · 文字类改文字色；· 区间带改填充（它没有 pen）；· 其余改画笔。
     """
     if isinstance(graphic, pg.TextItem):
-        graphic.setColor(SELECTED_COLOR if selected else (color or "#1976D2"))
+        graphic.setColor(theme_color(SELECTED_COLOR if selected else (color or "#1976D2")))
     elif hasattr(graphic, "set_highlight"):
         graphic.set_highlight(selected)
     elif hasattr(graphic, "setPen"):

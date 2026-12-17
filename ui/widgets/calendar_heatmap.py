@@ -24,6 +24,7 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath
 from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ui.widgets.custom_widgets import ui_painter_font   # ★v1.46 §10-15 开源字体栈（唯一出口）
+from ui.theme import qcolor as theme_qcolor
 
 # 周一为第一行（中文习惯）；仅标注 一/三/五 以免左侧拥挤（同 GitHub 做法）
 _WEEKDAY_LABELS = ("一", "二", "三", "四", "五", "六", "日")
@@ -184,10 +185,10 @@ class CalendarHeatmap(QWidget):
     def paintEvent(self, event):  # noqa: N802 (Qt 约定命名)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), QColor("#FFFFFF"))
+        painter.fillRect(self.rect(), theme_qcolor("#FFFFFF"))
 
         if self._year is None:
-            painter.setPen(QColor(self.AXIS_TEXT))
+            painter.setPen(theme_qcolor(self.AXIS_TEXT))
             painter.setFont(ui_painter_font(10))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "暂无交易数据")
             return
@@ -201,7 +202,7 @@ class CalendarHeatmap(QWidget):
         self._draw_legend(painter, cell, y0)
 
     def _draw_month_labels(self, painter, cell, x0, cols):
-        painter.setPen(QColor(self.AXIS_TEXT))
+        painter.setPen(theme_qcolor(self.AXIS_TEXT))
         painter.setFont(ui_painter_font(9))
         last_month = None
         for col in range(cols):
@@ -219,7 +220,7 @@ class CalendarHeatmap(QWidget):
                              f"{day.month}月")
 
     def _draw_weekday_labels(self, painter, cell, y0):
-        painter.setPen(QColor(self.AXIS_TEXT))
+        painter.setPen(theme_qcolor(self.AXIS_TEXT))
         painter.setFont(ui_painter_font(9))
         for row in _LABEL_ROWS:
             painter.drawText(QRectF(0, y0 + row * (cell + _GAP), _LEFT_W - 4, cell),
@@ -236,7 +237,7 @@ class CalendarHeatmap(QWidget):
             color = self._color_for(level, bool(value and value > 0)) if value is not None else self.EMPTY_COLOR
             path = QPainterPath()
             path.addRoundedRect(rect, 2.0, 2.0)
-            painter.fillPath(path, QColor(color))
+            painter.fillPath(path, theme_qcolor(color))
         # 【Pokorny 准则 2】去描边：格子之间靠 _GAP 的留白分隔，不再画黑色边框
 
     def _draw_legend(self, painter, cell, y0):
@@ -256,7 +257,7 @@ class CalendarHeatmap(QWidget):
         x = x_end - total_w
         y = y0 + 7 * (cell + _GAP) + 2
 
-        painter.setPen(QColor(self.AXIS_TEXT))
+        painter.setPen(theme_qcolor(self.AXIS_TEXT))
         painter.drawText(QRectF(x, y, metrics.horizontalAdvance(left_text), leg + 2),
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, left_text)
         x += metrics.horizontalAdvance(left_text)
@@ -267,7 +268,7 @@ class CalendarHeatmap(QWidget):
         for color in swatches:
             path = QPainterPath()
             path.addRoundedRect(QRectF(x, y + 1, leg, leg), 2.0, 2.0)
-            painter.fillPath(path, QColor(color))
+            painter.fillPath(path, theme_qcolor(color))
             x += leg + 2
 
         painter.drawText(QRectF(x + 4, y, metrics.horizontalAdvance(right_text), leg + 2),

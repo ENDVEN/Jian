@@ -7,6 +7,8 @@ from PyQt6.QtCore import Qt
 
 from config import settings
 from ui.widgets.chart_style import apply_pokorny_style, plot_equity_curve
+from ui.theme import theme_color
+from ui.theme import qcolor as theme_qcolor
 
 
 class YearlyReviewPanel(QWidget):
@@ -148,4 +150,4 @@ class YearlyReviewPanel(QWidget):
 
         axis = self.yearly_bar_chart.getAxis('left')
         axis.setTicks([list(zip(y_pos, strategy_pnl.index.tolist()))])
-        self.yearly_bar_chart.addLine(x=0, pen=pg.mkPen(color='#9E9E9E'))
+        self.yearly_bar_chart.addLine(x=0, pen=pg.mkPen(color=theme_qcolor("#9E9E9E")))

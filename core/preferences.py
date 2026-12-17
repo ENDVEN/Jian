@@ -123,6 +123,11 @@ DEFAULTS = {
     #   "auto" = 宽屏(≥2560px)按 Windows 缩放补足 RoundPreferFloor 的归整；
     #   "1.0"/"1.25"/"1.5"/"2.0" = 全局 QT_SCALE_FACTOR（字号与几何同比，不是只改字号）。
     "ui_scale": UI_SCALE_DEFAULT,
+    # ★THEME-DARK T2：全局主题（设置页「外观与个性化」唯一入口）。
+    #   "light" = 默认浅色（松烟，保持历史外观）；"dark" = 深色（墨青）；
+    #   "auto" = 跟随系统深浅色；也可填通过 ui.theme.register_theme() 注册的自定义主题 id。
+    #   改完立即生效（theme_runtime.apply_theme 重刷 QSS/调色板/图表），启动时由 init_theme 恢复。
+    "theme": "light",
 }
 
 

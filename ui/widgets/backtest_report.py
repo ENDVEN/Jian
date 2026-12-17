@@ -29,8 +29,11 @@ from config import settings
 from core.backtest import (EXIT_REASON_COLORS, EXIT_REASON_LABELS, fill_summary,
                            risk_summary)
 from data.strategy_store import index_gate_enabled   # ★1.70 / §11.5-128：门控要判 `enabled`
-from ui.widgets.chart_style import apply_pokorny_style, plot_equity_curve
+from ui.widgets.chart_style import (apply_pokorny_style, plot_equity_curve,
+                                    theme_chart_bg)
 from ui.widgets.custom_widgets import ui_painter_font   # ★v1.46 §10-15 开源字体栈（唯一出口）
+from ui.theme import qcolor as theme_qcolor
+from ui.theme import theme_color
 
 # 报告图默认画布
 REPORT_WIDTH = 1120
@@ -59,11 +62,11 @@ class _ReasonPie(QWidget):
     def paintEvent(self, event):  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), QColor("#FFFFFF"))
+        painter.fillRect(self.rect(), theme_qcolor("#FFFFFF"))
 
         total = sum(c for _, c in self._items)
         if total <= 0:
-            painter.setPen(QColor(_TEXT_FAINT))
+            painter.setPen(theme_qcolor(_TEXT_FAINT))
             painter.setFont(ui_painter_font(10))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "无成交")
             return
@@ -72,9 +75,9 @@ class _ReasonPie(QWidget):
         start = 90 * 16  # 从 12 点方向开始，顺时针
         for key, count in self._items:
             span = -int(round(count / total * 360 * 16))
-            color = QColor(EXIT_REASON_COLORS.get(key, "#9AA3B2"))
+            color = theme_qcolor(EXIT_REASON_COLORS.get(key, "#9AA3B2"))
             painter.setBrush(color)
-            painter.setPen(QColor("#FFFFFF"))  # 白描边分隔扇区
+            painter.setPen(theme_qcolor("#FFFFFF"))  # 白描边分隔扇区
             painter.drawPie(rect, start, span)
             start += span
 
@@ -176,10 +179,10 @@ def render_result_png(meta: dict, result, file_path: str) -> bool:
     mid.setSpacing(16)
 
     chart = pg.PlotWidget()
-    chart.setBackground("w")
+    chart.setBackground(theme_chart_bg("w"))
     if result is not None and result.equity is not None and not result.equity.empty:
         plot_equity_curve(chart, result.equity["equity"], fill_base=1.0, width=2)
-        chart.addLine(y=1.0, pen=pg.mkPen(color="#BDBDBD", style=Qt.PenStyle.DashLine))
+        chart.addLine(y=1.0, pen=pg.mkPen(color=theme_qcolor("#BDBDBD"), style=Qt.PenStyle.DashLine))
         last_eq = float(result.equity["equity"].iloc[-1])
         last_date = pd.Timestamp(result.equity["date"].iloc[-1]).strftime("%Y-%m-%d")
         end_note = pg.TextItem(

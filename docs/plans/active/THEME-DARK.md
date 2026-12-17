@@ -3,12 +3,13 @@ status: active
 topic: 全局深色主题 / S2-3 外观与个性化（设计令牌化）
 read_when: 要新增页面/组件配色、要做深色模式或改设置页外观时
 skip_if: 只是改单个页面某处颜色且不涉及主题体系
-verified: 2026-12-16
+verified: 2026-12-17
 ---
 
 # 全局深色主题 / S2-3 外观与个性化 · 计划
 
 > **立项（用户 2026-12-16）**：全局深色主题与 S2-3 一起立项，但**排在 DATA-PACK 之后**再动工；现阶段只做设计空间预留（浅/深 token），不做全局切换开关。
+> **2026-12-17 进度**：DATA-PACK 核对无未完成代码尾巴（仅余人工上传 Releases）；**T1–T4 已提交 2.41（用户初步实机测试无具体问题）** —— 可扩展主题注册表、旧配色统一翻译层（QSS/富文本/调色板/自绘/图表）、设置页「界面主题（浅色/深色/跟随系统/自定义主题）」即时切换；详见 §6。
 
 ## 1. 现状与目标
 
@@ -51,3 +52,38 @@ verified: 2026-12-16
 - ② 国家队跟踪页无硬编码颜色，浅/深 token 下均可读；
 - ③ 后续新增页面只通过 token 取色；
 - ④ S2-3 设置页与旧页面迁移按后续排期完成，切换主题后冒烟 0 失败。
+
+---
+
+## 6. T1–T4 实施记录（2026-12-17 · 已提交 2.41，用户初步实机测试无具体问题）
+
+> 用户要求：从**整个系统层面**整体设计、调试，并**为后续特色主题预留接口**；本次完成主题体系 + 设置页切换 + 旧页面配色迁移 + 测试。
+
+### 6.1 架构（五层）
+
+| 层 | 文件 | 内容 |
+|---|---|---|
+| 令牌与注册表 | `ui/theme.py` | `ThemeTokens`（语义 token）；`ThemeSpec`（id/显示名/kind/tokens/`legacy_translate`/`legacy_overrides`/order）；`THEME_SPECS` / `THEMES` / `available_themes()` / `register_theme()` / `unregister_theme()` / `resolve_theme_name()`（`auto` 按系统深浅解析）；内置浅色（松烟，`legacy_translate=False` 保持历史外观恒等）与深色（墨青，`border` 调为 `#2A384A` 避免与旧文字色碰撞）。 |
+| 旧配色翻译 | `ui/theme.py` | `LEGACY_ROLE_GROUPS` / `LEGACY_ROLE_MAP`：把历史硬编码 Porcelain & Cobalt 颜色（312 个）映射到**语义 token 角色**；`theme_color()` / `theme_qss()`：① 已是当前主题 token → 原样；② 是内置浅色 token 值 → 映射到当前主题同名字段（兼容浅色下构建的 token 化 QSS）；③ 旧色按角色表/主题单条覆盖翻译；④ 未收录颜色原样保留（不误伤用户数据颜色）；`qcolor()` 支持 `#RRGGBB` 与 `rgba(...)` token（pyqtgraph / QPainter 通用）。 |
+| Qt 运行时 | `ui/theme_runtime.py`（新） | `install_theme_hooks()`：在 `QWidget.setStyleSheet` / `QLabel.setText` / `QWidget.setToolTip` 边界统一翻译并记住原始文本；`init_theme(app)`（启动）；`apply_theme(app[, name])`（**即时生效**）：设置主题 → 原生标题栏/菜单 `setColorScheme`（auto 交还系统并监听 `colorSchemeChanged`）→ 调色板 → pyqtgraph 配色 → 全量存活控件 QSS/富文本重刷 → token 化页面 `apply_theme()` → 图表就地重着色（背景/轴/标题/网格），不重建页面。 |
+| 调色板与图表 | `ui/widgets/styles.py` / `ui/widgets/chart_style.py` / `main.py` | `apply_app_palette()` 改为主题驱动（浅色逐值与原值一致）；`chart_style` 新增 `chart_background()` / `theme_chart_bg()` / `apply_theme_palette()` / `apply_pyqtgraph_config()` / `refresh_charts_in_app()`，轴/网格/标题/叠层对比度按当前主题；`chart_host.setBackground('w')`、`draw_overlay`、`backtest_report`、`sweep_chart` 的 `'w'`/白底统一解析为当前主题底色；`main.py` 建窗前 `init_theme(app)`，启动占位改用 token + 开源字体栈（移除遗留专有字体名）。 |
+| 自绘与设置 | 30+ `ui/**/*.py` / `ui/settings_registry.py` / `core/preferences.py` | `QColor("#旧色")` 等自绘/图表颜色改走 `theme_qcolor()/theme_color()`（扫掠图、区间图、组合时间轴、日历热力图、回测/复盘/收益图、表格前景色、标注颜色等）；富文本 HTML 由 `QLabel.setText` 钩子统一翻译；设置页新增 `appearance.theme`（`theme` 偏好，默认 `light`，`choices_fn` 动态列出内置 + 已注册自定义主题 + 跟随系统，`_AFTER_SET` 即时换肤）；`Item` 新增 `choices_fn` 动态枚举能力。 |
+
+### 6.2 后续主题扩展接口（已预留）
+
+- **新增主题**：任意模块构造 `ThemeTokens`（通常 `dataclasses.replace(DARK, name=..., accent=...)`）→ `register_theme(ThemeSpec(id=..., display_name=..., kind="dark", tokens=..., legacy_translate=True, legacy_overrides=(("#旧色", "token名或颜色"),), order=...))`；设置页下拉自动出现、旧页面 QSS/富文本/自绘/调色板/图表全部自动跟随，**无需改页面代码**；内置主题不可被覆盖/注销，`auto` 为保留字。
+- **尚未做的外观续项**（后续 S2-3）：强调色独立选择、涨跌配色方案、字体族/字号、界面密度等，可在 `appearance` 组继续加项并复用 `ThemeTokens`；主题若要支持独立字体可另加 token 层（当前按 §3 约束只改颜色不改字体族）。
+
+### 6.3 测试与验证（2026-12-17 工作区实测）
+
+- unit：**304 / 0**（新增 `tests/unit/test_theme_system.py` 7 条：注册表/内置保护/auto 解析/自定义主题+设置项动态选项/浅色恒等/深色翻译/token 二次翻译与用户色保留/角色表与深色可读对比度）。
+- ui_smoke：**55 / 0**（新增 `tests/ui_smoke/test_theme_ui.py` 4 条：QSS+富文本实时切换并恢复、设置页控件切主题并落偏好、未来主题注册后自动出现并可应用、auto 跟随系统）；`smoke_boot` **8 / 0**；`integration` **3 / 0**。
+- 旧全量冒烟：`smoke_chart` **1080 / 0**；`smoke_pages_overlay` **1291 / 1**（唯一失败仍为已记录的本机 `000004.parquet` 环境断言；外观断言更新为 appearance 行数随注册表）。
+- 离屏实机演练：深色启动下 10 页全部构造并切换无异常；浅→深→浅多次**实时切换**（含全部页面与 pyqtgraph 图表重着色）无异常；`check_docs.py` 通过，`MODULE_INDEX.md` 已重生成。
+
+### 6.4 已知边界
+
+- 旧页面 QSS 字符串仍以“浅色模板”形式写在代码里（这是 keep-light-identity 的选择），进入控件前统一由 `theme_qss()` 翻译；新页面/新组件按 T1 规范直接消费 `theme_tokens()`。
+- 用户自定义的图表/标注数据颜色未收录到旧色表时保持原样（不强制改写数据颜色）；浅色主题保持逐像素原外观。
+- 部分极低频仅启动构建一次的 pyqtgraph 数据项颜色（如 MACD 柱/个别图例序列色）属于数据语义色，切换主题后仍可读但不强制改色相；轴/标题/背景/网格会即时重着色。
+- 主题切换需重建或重新进入才会刷新的极端自定义控件未逐一枚举；实测 10 页 + 弹窗/图表均通过。

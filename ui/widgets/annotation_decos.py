@@ -24,6 +24,7 @@ import pyqtgraph as pg
 from data.annotations import (FIB_ARC_RATIOS, FIB_EXT_RATIOS, FIB_FAN_RATIOS, FIB_RATIOS,
                               FIB_TIME_RATIOS, GANN_FACTORS, PERCENT_RATIOS, REG_SIGMA,
                               fib_levels, gann_label, regression_channel)
+from ui.theme import theme_color
 from ui.widgets.annotation_items import (FIB_COLORS, _ClickableText, _FillBand, arrow_head,
                                          calendar_days, label, level_line, points_to_xy,
                                          solid_line)
@@ -172,7 +173,7 @@ def deco_gann_fan(ctx, primary) -> list:
     extras = []
     for index, factor in enumerate(GANN_FACTORS):
         end_price = y0 + unit * factor * (end_x - x0)
-        color = FIB_COLORS[index % len(FIB_COLORS)]
+        color = theme_color(FIB_COLORS[index % len(FIB_COLORS)])
         extras.append(solid_line([(x0, y0), (end_x, end_price)], color))
         extras.append(label(gann_label(factor), color, (end_x, end_price)))
     return extras
@@ -197,7 +198,7 @@ def deco_fib_arc(ctx, primary) -> list:
         return []
     extras = []
     for index, ratio in enumerate(FIB_ARC_RATIOS):
-        color = FIB_COLORS[index % len(FIB_COLORS)]
+        color = theme_color(FIB_COLORS[index % len(FIB_COLORS)])
         points = []
         # 右半圆（-90° → +90°）：弧从"起涨点"向右张开，与扇形/回撤的读法一致
         for step in range(ARC_SAMPLES + 1):
@@ -272,7 +273,7 @@ def deco_levels(ctx, primary, ratios) -> list:
     x0, x1 = pts[0][0], pts[1][0]
     extras = []
     for index, (ratio, price) in enumerate(levels):
-        color = FIB_COLORS[index % len(FIB_COLORS)]
+        color = theme_color(FIB_COLORS[index % len(FIB_COLORS)])
         extras.append(level_line(x0, x1, price, color))
         extras.append(label(f"{ratio * 100:.1f}%  {price:.2f}", color, (x1, price)))
     return extras
@@ -296,7 +297,7 @@ def deco_fan(ctx, primary) -> list:
     for index, ratio in enumerate(FIB_FAN_RATIOS):
         slope = slope_base * ratio
         end_price = y0 + slope * (end_x - x0)
-        color = FIB_COLORS[index % len(FIB_COLORS)]
+        color = theme_color(FIB_COLORS[index % len(FIB_COLORS)])
         extras.append(solid_line([(x0, y0), (end_x, end_price)], color))
         extras.append(label(f"{ratio * 100:.1f}%", color, (end_x, end_price)))
     return extras
@@ -311,7 +312,7 @@ def deco_time_zones(ctx, primary) -> list:
     extras = []
     for index, ratio in enumerate(FIB_TIME_RATIOS):
         xv = x0 + (x1 - x0) * ratio
-        color = FIB_COLORS[index % len(FIB_COLORS)]
+        color = theme_color(FIB_COLORS[index % len(FIB_COLORS)])
         extras.append(_zone_line(xv, color))
         extras.append(label(f"{ratio * 100:.1f}%", color, (xv, y0)))
     return extras
@@ -330,7 +331,7 @@ def deco_cycle(ctx, primary) -> list:
         xv = x0 + direction * step * index
         if xv > ctx.size - 1 or xv < 0:
             break
-        color = FIB_COLORS[index % len(FIB_COLORS)]
+        color = theme_color(FIB_COLORS[index % len(FIB_COLORS)])
         extras.append(_zone_line(xv, color))
         extras.append(label(str(index), color, (xv, y0)))
     return extras

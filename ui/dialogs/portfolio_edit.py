@@ -28,6 +28,7 @@ from data.asset_codes import is_fund_code, normalize_code
 from data.portfolio_store import (DEFAULT_BASE, REBALANCE_LABELS, WEIGHT_LABELS,
                                   diff_members, normalize_weights)
 from data.watchlist_store import WatchlistStore
+from ui.theme import qcolor as theme_qcolor
 
 _QSS = (
     "QDialog { background:#F7F9FC; }"
@@ -252,7 +253,7 @@ class PortfolioEditDialog(QDialog):
                 if c != 3:                       # 只有「新权重」可编辑
                     it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 if c == 4:
-                    it.setForeground(QColor(_tone))
+                    it.setForeground(theme_qcolor(_tone))
                 self.tbl.setItem(r, c, it)
         self.tbl.blockSignals(False)
         # 反写名字（只补空值；不覆盖用户已有名称）

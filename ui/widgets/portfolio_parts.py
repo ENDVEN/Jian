@@ -16,6 +16,7 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from ui.theme import qcolor as theme_qcolor
 
 __all__ = ["PfCard", "RingChart", "overview_qss", "dot_title"]
 
@@ -115,16 +116,16 @@ class RingChart(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = self.rect().adjusted(8, 8, -8, -8)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#EDF1F7"))           # 底色（无数据时就是它）
+        p.setBrush(theme_qcolor("#EDF1F7"))           # 底色（无数据时就是它）
         p.drawEllipse(rect)
         total = sum(v for _k, v in self._data)
         if total > 0:
             start = 90 * 16
             for i, (_k, v) in enumerate(self._data):
                 span = int(-360 * 16 * v / total)
-                p.setBrush(QColor(self.COLORS[(i + self._offset) % len(self.COLORS)]))
+                p.setBrush(theme_qcolor(self.COLORS[(i + self._offset) % len(self.COLORS)]))
                 p.drawPie(rect, start, span)
                 start += span
         # 挖个白心 ⇒ 环
-        p.setBrush(QColor("#FFFFFF"))
+        p.setBrush(theme_qcolor("#FFFFFF"))
         p.drawEllipse(rect.adjusted(26, 26, -26, -26))

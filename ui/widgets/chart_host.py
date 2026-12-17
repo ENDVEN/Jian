@@ -217,8 +217,9 @@ class ChartHost(QWidget):
                 pass
 
     def setBackground(self, color) -> None:
-        """透传给内部的 GraphicsLayoutWidget（页面统一背景色用）。"""
-        self._glw.setBackground(color)
+        """透传给内部的 GraphicsLayoutWidget（页面统一背景色用；'w' 按当前主题解析）。"""
+        from ui.widgets.chart_style import theme_chart_bg
+        self._glw.setBackground(theme_chart_bg(color))
 
     def align_axis_widths(self, axis_name: str = 'left',
                           text_width: int = AXIS_TEXT_WIDTH) -> float:

@@ -58,7 +58,7 @@ def _make_number(item: reg.Item, on_change):
 def _make_enum(item: reg.Item, on_change):
     combo = NoWheelComboBox()
     combo.setStyleSheet(LINE_COMBO_QSS)
-    for value, label in item.choices:
+    for value, label in reg.item_choices(item):
         combo.addItem(str(label), value)
     idx = combo.findData(reg.get_value(item))
     combo.setCurrentIndex(idx if idx >= 0 else 0)

@@ -12,6 +12,7 @@ from core.preferences import TIME_PRECISION_DATE, TIME_PRECISION_FILL, preferenc
 from core.utils import (extract_root_symbol, format_fill_time, format_points,
                         format_price, format_trade_time, record_net_amount,
                         row_points)
+from ui.theme import qcolor as theme_qcolor
 
 # 表格列定义（单一事实来源：新增/调整列只需改这里）
 COLUMNS = ["单号", "账户", "品种", "买卖", "开仓价", "平仓价", "点数", "交易时间", "手数", "净盈亏", "手续费"]
@@ -386,7 +387,7 @@ class RecordsView(QWidget):
 
             # 待缝合行的开仓价用灰色斜体，并附上可操作的提示
             if is_orphan:
-                items[4].setForeground(QColor("#BDBDBD"))
+                items[4].setForeground(theme_qcolor("#BDBDBD"))
                 items[4].setFont(ui_painter_font(10, italic=True))
                 items[4].setToolTip(
                     "未找到开仓记录。可导入更早月份的交割单自动缝合，"
@@ -395,13 +396,13 @@ class RecordsView(QWidget):
             # 点数与盈亏同色（绿盈红亏），净盈亏列加粗
             pnl_color = (settings.COLOR_PROFIT_TEXT if net_amount > 0
                          else settings.COLOR_LOSS_TEXT)
-            items[COL_PNL].setForeground(QColor(pnl_color))
+            items[COL_PNL].setForeground(theme_qcolor(pnl_color))
             items[COL_PNL].setFont(ui_painter_font(10, bold=True))
             items[COL_PNL].setToolTip(
                 "净额 = 平仓盈亏 − 手续费（真实到手）；与绩效统计、筛选器同口径。")
             if points is not None:
                 items[COL_POINTS].setForeground(
-                    QColor(settings.COLOR_PROFIT_TEXT if points > 0 else settings.COLOR_LOSS_TEXT))
+                    theme_qcolor(settings.COLOR_PROFIT_TEXT if points > 0 else settings.COLOR_LOSS_TEXT))
 
             # 买卖分类的 tooltip 展示完整动作链
             close_action = "卖出平仓" if is_long else "买入平仓"

@@ -30,6 +30,8 @@ from core.utils import (extract_root_symbol, format_duration,
 from ui.widgets.adaptive_axis import attach_date_axis, slice_span
 from ui.widgets.chart_style import plot_equity_curve
 from ui.widgets.custom_widgets import CandlestickItem
+from ui.theme import qcolor as theme_qcolor
+from ui.theme import theme_color
 
 
 class ReviewCharts:
@@ -80,14 +82,14 @@ class ReviewCharts:
                     if net > 0:
                         r, g, b = settings.RGB_PROFIT
                         bg_color = QColor(r, g, b, intensity)
-                        text_color = QColor(settings.COLOR_PROFIT_TEXT)
+                        text_color = theme_qcolor(settings.COLOR_PROFIT_TEXT)
                     elif net < 0:
                         r, g, b = settings.RGB_LOSS
                         bg_color = QColor(r, g, b, intensity)
-                        text_color = QColor(settings.COLOR_LOSS_TEXT)
+                        text_color = theme_qcolor(settings.COLOR_LOSS_TEXT)
                     else:
-                        bg_color = QColor("#F5F5F5")
-                        text_color = QColor("#757575")
+                        bg_color = theme_qcolor("#F5F5F5")
+                        text_color = theme_qcolor("#757575")
 
                     item.setBackground(bg_color)
                     item.setForeground(text_color)
@@ -96,7 +98,7 @@ class ReviewCharts:
                     if daily_stats[day]['reviewed']:
                         item.setText(item.text() + "\n📝")
                 else:
-                    item.setForeground(QColor("#BDBDBD"))
+                    item.setForeground(theme_qcolor("#BDBDBD"))
 
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 font = QFont()
@@ -191,7 +193,7 @@ class ReviewCharts:
         chart.clear()
         df = p.current_view_df.copy()
         if df.empty:
-            chart.setTitle("⏱ 当前区间暂无数据", color="#9E9E9E", size="11pt")
+            chart.setTitle("⏱ 当前区间暂无数据", color=theme_qcolor("#9E9E9E"), size="11pt")
             return
 
         exact_minutes: list[float] = []
@@ -229,7 +231,7 @@ class ReviewCharts:
         covered = len(exact_minutes)
         if not exact_minutes and not day_days:
             chart.setTitle(f"⏱ 无可计时持仓（{total} 笔均缺开仓时间）",
-                           color="#FF9800", size="11pt")
+                           color=theme_qcolor("#FF9800"), size="11pt")
             return
 
         # 概要（覆盖率 / 中位 / 仅日期交易日口径）
@@ -245,7 +247,7 @@ class ReviewCharts:
             summary.append(label)
         if unknown:
             summary.append(f"无开仓时间 {unknown} 笔")
-        chart.setTitle("⏱ " + " | ".join(summary), color="#1976D2", size="11pt")
+        chart.setTitle("⏱ " + " | ".join(summary), color=theme_qcolor("#1976D2"), size="11pt")
 
         if exact_minutes:
             log_mins = [math.log10(max(m, 0.2)) for m in exact_minutes]
@@ -256,7 +258,7 @@ class ReviewCharts:
             for i in range(len(edges) - 1):
                 x_vals += [edges[i], edges[i + 1]]
                 y_vals += [hist[i], hist[i]]
-            chart.plot(x_vals, y_vals, pen=pg.mkPen(color='#1976D2', width=2),
+            chart.plot(x_vals, y_vals, pen=pg.mkPen(color=theme_qcolor("#1976D2"), width=2),
                        fillLevel=0, fillBrush=pg.mkBrush((25, 118, 210, 90)))
             chart.getAxis('left').setLabel('笔数')
             chart.getAxis('bottom').setLabel('持仓时长（对数分钟）')
@@ -264,7 +266,7 @@ class ReviewCharts:
             # 平均线参考
             avg_min = float(np.mean(exact_minutes))
             chart.addLine(x=math.log10(max(avg_min, 0.2)),
-                          pen=pg.mkPen(color='#FB8C00', width=1.5,
+                          pen=pg.mkPen(color=theme_qcolor("#FB8C00"), width=1.5,
                                        style=Qt.PenStyle.DashLine))
 
             # 可读时间刻度

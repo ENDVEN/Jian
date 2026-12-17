@@ -25,6 +25,7 @@ from data.formula_store import SOURCE_BACKTEST, get_formula_store
 from data.hub_assets import stale_snapshot, upsert_asset
 from data.strategy_store import segments_of   # ★1.66：旧档"段"落回的**唯一出口**
 from ui.widgets.hub_latest import LatestFunctionPrompt   # ★1.61 §7-B16 H4 公共件（M1 与 M2/M3 共用）
+from ui.theme import qcolor as theme_qcolor
 
 
 class StrategyBridge:
@@ -283,7 +284,7 @@ class StrategyBridge:
             cum = metrics.get("cumulative_return")
             win = metrics.get("win_rate")
             if cum is not None:
-                name_item.setForeground(QColor(
+                name_item.setForeground(theme_qcolor(
                     settings.COLOR_PROFIT_TEXT if cum > 0 else settings.COLOR_LOSS_TEXT))
             p.compare_table.setItem(row, 0, name_item)
             p.compare_table.setItem(row, 1, QTableWidgetItem(str(metrics.get("total_trades", "-"))))

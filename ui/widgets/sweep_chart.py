@@ -25,9 +25,12 @@ from PyQt6.QtWidgets import (QComboBox, QFrame, QGraphicsRectItem, QGridLayout,
                              QStackedWidget, QVBoxLayout, QWidget)
 
 from core.preferences import preferences
+from ui.widgets.chart_style import theme_chart_bg
 from ui.widgets.styles import (SEC_HINT_QSS, SEC_TITLE_QSS, apply_ui_font,
                                ui_font, ui_painter_font)
 from ui.widgets.summary_chip import build_chip, set_chip_state  # ★R4：全站同一张 chip 脸
+from ui.theme import qcolor as theme_qcolor
+from ui.theme import theme_color
 
 
 class _NoWheelPlot(pg.PlotWidget):
@@ -46,16 +49,16 @@ class TradesDistribution(_NoWheelPlot):
     """交易次数分布（图②）：直方图 + 中位数线 + 当前门槛线。只读。"""
 
     def __init__(self, parent=None):
-        super().__init__(parent, background="w")
+        super().__init__(parent, background=theme_chart_bg("w"))
         self.setMaximumHeight(150)
         self.setMouseEnabled(x=False, y=False)
         self.hideButtons()
-        self._bar = pg.BarGraphItem(x0=[0.0], x1=[0.0], height=[0.0], brush="#90CAF9")
+        self._bar = pg.BarGraphItem(x0=[0.0], x1=[0.0], height=[0.0], brush=theme_qcolor("#90CAF9"))
         self.addItem(self._bar)
-        self._gate = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#1976D2", width=2))
+        self._gate = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen(theme_qcolor("#1976D2"), width=2))
         self.addItem(self._gate)
         self._median = pg.InfiniteLine(angle=90, movable=False,
-                                       pen=pg.mkPen("#C62828", width=1, style=Qt.PenStyle.DashLine))
+                                       pen=pg.mkPen(theme_qcolor("#C62828"), width=1, style=Qt.PenStyle.DashLine))
         self.addItem(self._median)
         self.getAxis("bottom").setLabel("每组交易次数")
         self.getAxis("left").setLabel("组数")
@@ -78,7 +81,7 @@ class TradesDistribution(_NoWheelPlot):
         centers = (edges[:-1] + edges[1:]) / 2
         width = (edges[1] - edges[0]) * 0.9
         self._bar.setOpts(x0=centers - width / 2, x1=centers + width / 2,
-                          height=hist, brush="#90CAF9")
+                          height=hist, brush=theme_qcolor("#90CAF9"))
         med = float(np.median(arr))
         self._gate.setPos(float(gate))
         self._median.setPos(med)
@@ -104,7 +107,7 @@ class ScatterIso(_NoWheelPlot):
     """
 
     def __init__(self, parent=None):
-        super().__init__(parent, background="w")
+        super().__init__(parent, background=theme_chart_bg("w"))
         self.ALLOW_WHEEL_ZOOM = True
         self.setMouseEnabled(x=True, y=True)
         self.hideButtons()
@@ -144,7 +147,7 @@ class ScatterIso(_NoWheelPlot):
     def _plate(self, x: float, y: float, txt: str, color: str) -> None:
         """图内**白底短标签**（★R4-e：压在数据上的字必须有底色，且必须短）。"""
         t = pg.TextItem(txt, color=color, anchor=(0, 0.5),
-                        fill=pg.mkBrush(255, 255, 255, 235), border=pg.mkPen("#E6EAF0"))
+                        fill=pg.mkBrush(255, 255, 255, 235), border=pg.mkPen(theme_qcolor("#E6EAF0")))
         f = ui_font(11)
         f.setBold(True)
         t.setFont(f)
@@ -216,16 +219,16 @@ class ScatterIso(_NoWheelPlot):
             return
         # 0 轴（比网格重）
         self._add(pg.InfiniteLine(pos=0, angle=90, movable=False,
-                                  pen=pg.mkPen("#C9D3E0", width=1.2)))
+                                  pen=pg.mkPen(theme_qcolor("#C9D3E0"), width=1.2)))
         self._add(pg.InfiniteLine(pos=0, angle=0, movable=False,
-                                  pen=pg.mkPen("#C9D3E0", width=1.2)))
+                                  pen=pg.mkPen(theme_qcolor("#C9D3E0"), width=1.2)))
         # 中位线（看"样本内排名有没有预测力"）
         if np.isfinite(ia).any():
             self._add(pg.InfiniteLine(pos=float(np.nanmedian(ia)), angle=90, movable=False,
-                                      pen=pg.mkPen("#8A94A6", style=Qt.PenStyle.DashLine)))
+                                      pen=pg.mkPen(theme_qcolor("#8A94A6"), style=Qt.PenStyle.DashLine)))
         if np.isfinite(oa).any():
             self._add(pg.InfiniteLine(pos=float(np.nanmedian(oa)), angle=0, movable=False,
-                                      pen=pg.mkPen("#8A94A6", style=Qt.PenStyle.DashLine)))
+                                      pen=pg.mkPen(theme_qcolor("#8A94A6"), style=Qt.PenStyle.DashLine)))
         # 稳健平台区（平台格包围盒）
         if platform is not None and np.asarray(platform, dtype=bool).any():
             m = np.asarray(platform, dtype=bool)[:ia.size]
@@ -235,23 +238,23 @@ class ScatterIso(_NoWheelPlot):
                 x0, x1 = float(px[ok].min()), float(px[ok].max())
                 y0, y1 = float(py[ok].min()), float(py[ok].max())
                 rect = QGraphicsRectItem(QRectF(x0, y0, max(0.01, x1 - x0), max(0.01, y1 - y0)))
-                rect.setPen(pg.mkPen("#2E7D32", style=Qt.PenStyle.DashLine, width=1.5))
+                rect.setPen(pg.mkPen(theme_qcolor("#2E7D32"), style=Qt.PenStyle.DashLine, width=1.5))
                 rect.setBrush(pg.mkBrush(46, 125, 50, 16))
                 self._add(rect)
                 pad = max(0.05, (float(np.nanmax(oa)) - float(np.nanmin(oa))) * 0.03)
-                self._plate(x0 + pad, y1 - pad, "② 稳健平台区", "#2E7D32")
+                self._plate(x0 + pad, y1 - pad, "② 稳健平台区", theme_qcolor("#2E7D32"))
         # 样本内冠军（橙点 + 拉线 + 两行话）
         if champion is not None and 0 <= int(champion) < ia.size:
             c = int(champion)
             self._add(pg.ScatterPlotItem([float(ia[c])], [float(oa[c])], symbol="o", size=11,
-                                         brush=pg.mkBrush("#E65100"), pen=pg.mkPen("#E65100")))
+                                         brush=pg.mkBrush(theme_qcolor("#E65100")), pen=pg.mkPen(theme_qcolor("#E65100"))))
             if combos is not None and c < len(combos):
                 kv = " ".join(f"{k}={float(v):.6g}" for k, v in sorted(combos[c].items()))
             else:
                 kv = "组合 #%d" % (c + 1)
             # ★R4-e：只留一句**短**的白底标签（长解释搬到图外说明行）
             self._champ = (f"① 样本内冠军 {kv}：{ia[c]:.1f}% → {oa[c]:.1f}%")
-            self._plate(float(ia[c]), float(oa[c]), self._champ, "#E65100")
+            self._plate(float(ia[c]), float(oa[c]), self._champ, theme_qcolor("#E65100"))
         # 左上角 Rank IC 结论
         if rank_ic is not None and np.isfinite(float(rank_ic)):
             r = float(rank_ic)
@@ -259,7 +262,7 @@ class ScatterIso(_NoWheelPlot):
                        "样本内排名对样本外几乎没有预测力")
             self._ic, self._ic_verdict = r, verdict
             self._plate(float(np.nanmin(ia)), float(np.nanmax(oa)),
-                        f"Rank IC = {r:.2f}", "#2E7D32" if r >= 0.15 else "#C62828")
+                        f"Rank IC = {r:.2f}", theme_qcolor("#2E7D32" if r >= 0.15 else "#C62828"))
         # ★R4-c：视口 = **两轴各自稳健取景**（用户实测："结果图过分的大 / 点挤成一条"）。
         #   旧版把 IS 与 OOS 揉成一个 min/max 同时喂给两轴 —— 只要有一个极端值（小样本下
         #   年化能飙到几百 %），整个画面就被撑到"点挤在一条竖线里、其余全是空白"。
@@ -356,9 +359,9 @@ class HeatmapGrid(QWidget):
     def _cell_color(v: float) -> QColor:
         """照稿：负 ⇒ 灰 #D8DEE8；非负 ⇒ 蓝阶（白蓝 → 深蓝）。"""
         if v != v:
-            return QColor("#FFFFFF")
+            return theme_qcolor("#FFFFFF")
         if v < 0:
-            return QColor("#D8DEE8")
+            return theme_qcolor("#D8DEE8")
         t = min(1.0, float(v) / 0.095)          # 9.5% 打到最深（与稿子 maxV 同量级）
         return QColor(int(round(232 - t * 206)), int(round(240 - t * 126)),
                       int(round(250 - t * 14)))
@@ -380,10 +383,10 @@ class HeatmapGrid(QWidget):
         v = self._vals
         if v is None or not len(self._xv) or not len(self._yv):
             # ★R4-e：**单维 / 未跑**时也必须让这一页看得见原因（用户实测："热力图直接是空的"）
-            p.setPen(QPen(QColor("#3A4250")))
+            p.setPen(QPen(theme_qcolor("#3A4250")))
             p.setFont(ui_painter_font(12, bold=True))
             p.drawText(16, 30, self._notice or "还没有跑出网格 —— 跑完样本内 + 样本外后出图")
-            p.setPen(QPen(QColor("#8A94A6")))
+            p.setPen(QPen(theme_qcolor("#8A94A6")))
             p.setFont(ui_painter_font(11))
             p.drawText(16, 54, "热力图要**两维**参数：把左栏第 2 维也选上参数，再跑一次")
             p.end()
@@ -396,11 +399,11 @@ class HeatmapGrid(QWidget):
                 val = float(v[iy, ix])
                 x, y = L + ix * cell, T + iy * cell
                 if val != val:                                   # 没跑到：白底 + 虚线边
-                    p.setBrush(QBrush(QColor("#FFFFFF")))
-                    p.setPen(QPen(QColor("#E6EAF0"), 1, Qt.PenStyle.DotLine))
+                    p.setBrush(QBrush(theme_qcolor("#FFFFFF")))
+                    p.setPen(QPen(theme_qcolor("#E6EAF0"), 1, Qt.PenStyle.DotLine))
                 else:
                     p.setBrush(QBrush(self._cell_color(val)))
-                    p.setPen(QPen(QColor("#FFFFFF"), 1))
+                    p.setPen(QPen(theme_qcolor("#FFFFFF"), 1))
                 p.drawRoundedRect(int(x), int(y), int(cell - 1), int(cell - 1), 3, 3)
         # ★R4-d：平台改成**逐格描绿边**。旧版画"包围盒"（min/max 的整块矩形）—— 平台格一散开
         #   就把整张图圈住，等于什么也没说（用户实测："挤压在一块 / 看不懂"）；
@@ -417,13 +420,13 @@ class HeatmapGrid(QWidget):
                        key=lambda c: (v[c[1], c[0]] if np.isfinite(v[c[1], c[0]]) else -9e9))
             cx, cy = L + best[0] * cell + cell / 2, T + best[1] * cell + cell / 2
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor("#E65100"), 2.2))
+            p.setPen(QPen(theme_qcolor("#E65100"), 2.2))
             p.drawEllipse(QPointF(cx, cy), cell * 0.42, cell * 0.42)
             self._plate_text(p, cx - cell, cy + cell * 0.42 + 4,
                              f"尖峰 {float(v[best[1], best[0]]):.1%}：邻居全塌 ⇒ 噪声",
-                             QColor("#E65100"))
+                             theme_qcolor("#E65100"))
         # 轴刻度与轴名（★2.26：按格子宽度抽稀，最后一项右对齐，避免被色标截断）
-        p.setPen(QPen(QColor("#8A94A6")))
+        p.setPen(QPen(theme_qcolor("#8A94A6")))
         p.setFont(ui_painter_font(9))
         stride = 1 if cell >= 34 else (2 if cell >= 24 else 3)
         for ix in range(n_x):
@@ -438,7 +441,7 @@ class HeatmapGrid(QWidget):
             if iy % stride == 0 or iy == n_y - 1:
                 p.drawText(int(L - 38), int(T + iy * cell + cell / 2 + 3), 40, 12,
                            int(Qt.AlignmentFlag.AlignRight), f"{self._yv[iy]:g}")
-        p.setPen(QPen(QColor("#616B7A")))
+        p.setPen(QPen(theme_qcolor("#616B7A")))
         p.setFont(ui_painter_font(10))
         p.drawText(int(L + n_x * cell / 2 - 40), self.height() - 18, f"参数 {self._names[0]}")
         p.save()
@@ -453,18 +456,18 @@ class HeatmapGrid(QWidget):
             t = 1 - k / 7.0
             c = self._cell_color(max(0.0, vmax) * t)
             p.setBrush(QBrush(c))
-            p.setPen(QPen(QColor("#E6EAF0")))
+            p.setPen(QPen(theme_qcolor("#E6EAF0")))
             p.drawRect(int(bx), int(T + k * 16), 12, 16)
         # ★R4-d：色标读数**方向**要跟渐变一致 —— 最深蓝在**顶**，最大值就得写在顶上
         #   （旧版把 max 写在底部 ⇒ 用户看到"顶上是深蓝、标的是 1.8%"这种自相矛盾的图）。
-        p.setPen(QPen(QColor("#8A94A6")))
+        p.setPen(QPen(theme_qcolor("#8A94A6")))
         p.drawText(int(bx), int(max(11, T - 6)), "年化%")
         p.drawText(int(bx + 15), int(T + 10), f"{max(0.0, vmax):.1%}")
         p.drawText(int(bx + 15), int(T + 8 * 8 + 4), f"{max(0.0, vmax) / 2:.1%}")
-        p.setBrush(QBrush(QColor("#D8DEE8")))
-        p.setPen(QPen(QColor("#E6EAF0")))
+        p.setBrush(QBrush(theme_qcolor("#D8DEE8")))
+        p.setPen(QPen(theme_qcolor("#E6EAF0")))
         p.drawRect(int(bx), int(T + 8 * 16 + 18), 12, 12)
-        p.setPen(QPen(QColor("#8A94A6")))
+        p.setPen(QPen(theme_qcolor("#8A94A6")))
         p.drawText(int(bx + 15), int(T + 8 * 16 + 28), "亏钱")
         p.end()
 
@@ -477,7 +480,7 @@ class HeatmapGrid(QWidget):
         x = min(max(0.0, float(x)), max(0.0, self.width() - w))
         y = min(max(0.0, float(y)), max(0.0, self.height() - h))
         p.setBrush(QBrush(QColor(255, 255, 255, 235)))
-        p.setPen(QPen(QColor("#E6EAF0")))
+        p.setPen(QPen(theme_qcolor("#E6EAF0")))
         p.drawRoundedRect(QRectF(x, y, w, h), 4, 4)
         p.setPen(QPen(color))
         p.drawText(int(x + 5), int(y + h - 4), text)
@@ -580,7 +583,7 @@ class NeighborhoodBars(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setFont(ui_painter_font(10))
         if not self._rows:
-            p.setPen(QPen(QColor("#8A94A6")))
+            p.setPen(QPen(theme_qcolor("#8A94A6")))
             p.drawText(12, 24, "还没有邻域读数 —— 跑完样本内 + 样本外后出图")
             p.end()
             return
@@ -600,41 +603,41 @@ class NeighborhoodBars(QWidget):
         self._row_h, self._vis = row_h, vis
         # 头两行：口径说明（照稿）
         # ★R4-e：那两行"口径说明"搬到图外说明行；图里只留一条 0 线与数据
-        p.setPen(QPen(QColor("#C9D3E0")))
+        p.setPen(QPen(theme_qcolor("#C9D3E0")))
         p.drawLine(int(X(0)), 18, int(X(0)), int(22 + row_h * vis))
         for i, (lab, mean, worst, is_champ) in enumerate(self._rows[:vis]):
             y = 26 + i * row_h
             top3 = i < 3
             p.setFont(ui_painter_font(11, bold=top3))     # ★R4-e：11px（原 10.5 太小）
-            p.setPen(QPen(QColor("#E65100" if is_champ else "#20242C")))
+            p.setPen(QPen(theme_qcolor("#E65100" if is_champ else "#20242C")))
             p.drawText(int(2), int(y + 15), lab)
             bar_lo, bar_hi = min(0.0, mean), max(0.0, mean)
-            fill = (QColor("#FBE3D6") if is_champ else
-                    QColor("#D6E8FA") if top3 else QColor("#EDF2F8"))
-            edge = (QColor("#E65100") if is_champ else
-                    QColor("#1976D2") if top3 else QColor("#CBD6E4"))
+            fill = (theme_qcolor("#FBE3D6") if is_champ else
+                    theme_qcolor("#D6E8FA") if top3 else theme_qcolor("#EDF2F8"))
+            edge = (theme_qcolor("#E65100") if is_champ else
+                    theme_qcolor("#1976D2") if top3 else theme_qcolor("#CBD6E4"))
             p.setBrush(QBrush(fill))
             p.setPen(QPen(edge))
             p.drawRoundedRect(QRectF(X(bar_lo), y + 5, max(2.0, X(bar_hi) - X(bar_lo)), 13), 3, 3)
             if np.isfinite(worst):
-                p.setPen(QPen(QColor("#C62828" if worst < 0 else "#2E7D32"), 2))
+                p.setPen(QPen(theme_qcolor("#C62828" if worst < 0 else "#2E7D32"), 2))
                 p.drawLine(int(X(worst)), int(y + 3), int(X(worst)), int(y + 20))
             p.setFont(ui_painter_font(10))
-            p.setPen(QPen(QColor("#E65100" if is_champ else "#616B7A")))
+            p.setPen(QPen(theme_qcolor("#E65100" if is_champ else "#616B7A")))
             txt = (f"{mean:.2f} / " + ("—" if not np.isfinite(worst) else f"{worst:.2f}"))
             p.drawText(int(x1 + 6), int(y + 14), txt)
         p.setFont(ui_painter_font(9))
-        p.setPen(QPen(QColor("#8A94A6")))
+        p.setPen(QPen(theme_qcolor("#8A94A6")))
         # 迷你横轴（0 与两端各标一个数 —— 全为负值时"0 在右"才看得懂方向）
         ay = int(34 + row_h * vis)
         p.setFont(ui_painter_font(9))
-        p.setPen(QPen(QColor("#8A94A6")))
+        p.setPen(QPen(theme_qcolor("#8A94A6")))
         for val in {0.0, pos, neg}:
             p.drawText(int(X(val)) - 12, ay, f"{val:.1f}%")
         p.drawText(int(x0), int(min(self.height() - 6, ay + 14)),
                    f"横轴 = 邻域均值（%）· 只显示前 {vis} 名（共 {self._total} 组）")
         if self._hover:
-            p.setPen(QPen(QColor("#3A4250")))
+            p.setPen(QPen(theme_qcolor("#3A4250")))
             p.setFont(ui_painter_font(10, bold=True))
             p.drawText(int(x0), self.height() - 6, self._hover)
         p.end()
@@ -672,7 +675,7 @@ class RollingIC(_NoWheelPlot):
     FOLDS = 12
 
     def __init__(self, parent=None):
-        super().__init__(parent, background="w")
+        super().__init__(parent, background=theme_chart_bg("w"))
         self.hideButtons()
         self.setMouseEnabled(x=False, y=True)
         self.showGrid(x=False, y=True, alpha=0.18)
@@ -681,25 +684,25 @@ class RollingIC(_NoWheelPlot):
         for ax in ("bottom", "left"):
             self.getAxis(ax).setTickFont(ui_font(10))
         self._band = QGraphicsRectItem(QRectF(0, -self.THRESH, 1, 2 * self.THRESH))
-        self._band.setPen(pg.mkPen("#2E7D32", style=Qt.PenStyle.DashLine))
+        self._band.setPen(pg.mkPen(theme_qcolor("#2E7D32"), style=Qt.PenStyle.DashLine))
         self._band.setBrush(pg.mkBrush(46, 125, 50, 16))
         self.addItem(self._band)
         self._hi = pg.InfiniteLine(pos=self.THRESH, angle=0, movable=False,
-                                   pen=pg.mkPen("#2E7D32", style=Qt.PenStyle.DashLine))
+                                   pen=pg.mkPen(theme_qcolor("#2E7D32"), style=Qt.PenStyle.DashLine))
         self._lo = pg.InfiniteLine(pos=-self.THRESH, angle=0, movable=False,
-                                   pen=pg.mkPen("#2E7D32", style=Qt.PenStyle.DashLine))
+                                   pen=pg.mkPen(theme_qcolor("#2E7D32"), style=Qt.PenStyle.DashLine))
         self.addItem(self._hi)
         self.addItem(self._lo)
         self._zero = pg.InfiniteLine(pos=0, angle=0, movable=False,
-                                     pen=pg.mkPen("#C9D3E0", width=1.2))
+                                     pen=pg.mkPen(theme_qcolor("#C9D3E0"), width=1.2))
         self.addItem(self._zero)
-        self._line = pg.PlotDataItem(pen=pg.mkPen("#1976D2", width=2), connect="finite")
+        self._line = pg.PlotDataItem(pen=pg.mkPen(theme_qcolor("#1976D2"), width=2), connect="finite")
         self.addItem(self._line)
         self._dots = pg.ScatterPlotItem(size=7, hoverable=True)
         self._dots.sigHovered.connect(self._on_hover)   # 同上：0.14 只认 `data`
         self.addItem(self._dots)
         self._hover_tip = ""
-        self._tag = pg.TextItem("IC 0.15（弱可用门槛）", color="#2E7D32", anchor=(0, 1))
+        self._tag = pg.TextItem("IC 0.15（弱可用门槛）", color=theme_qcolor("#2E7D32"), anchor=(0, 1))
         self.addItem(self._tag)
 
     def _on_hover(self, *args) -> None:
@@ -730,12 +733,12 @@ class RollingIC(_NoWheelPlot):
         for i, v in enumerate(arr):
             if not np.isfinite(v):
                 pts.append({"pos": (float(i), 0.0), "brush": pg.mkBrush(0, 0, 0, 0),
-                            "pen": pg.mkPen("#9AA5B1", style=Qt.PenStyle.DotLine, width=1),
+                            "pen": pg.mkPen(theme_qcolor("#9AA5B1"), style=Qt.PenStyle.DotLine, width=1),
                             "size": 7, "data": f"第 {i + 1} 折：算不出（该段秩为常数）"})
                 continue
             low = abs(float(v)) < self.THRESH
             pts.append({"pos": (float(i), float(v)),
-                        "brush": pg.mkBrush("#C62828" if low else "#1976D2"),
+                        "brush": pg.mkBrush(theme_qcolor("#C62828") if low else "#1976D2"),
                         "data": f"第 {i + 1} 折：IC {float(v):.2f}"
                                 + ("（低于 0.15 门槛）" if low else "")})
         self._dots.setData(pts)

@@ -21,6 +21,7 @@
 import pyqtgraph as pg
 
 from config import settings
+from ui.theme import is_dark_theme, theme_color, theme_tokens
 
 # 网格线与轴文字的弱化配色（Pokorny 准则：让数据本身成为唯一的视觉焦点）
 GRID_ALPHA = 0.15
@@ -44,17 +45,65 @@ MA_SERIES = (
 )
 BOLL_LINE_COLOR = '#90CAF9'
 
+# 旧浅色字面量 → 主题色翻译（浅色主题恒等；深色/自定义主题自动换到 token）
+_THEME_LEGACY = {
+    "AXIS_PEN_COLOR": "#E0E0E0",
+    "AXIS_TEXT_COLOR": "#9E9E9E",
+    "TITLE_COLOR": "#424242",
+    "CROSSHAIR_COLOR": "#9E9E9E",
+    "DEFAULT_OVERLAY_COLOR": "#0D47A1",
+}
 
-def style_axis(plot_item, axis_name: str, pen_color: str = AXIS_PEN_COLOR,
-               text_color: str = AXIS_TEXT_COLOR):
+
+def chart_background() -> str:
+    """图表画布底色：浅色沿用白底；深色/自定义主题取当前 token.bg。"""
+    if is_dark_theme():
+        return theme_tokens().bg
+    return LIGHT_BACKGROUND
+
+
+def theme_chart_bg(background=None) -> str:
+    """把调用方传入的背景（'w'/白/None/自定义色）解析成当前主题下的实际颜色。"""
+    raw = background
+    if raw is None:
+        raw = "w"
+    if isinstance(raw, str) and raw.strip().lower() in ("w", "#FFFFFF", "#FFF", "white"):
+        if is_dark_theme():
+            return theme_tokens().bg
+        return "w"
+    if isinstance(raw, str):
+        return theme_color(raw)
+    return raw
+
+
+def apply_theme_palette() -> None:
+    """按当前主题刷新模块级图表配色常量（启动与主题切换时由 theme_runtime 调用）。"""
+    global AXIS_PEN_COLOR, AXIS_TEXT_COLOR, TITLE_COLOR, CROSSHAIR_COLOR
+    global DEFAULT_OVERLAY_COLOR
+    for name, legacy in _THEME_LEGACY.items():
+        globals()[name] = theme_color(legacy)
+
+
+def apply_pyqtgraph_config() -> None:
+    """同步 pyqtgraph 全局默认前后景（新建绘图项不显式设色时的兜底）。"""
+    try:
+        pg.setConfigOption('background', chart_background())
+        pg.setConfigOption('foreground', AXIS_TEXT_COLOR)
+        pg.setConfigOptions(antialias=True)
+    except Exception:  # noqa: BLE001 —— 不影响业务
+        pass
+
+
+def style_axis(plot_item, axis_name: str, pen_color: str | None = None,
+               text_color: str | None = None):
     """把某一根轴收拾成 Pokorny 风格（**唯一来源**，v6.3/P2 抽出）。
 
     ⚠ 图表宿主「换轴」后（如切换 `pg.DateAxisItem`）**必须**重新调用本函数 ——
     新轴会退回 Qt 默认的黑色粗线外观，与其它轴不一致（§10-9 同类问题）。
     """
     axis = plot_item.getAxis(axis_name)
-    axis.setPen(pg.mkPen(color=pen_color, width=1))
-    axis.setTextPen(pg.mkPen(color=text_color))
+    axis.setPen(pg.mkPen(color=pen_color or AXIS_PEN_COLOR, width=1))
+    axis.setTextPen(pg.mkPen(color=text_color or AXIS_TEXT_COLOR))
     return axis
 
 
@@ -130,12 +179,17 @@ def apply_pokorny_style(chart, title: str = "", background='w',
     :param margins:    ViewBox 内边距；传 0 表示不设置
     """
     if background and hasattr(chart, 'setBackground'):
-        chart.setBackground(background)
-    if title:
-        chart.setTitle(title, color=TITLE_COLOR, size="11pt", bold=True)
-
+        chart.setBackground(theme_chart_bg(background))
     # PlotWidget 需要下沉一层拿 PlotItem；PlotItem 本身就是目标
     plot_item = chart.getPlotItem() if hasattr(chart, 'getPlotItem') else chart
+    if title:
+        try:
+            plot_item._jian_title = title
+            plot_item._jian_title_kwargs = {"size": "11pt", "bold": True}
+        except Exception:  # noqa: BLE001
+            pass
+        chart.setTitle(title, color=TITLE_COLOR, size="11pt", bold=True)
+
     plot_item.hideAxis('top')
     plot_item.hideAxis('right')
     chart.showGrid(x=True, y=True, alpha=grid_alpha)
@@ -245,7 +299,7 @@ def _visible(fg_lum: float, bg_lum: float) -> bool:
             and contrast_ratio(fg_lum, bg_lum) >= MIN_CONTRAST_RATIO)
 
 
-def ensure_contrast(color: str, background: str = LIGHT_BACKGROUND) -> str:
+def ensure_contrast(color: str, background: str | None = None) -> str:
     """保证叠层颜色相对图表背景有足够对比度；不足时**保留色相**地压暗/提亮。
 
     【为什么需要】通达信公式是为**黑底**写的，天然爱用 `COLORWHITE` / `COLORYELLOW`；
@@ -257,6 +311,8 @@ def ensure_contrast(color: str, background: str = LIGHT_BACKGROUND) -> str:
     """
     if not color:
         return DEFAULT_OVERLAY_COLOR
+    if background is None:
+        background = chart_background()
     bg_lum = luminance(background)
     if _visible(luminance(color), bg_lum):
         return color
@@ -278,11 +334,11 @@ FILL_ALPHA_ON = 36        # 选中：略深一档（"哪条被选中"仍要一�
 
 
 def annotation_fill(color: str, selected: bool = False,
-                    background: str = LIGHT_BACKGROUND) -> tuple:
+                    background: str | None = None) -> tuple:
     """画线填充的**唯一配色口径**（价格带 / 时间区间 / 平行通道 / 回归通道全走这里）。
 
     :return: `(r, g, b, alpha)` —— 调用方用 `pg.mkColor(tuple)` 转 QBrush。
-    ⚠ **将来适配深色/系统主题时只改本函数**（按 `background` 亮度调色相与 alpha），
+    ⚠ 主题切换后按 `background`（当前图表底色）自适应对比度，
     `annotation_items` 的区间带与填充带都已收敛到这里 —— **别再各处自调透明度**。
     """
     if not color:
@@ -290,3 +346,56 @@ def annotation_fill(color: str, selected: bool = False,
     rgb = _to_rgb(ensure_contrast(color, background))
     alpha = FILL_ALPHA_ON if selected else FILL_ALPHA
     return (rgb[0], rgb[1], rgb[2], int(alpha))
+
+
+# ==========================================
+# 主题切换：对已建图表做一次就地重着色（不重建页面）
+# ==========================================
+def _restyle_plot_item(plot_item, bg: str) -> None:
+    if plot_item is None:
+        return
+    try:
+        plot_item.hideAxis('top')
+        plot_item.hideAxis('right')
+        for axis_name in ('left', 'bottom'):
+            style_axis(plot_item, axis_name)
+        vb = plot_item.getViewBox()
+        if vb is not None and hasattr(vb, 'setBackgroundColor'):
+            vb.setBackgroundColor(bg)
+        title = getattr(plot_item, '_jian_title', '')
+        if title:
+            plot_item.setTitle(title, color=TITLE_COLOR,
+                               size="11pt", bold=True)
+    except Exception:  # noqa: BLE001 —— 单个图表失败不影响其它图表
+        pass
+
+
+def refresh_charts_in_app(app) -> None:
+    """主题切换后刷新应用内全部 pyqtgraph 图表（背景 / 轴 / 标题 / 网格刻度色）。"""
+    if app is None:
+        return
+    bg = chart_background()
+    try:
+        widgets = list(app.allWidgets())
+    except Exception:  # noqa: BLE001
+        return
+    seen_plots = set()
+    for w in widgets:
+        try:
+            if isinstance(w, pg.PlotWidget):
+                w.setBackground(bg)
+                item = w.getPlotItem()
+                _restyle_plot_item(item, bg)
+                seen_plots.add(id(item))
+            elif isinstance(w, pg.GraphicsLayoutWidget):
+                w.setBackground(bg)
+                try:
+                    scene_items = list(w.scene().items())
+                except Exception:  # noqa: BLE001
+                    scene_items = []
+                for it in scene_items:
+                    if isinstance(it, pg.PlotItem) and id(it) not in seen_plots:
+                        seen_plots.add(id(it))
+                        _restyle_plot_item(it, bg)
+        except Exception:  # noqa: BLE001
+            continue

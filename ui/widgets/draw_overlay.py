@@ -28,7 +28,7 @@ from pyqtgraph import QtCore, QtGui
 
 from ui.widgets.chart_pane import ChartPane
 from ui.widgets.chart_style import (
-    DEFAULT_OVERLAY_COLOR, LIGHT_BACKGROUND, ensure_contrast,
+    DEFAULT_OVERLAY_COLOR, LIGHT_BACKGROUND, chart_background, ensure_contrast,
 )
 
 # DRAWICON 图标号 → pyqtgraph 符号（一期常用子集；未收录的一律默认菱形 + tooltip 提示）
@@ -131,10 +131,10 @@ class OverlayPainter:
     :param background:  图表背景色，用于对比度守卫（默认白底）
     """
 
-    def __init__(self, pane, bars_x, *, background: str = LIGHT_BACKGROUND):
+    def __init__(self, pane, bars_x, *, background: str | None = None):
         self._pane = ChartPane.wrap(pane)
         self._x = np.asarray(bars_x, dtype=float)
-        self._background = background or LIGHT_BACKGROUND
+        self._background = background or chart_background()
         self._items: list = []
 
     # ---------------- 查询 ----------------
@@ -162,7 +162,8 @@ class OverlayPainter:
 
     # ---------------- 内部 ----------------
     def _color(self, data) -> str:
-        return ensure_contrast(data.color or DEFAULT_OVERLAY_COLOR, self._background)
+        bg = self._background or chart_background()
+        return ensure_contrast(data.color or DEFAULT_OVERLAY_COLOR, bg)
 
     def _render_one(self, data):
         if data.kind == 'line':

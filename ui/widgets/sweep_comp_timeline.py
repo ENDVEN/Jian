@@ -14,6 +14,7 @@ from PyQt6.QtGui import QBrush, QColor, QPainter, QPen
 from PyQt6.QtWidgets import QScrollArea, QWidget
 
 from ui.widgets.styles import ui_font
+from ui.theme import qcolor as theme_qcolor
 
 IS_COLOR = "#2856d8"
 OOS_COLOR = "#b46a1f"
@@ -90,9 +91,9 @@ class _CompositionCanvas(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         w, h = self.width(), self.height()
-        p.fillRect(0, 0, w, h, QColor("#ffffff"))
+        p.fillRect(0, 0, w, h, theme_qcolor("#ffffff"))
         if not self._rows:
-            p.setPen(QPen(QColor("#8a94a6")))
+            p.setPen(QPen(theme_qcolor("#8a94a6")))
             p.setFont(ui_font(12))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
                        "组合没有成分，或本机还没有成分日线数据")
@@ -111,9 +112,9 @@ class _CompositionCanvas(QWidget):
                 x = self._x_of(day)
                 if x < x_left - 1 or x > x_right + 1:
                     continue
-                p.setPen(QPen(QColor("#9aa4b0")))
+                p.setPen(QPen(theme_qcolor("#9aa4b0")))
                 p.drawText(QRectF(x - 26, 4, 52, 18), int(Qt.AlignmentFlag.AlignCenter), str(yr))
-        p.setPen(QPen(QColor("#eef1f5"), 1))
+        p.setPen(QPen(theme_qcolor("#eef1f5"), 1))
         p.drawLine(0, HEAD_H - 1, w, HEAD_H - 1)
         # 行
         sel = self._selection
@@ -121,8 +122,8 @@ class _CompositionCanvas(QWidget):
             y = HEAD_H + i * ROW_H
             selected = self._selected == row.get("symbol")
             if selected:
-                p.fillRect(QRectF(0, y, w, ROW_H), QColor("#f3f7ff"))
-                p.fillRect(QRectF(0, y, 3, ROW_H), QColor(IS_COLOR))
+                p.fillRect(QRectF(0, y, w, ROW_H), theme_qcolor("#f3f7ff"))
+                p.fillRect(QRectF(0, y, 3, ROW_H), theme_qcolor(IS_COLOR))
             # 标签列（先算徽标宽度，再决定名字可用宽度，避免重叠）
             miss_is = int(row.get("missing_is") or 0)
             miss_oos = int(row.get("missing_oos") or 0)
@@ -134,36 +135,36 @@ class _CompositionCanvas(QWidget):
                 p.setFont(ui_font(9, bold=True))
                 bw = p.fontMetrics().horizontalAdvance(badge) + 10
             p.setFont(ui_font(12, bold=True))
-            p.setPen(QPen(QColor(IS_COLOR if selected else "#2c3a4d")))
+            p.setPen(QPen(theme_qcolor(IS_COLOR if selected else "#2c3a4d")))
             name = str(row.get("name") or row.get("symbol") or "")
             name_w = max(40.0, LEFT_W - 68 - (bw + 6 if badge else 0))
             p.drawText(QRectF(10, y + 4, name_w, 18),
                        int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                        p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(name_w)))
             p.setFont(ui_font(11, bold=True))
-            p.setPen(QPen(QColor("#334052")))
+            p.setPen(QPen(theme_qcolor("#334052")))
             p.drawText(QRectF(LEFT_W - 60, y + 4, 50, 18),
                        int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
                        f"{float(row.get('weight') or 0):g}%")
             if badge:
                 bx = max(10.0, LEFT_W - 60 - bw - 6)
                 p.setFont(ui_font(9, bold=True))
-                p.setPen(QPen(QColor("#ecc9c5"), 1))
-                p.setBrush(QColor("#fbefed"))
+                p.setPen(QPen(theme_qcolor("#ecc9c5"), 1))
+                p.setBrush(theme_qcolor("#fbefed"))
                 p.drawRoundedRect(QRectF(bx, y + 6, bw, 15), 7, 7)
-                p.setPen(QPen(QColor("#9a3f37")))
+                p.setPen(QPen(theme_qcolor("#9a3f37")))
                 p.drawText(QRectF(bx, y + 6, bw, 15), int(Qt.AlignmentFlag.AlignCenter), badge)
                 p.setBrush(Qt.BrushStyle.NoBrush)
             p.setFont(ui_font(10))
-            p.setPen(QPen(QColor("#8d99a6")))
+            p.setPen(QPen(theme_qcolor("#8d99a6")))
             sub = f"{row.get('symbol')} · {row.get('start') or '无数据'} ~ {row.get('end') or '无数据'}"
             p.drawText(QRectF(10, y + 22, LEFT_W - 18, 16),
                        int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                        p.fontMetrics().elidedText(sub, Qt.TextElideMode.ElideRight, LEFT_W - 22))
             # 轨道
             track = QRectF(LEFT_W, y + 6, max(20.0, x_right - x_left), 32)
-            p.setPen(QPen(QColor("#eef1f5"), 1))
-            p.setBrush(QColor("#f8fafc"))
+            p.setPen(QPen(theme_qcolor("#eef1f5"), 1))
+            p.setBrush(theme_qcolor("#f8fafc"))
             p.drawRoundedRect(track, 6, 6)
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.save()
@@ -174,7 +175,7 @@ class _CompositionCanvas(QWidget):
                 for yr in range(y0 + 1, y1 + 1):
                     gx = self._x_of(f"{yr}-01-01")
                     if track.left() <= gx <= track.right():
-                        p.setPen(QPen(QColor("#e8ecf2"), 1))
+                        p.setPen(QPen(theme_qcolor("#e8ecf2"), 1))
                         p.drawLine(int(gx), int(track.top()), int(gx), int(track.bottom()))
             # 样本内/外竖带
             if sel:
@@ -185,7 +186,7 @@ class _CompositionCanvas(QWidget):
                     xa, xb = self._x_of(a), self._x_of(b)
                     if xb < xa:
                         xa, xb = xb, xa
-                    tint = QColor(color)
+                    tint = theme_qcolor(color)
                     tint.setAlpha(alpha)
                     p.fillRect(QRectF(xa, track.top(), max(1.0, xb - xa), track.height()), tint)
             # 覆盖条
@@ -194,20 +195,20 @@ class _CompositionCanvas(QWidget):
                 xa, xb = self._x_of(start), self._x_of(end)
                 bar = QRectF(xa, track.top() + 8, max(2.0, xb - xa), 14)
                 p.setPen(QPen(QColor(40, 86, 216, 50), 1))
-                p.setBrush(QColor("#9fb5e8"))
+                p.setBrush(theme_qcolor("#9fb5e8"))
                 p.drawRoundedRect(bar, 4, 4)
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 # 成分自身缺口（红条）
                 for ga, gb in row.get("gaps") or ():
                     gx0, gx1 = self._x_of(ga), self._x_of(gb)
-                    p.setPen(QPen(QColor("#e0a39a"), 1))
-                    p.setBrush(QColor("#e58a7d"))
+                    p.setPen(QPen(theme_qcolor("#e0a39a"), 1))
+                    p.setBrush(theme_qcolor("#e58a7d"))
                     p.drawRoundedRect(QRectF(gx0, track.top() + 8,
                                              max(2.0, gx1 - gx0), 14), 4, 4)
                     p.setBrush(Qt.BrushStyle.NoBrush)
             else:
                 p.setFont(ui_font(10))
-                p.setPen(QPen(QColor("#9aa4b0")))
+                p.setPen(QPen(theme_qcolor("#9aa4b0")))
                 p.drawText(track, int(Qt.AlignmentFlag.AlignCenter), "本机无日线")
             # 区间内缺失（红斜纹）
             for ra, rb in (row.get("missing_ranges_is") or []) + \
@@ -218,15 +219,15 @@ class _CompositionCanvas(QWidget):
                 p.drawRect(QRectF(gx0, track.top() + 6, max(2.0, gx1 - gx0), 18))
                 p.setBrush(Qt.BrushStyle.NoBrush)
             p.restore()
-            p.setPen(QPen(QColor("#f0f2f6"), 1))
+            p.setPen(QPen(theme_qcolor("#f0f2f6"), 1))
             p.drawLine(0, y + ROW_H - 1, w, y + ROW_H - 1)
         # 调仓事件行
         ey = HEAD_H + len(self._rows) * ROW_H
-        p.fillRect(QRectF(0, ey, w, EVENT_H), QColor("#fcfdff"))
-        p.setPen(QPen(QColor("#f0f2f6"), 1))
+        p.fillRect(QRectF(0, ey, w, EVENT_H), theme_qcolor("#fcfdff"))
+        p.setPen(QPen(theme_qcolor("#f0f2f6"), 1))
         p.drawLine(0, ey, w, ey)
         p.setFont(ui_font(11))
-        p.setPen(QPen(QColor("#7a8596")))
+        p.setPen(QPen(theme_qcolor("#7a8596")))
         p.drawText(QRectF(10, ey, LEFT_W - 14, EVENT_H),
                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                    "调仓事件（有完整日期）")
@@ -236,10 +237,10 @@ class _CompositionCanvas(QWidget):
                 if not day:
                     continue
                 x = self._x_of(day)
-                p.setPen(QPen(QColor("#c7d3e6"), 1, Qt.PenStyle.DashLine))
+                p.setPen(QPen(theme_qcolor("#c7d3e6"), 1, Qt.PenStyle.DashLine))
                 p.drawLine(int(x), ey + 4, int(x), ey + EVENT_H - 6)
-                p.setPen(QPen(QColor("#ffffff"), 1))
-                p.setBrush(QColor(IS_COLOR))
+                p.setPen(QPen(theme_qcolor("#ffffff"), 1))
+                p.setBrush(theme_qcolor(IS_COLOR))
                 cx, cy = x, ey + EVENT_H / 2
                 p.drawPolygon([QPointF(cx, cy - 5), QPointF(cx + 5, cy),
                                QPointF(cx, cy + 5), QPointF(cx - 5, cy)])

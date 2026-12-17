@@ -37,6 +37,7 @@ from PyQt6.QtCore import Qt
 from data.annotations import (AUTO_TEXT_KINDS, DEFAULT_COLOR, KIND_LABELS, PERIOD_DAILY,
                               AnnotationStore, DateAxis, initial_text, make_annotation,
                               price_text, requires_text)
+from ui.theme import theme_color
 from ui.widgets import annotation_shapes as shapes
 from ui.widgets.annotation_draw_session import DrawSession
 # 绘制常量真源在 `annotation_items`（v6.29 搬家）。★1.59/§7-B14：曾为兼容再导出的
@@ -513,14 +514,15 @@ class AnnotationLayer:
         return None if position is None else float(position)
 
     def _pen(self, color: str, selected: bool = False, dashed: bool = False):
-        return pg.mkPen(color=SELECTED_COLOR if selected else (color or DEFAULT_COLOR),
+        raw = SELECTED_COLOR if selected else (color or DEFAULT_COLOR)
+        return pg.mkPen(color=theme_color(raw),
                         width=SELECTED_WIDTH if selected else LINE_WIDTH,
                         style=pg.QtCore.Qt.PenStyle.DashLine if dashed
                         else pg.QtCore.Qt.PenStyle.SolidLine)
 
     def _preview_pen(self, color: str, selected: bool = False, dashed: bool = False):
         """预览专用笔：**一律虚线**（"这条还没落地"，与已存标注一眼可分）。"""
-        return pg.mkPen(color or PREVIEW_COLOR, width=LINE_WIDTH,
+        return pg.mkPen(theme_color(color or PREVIEW_COLOR), width=LINE_WIDTH,
                         style=pg.QtCore.Qt.PenStyle.DashLine)
 
     def _ctx(self, item: dict, *, preview: bool = False) -> "shapes.DrawCtx | None":

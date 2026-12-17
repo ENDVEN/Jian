@@ -14,6 +14,7 @@ delegate 只管画，页面只管填 —— 这样"行显示什么"是可断言�
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QColor, QFont, QFontMetrics
 from PyQt6.QtWidgets import QApplication, QStyle, QStyledItemDelegate
+from ui.theme import qcolor as theme_qcolor
 
 ROLE_SYMBOL = Qt.ItemDataRole.UserRole          # ⚠ 契约：既有代码靠它取代码
 ROLE_CHANGE_TEXT = Qt.ItemDataRole.UserRole + 1  # 涨跌文本（"+1.23%" / "—"）
@@ -90,7 +91,7 @@ class WatchRowDelegate(QStyledItemDelegate):
             change_rect = option.rect.adjusted(
                 option.rect.width() - PADDING - CHANGE_COLUMN_WIDTH, 0,
                 -PADDING, 0)
-            painter.setPen(QColor(DIR_COLORS.get(direction, UNKNOWN_COLOR)))
+            painter.setPen(theme_qcolor(DIR_COLORS.get(direction, UNKNOWN_COLOR)))
             font = QFont(option.font)
             font.setBold(direction in DIR_COLORS)
             painter.setFont(font)
@@ -103,7 +104,7 @@ class WatchRowDelegate(QStyledItemDelegate):
             symbol_rect = option.rect.adjusted(
                 max(option.rect.left(), right - SYMBOL_COLUMN_WIDTH - 8), 0, 0, 0)
             symbol_rect.setRight(right - 8)
-            painter.setPen(QColor(SYMBOL_COLOR))
+            painter.setPen(theme_qcolor(SYMBOL_COLOR))
             font = QFont(option.font)
             font.setBold(False)
             font.setPointSizeF(max(7.5, option.font.pointSizeF() - 1.1))
@@ -117,7 +118,7 @@ class WatchRowDelegate(QStyledItemDelegate):
         if self._sort_mode:
             handle_rect = option.rect.adjusted(0, 0, 0, 0)
             handle_rect.setRight(option.rect.left() + HANDLE_WIDTH)
-            painter.setPen(QColor(HANDLE_COLOR))
+            painter.setPen(theme_qcolor(HANDLE_COLOR))
             font = QFont(option.font)
             font.setBold(True)
             painter.setFont(font)
@@ -128,7 +129,7 @@ class WatchRowDelegate(QStyledItemDelegate):
         # ③ 左侧：名称（放不下就省略号 —— 绝不把文字压到和代码叠在一起）
         name_rect = option.rect.adjusted(name_left, 0, 0, 0)
         name_rect.setRight(max(name_rect.left() + 20, right - 6))
-        painter.setPen(QColor(NAME_COLOR_SELECTED if selected else NAME_COLOR))
+        painter.setPen(theme_qcolor(NAME_COLOR_SELECTED if selected else NAME_COLOR))
         font = QFont(option.font)
         font.setBold(selected)
         painter.setFont(font)

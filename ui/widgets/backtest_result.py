@@ -33,6 +33,8 @@ from ui.widgets.chart_style import (apply_pokorny_style, plot_benchmark_curve,
                                     plot_equity_curve)
 from ui.widgets.custom_widgets import CandlestickItem, ui_painter_font
 from ui.widgets.draw_overlay import OverlayPainter, overlay_extent, slice_draws
+from ui.theme import theme_color
+from ui.theme import qcolor as theme_qcolor
 
 PLACEHOLDER = "-"
 MARKER_MARGIN = 0.03     # 买卖三角/菱形相对当根最低/最高价的偏移（防压住影线）
@@ -155,7 +157,7 @@ class BacktestResultArea(QWidget):
         self._style_chart(self.equity_chart)
         # 空态先给一句话，别让用户对着一块"默认 0~1 坐标轴"发懵（渲染时会被清掉）
         self.equity_chart.getPlotItem().setTitle(
-            "回测后在这里看净值曲线", color="#9AA3B2", size="11pt")
+            "回测后在这里看净值曲线", color=theme_qcolor("#9AA3B2"), size="11pt")
         self.tabs.addTab(self.equity_chart, "📈 净值曲线")
 
         self.kline_chart = pg.PlotWidget()
@@ -257,7 +259,7 @@ class BacktestResultArea(QWidget):
         if not snapshots:
             self.compare_chart.getPlotItem().setTitle(
                 "暂无该标的的归档结果：选用策略并完成回测后会自动出现在这里",
-                color="#9AA3B2", size="10pt")
+                color=theme_qcolor("#9AA3B2"), size="10pt")
             return
         names = [str(s["strategy"].get("name", "?"))[:12] for s in snapshots]
         cums = [float(s["metrics"].get("cumulative_return", 0.0)) for s in snapshots]
@@ -269,7 +271,7 @@ class BacktestResultArea(QWidget):
         self.compare_chart.addItem(
             pg.BarGraphItem(x=x, height=cums, width=0.6, brushes=brushes, pens=pens))
         self.compare_chart.addLine(
-            y=0, pen=pg.mkPen(color='#C3CAD6', style=Qt.PenStyle.DashLine))
+            y=0, pen=pg.mkPen(color=theme_qcolor("#C3CAD6"), style=Qt.PenStyle.DashLine))
         axis = self.compare_chart.getAxis('bottom')
         axis.setTicks([[(i, one_name) for i, one_name in enumerate(names)]])
 
@@ -292,7 +294,7 @@ class BacktestResultArea(QWidget):
         self._equity_state = None
         if result.equity.empty:
             self.equity_chart.getPlotItem().setTitle(
-                "本次回测没有净值序列（一笔成交都没有）", color="#9AA3B2", size="11pt")
+                "本次回测没有净值序列（一笔成交都没有）", color=theme_qcolor("#9AA3B2"), size="11pt")
             return
         self.equity_chart.getPlotItem().setTitle("")   # 有数据就撤掉空态提示
         eq = result.equity
@@ -308,7 +310,7 @@ class BacktestResultArea(QWidget):
         # 净值曲线基准线 = 1.0（归一化起点），绘制统一走 chart_style（v5.12 · §9-O7）
         plot_equity_curve(self.equity_chart, eq['equity'], fill_base=1.0, width=2)
         self.equity_chart.addLine(
-            y=1.0, pen=pg.mkPen(color='#BDBDBD', style=Qt.PenStyle.DashLine))
+            y=1.0, pen=pg.mkPen(color=theme_qcolor("#BDBDBD"), style=Qt.PenStyle.DashLine))
         # §7-A4：历史存档回放的净值序列带 buy_at / sell_at（成交日**净值**）⇒
         # 买卖点直接落在净值曲线上（不用成交价 —— 与净值不同量纲，画上去会跑出坐标轴）。
         for col, symbol, color in (("buy_at", 't', settings.COLOR_PROFIT),
@@ -344,12 +346,12 @@ class BacktestResultArea(QWidget):
                 if col in (6, 7):
                     item_color = (settings.COLOR_PROFIT_TEXT if t.pnl > 0
                                   else settings.COLOR_LOSS_TEXT)
-                    item.setForeground(QColor(item_color))
+                    item.setForeground(theme_qcolor(item_color))
                     item.setFont(ui_painter_font(10, bold=True))
                 if col == 8:
                     item_color = EXIT_REASON_COLORS.get(
                         getattr(t, 'exit_reason', 'signal'), "#212121")
-                    item.setForeground(QColor(item_color))
+                    item.setForeground(theme_qcolor(item_color))
                     item.setToolTip(f"离场来源：{reason}")
                 item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
                 self.trades_table.setItem(row, col, item)
@@ -368,7 +370,7 @@ class BacktestResultArea(QWidget):
         if df is None or df.empty or not result.trades:
             self._kline_hint_text = hint or "请回测后查看买卖点标注"
             self.kline_chart.getPlotItem().setTitle(
-                self._kline_hint_text, color="#9AA3B2", size="11pt")
+                self._kline_hint_text, color=theme_qcolor("#9AA3B2"), size="11pt")
             return
         data = df.copy()
         data['date'] = pd.to_datetime(data['date'])

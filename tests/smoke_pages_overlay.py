@@ -9554,7 +9554,9 @@ try:
     check("★ S2-0：**注册表加一行 ⇒ 页面自动多一行**（这才是「预留接口」；S2-1…S2-7 全靠它）",
           _n73b == _n73 + 1 and _view73.count_rows('download') == _n73)
     check("★ S2-0：左列表分组 = 注册表分组（视图不另造一份清单）",
-          len(_view73._btns) == len(_sr73.groups()) and _view73.count_rows('appearance') == 1)
+          len(_view73._btns) == len(_sr73.groups())
+          and _view73.count_rows('appearance') == len(_sr73.items('appearance'))
+          and _view73.count_rows('appearance') >= 2)
     check("★ S2-0：还没接的分组显示「哪一步接进来」，**不放假控件**",
           all(g.todo for g in _g73 if not _sr73.items(g.gid)))
     from core.preferences import UI_SCALE_OPTIONS as _SCALE_OPTS73  # noqa: E402
