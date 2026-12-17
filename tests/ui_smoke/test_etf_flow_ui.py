@@ -675,7 +675,9 @@ class TestEtfFlowUI(unittest.TestCase):
         v2.deleteLater()
 
     def test_trading_system_single_subpage_hides_tabbar(self):
-        v = TradingSystemView(None)
+        # ★2.43：默认已有两个子分类（国家队跟踪 + 指数估值），单子页隐藏页签栏用显式单页验证
+        v = TradingSystemView(None, subpages=[
+            ("etf_flow", "国家队跟踪", lambda: QWidget())])
         self.assertEqual(v.tabs.count(), 1)
         self.assertEqual(v.current_subpage_id(), "etf_flow")
         self.assertTrue(v.tabs.tabBar().isHidden())

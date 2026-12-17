@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 __all__ = ['ZoneSchema', 'SCHEMA', 'DAILY', 'ETF_DAILY', 'FUTURES_DAILY',
+           'ETF_SHARE_DAILY', 'INDEX_VALUATION',
            'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
 
 
@@ -67,11 +68,22 @@ ETF_SHARE_DAILY = ZoneSchema(
     optional=('nav', 'nav_source', 'shares_source', 'fetched_at'),
 )
 
+# ★2.43 / INDEX-VALUATION：指数估值快照（单文件 snapshot.parquet；非时序，按 code 识别）
+INDEX_VALUATION = ZoneSchema(
+    zone='index_valuation',
+    required=('code',),
+    optional=('name', 'kind', 'category_keys', 'recommand',
+              'pe', 'pe_pct', 'pb', 'pb_pct', 'xilv', 'xilv_pct', 'roe', 'ytd',
+              'insufficient', 'start_date', 'stale', 'update_time',
+              'not_applicable', 'desc', 'source', 'fetched_at'),
+)
+
 SCHEMA = {
     'kline_daily': DAILY,
     'etf_daily': ETF_DAILY,
     'etf_share_daily': ETF_SHARE_DAILY,
     'futures_daily': FUTURES_DAILY,
+    'index_valuation': INDEX_VALUATION,
     # 指数日线：无 `amount`（实测 29 个文件都没有）⇒ 显式登记为 optional，不许当 required
     'index_daily': ZoneSchema('index_daily', DAILY.required, ('amount',)),
     # 分钟线：实测"只有 6 列、无 symbol" ⇒ 这两样在合约里都是 optional（require 就会砍坏数据）

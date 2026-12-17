@@ -56,6 +56,8 @@ class BacktestModule(QWidget):
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
+        # ★2.43：隐藏 QTabBar 顶部基线（否则整条页签上方多一条像方框顶边的细线）
+        self.tabs.tabBar().setDrawBase(False)
         self.tabs.setStyleSheet(_TAB_QSS)
         self.tabs.addTab(self.single_view, "📈 单股回测")
         self.tabs.addTab(self.page_sweep, "🧪 参数研究")

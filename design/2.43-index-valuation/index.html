@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>设计样式稿 · 指数估值（交易系统子分类）</title>
+<style>
+:root {
+  --bg: #EEF2F7;
+  --surface: #FFFFFF;
+  --surface2: #F5F8FC;
+  --border: #D5DEEB;
+  --border-soft: #E8EDF5;
+  --text: #0B1220;
+  --text2: #2F3B4D;
+  --muted: #4B5A70;
+  --faint: #5F6F84;
+  --accent: #24458A;
+  --accent-hover: #1B3670;
+  --accent-soft: #E5ECF8;
+  --accent-border: #AFC2E4;
+  --on-accent: #FFFFFF;
+  --positive: #0B6B4B;
+  --negative: #B42318;
+  --warning: #8A5300;
+  --table-head: #F3F6FB;
+  --row-hover: #F4F8FE;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 4px 14px rgba(16, 24, 40, .04);
+  --lv-extlow: #0B6B4B;
+  --lv-low: #0E7490;
+  --lv-mid: #24458A;
+  --lv-high: #A9540B;
+  --lv-exthigh: #B42318;
+  --heat-extlow: rgba(11, 107, 75, .085);
+  --heat-low: rgba(14, 116, 144, .050);
+  --heat-mid: rgba(36, 69, 138, .040);
+  --heat-high: rgba(169, 84, 11, .070);
+  --heat-exthigh: rgba(180, 35, 24, .080);
+  --soft-extlow: rgba(11, 107, 75, .11);
+  --soft-low: rgba(14, 116, 144, .10);
+  --soft-mid: rgba(36, 69, 138, .10);
+  --soft-high: rgba(169, 84, 11, .12);
+  --soft-exthigh: rgba(180, 35, 24, .12);
+  --soft-na: rgba(95, 111, 132, .10);
+}
+html[data-theme="dark"] {
+  --bg: #0B1017;
+  --surface: #121A24;
+  --surface2: #182230;
+  --border: #2A384A;
+  --border-soft: #1F2B3B;
+  --text: #F1F5FA;
+  --text2: #C3CEDD;
+  --muted: #96A4B8;
+  --faint: #8493A8;
+  --accent: #93ADE8;
+  --accent-hover: #ADC2F0;
+  --accent-soft: rgba(147, 173, 232, .16);
+  --accent-border: rgba(147, 173, 232, .40);
+  --on-accent: #0B1017;
+  --positive: #5FD0A6;
+  --negative: #F08A84;
+  --warning: #E0B85F;
+  --table-head: #182230;
+  --row-hover: #1B2737;
+  --shadow: 0 1px 0 rgba(255, 255, 255, .02);
+  --lv-extlow: #5FD0A6;
+  --lv-low: #67C7D1;
+  --lv-mid: #93ADE8;
+  --lv-high: #E0B85F;
+  --lv-exthigh: #F08A84;
+  --heat-extlow: rgba(95, 208, 166, .085);
+  --heat-low: rgba(103, 199, 209, .050);
+  --heat-mid: rgba(147, 173, 232, .045);
+  --heat-high: rgba(224, 184, 95, .070);
+  --heat-exthigh: rgba(240, 138, 132, .085);
+  --soft-extlow: rgba(95, 208, 166, .16);
+  --soft-low: rgba(103, 199, 209, .13);
+  --soft-mid: rgba(147, 173, 232, .15);
+  --soft-high: rgba(224, 184, 95, .16);
+  --soft-exthigh: rgba(240, 138, 132, .16);
+  --soft-na: rgba(150, 164, 184, .14);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  transition: background .18s ease, color .18s ease;
+}
+button, input { font-family: inherit; }
+button { cursor: pointer; }
+
+/* 设计样式稿预览条（不属于 Qt 页面） */
+.preview-bar {
+  height: 36px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 28px;
+  font-size: 11.5px; color: var(--faint);
+}
+.preview-bar b { color: var(--muted); font-weight: 600; }
+.preview-bar .preview-actions { display: flex; align-items: center; gap: 10px; }
+.preview-toggle {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text2);
+  border-radius: 7px; padding: 4px 10px; font-size: 11.5px; font-weight: 600;
+}
+.preview-toggle:hover { border-color: var(--accent-border); color: var(--accent); }
+
+.app { max-width: 1440px; margin: 0 auto; padding: 0 28px 30px; }
+
+/* 交易系统子分类栏（对应 Qt TradingSystemView） */
+.ts-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  margin-top: 4px;
+  height: 40px;
+}
+.ts-tabs { display: flex; align-items: center; gap: 22px; height: 100%; }
+.ts-tab {
+  height: 100%; border: none; background: transparent; padding: 0 2px;
+  font-size: 13px; font-weight: 600; color: var(--muted);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.ts-tab:hover { color: var(--text); }
+.ts-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.ts-manage {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text2);
+  border-radius: 7px; padding: 4px 10px; font-size: 11.5px; font-weight: 600;
+}
+.ts-manage:hover { border-color: var(--accent-border); color: var(--accent); }
+
+/* 页头 */
+.page-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; padding: 16px 0 12px;
+}
+.page-head-l h1 { margin: 0; font-size: 23px; font-weight: 750; letter-spacing: .2px; }
+.page-sub { margin-top: 4px; font-size: 12px; color: var(--muted); max-width: 720px; }
+.page-head-r { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 7px; padding-top: 3px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--muted); border-radius: 999px; padding: 4px 10px;
+  font-size: 11px; white-space: nowrap;
+}
+.chip b { color: var(--text2); font-weight: 600; }
+.chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--positive); display: inline-block; }
+.btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  border-radius: 8px; padding: 6px 11px; font-size: 12px; font-weight: 600;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text2);
+  white-space: nowrap;
+}
+.btn:hover { border-color: var(--accent-border); color: var(--accent); }
+.btn-primary {
+  background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+}
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
+
+/* 分类 + 搜索 */
+.cat-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin-bottom: 10px;
+}
+.cats { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.cat {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text2);
+  border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.cat .count { font-size: 11px; font-weight: 500; color: var(--faint); }
+.cat:hover { border-color: var(--accent-border); color: var(--accent); }
+.cat.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.cat.active .count { color: var(--on-accent); opacity: .72; }
+.search-wrap { position: relative; width: 224px; flex: 0 0 auto; }
+.search-wrap svg {
+  position: absolute; left: 9px; top: 50%; transform: translateY(-50%);
+  width: 14px; height: 14px; color: var(--faint); pointer-events: none;
+}
+.search-input {
+  width: 100%; height: 32px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--text); padding: 0 10px 0 29px;
+  font-size: 12px; outline: none;
+}
+.search-input::placeholder { color: var(--faint); }
+.search-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+
+/* 表格卡片 */
+.table-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--shadow); overflow: hidden;
+}
+.table-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 14px; border-bottom: 1px solid var(--border-soft);
+  font-size: 11.5px; color: var(--muted); gap: 10px;
+}
+.table-toolbar b { color: var(--text2); font-weight: 650; }
+.table-toolbar .tb-right { color: var(--faint); }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+thead th {
+  background: var(--table-head); color: var(--faint); font-size: 11.5px; font-weight: 600;
+  padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border);
+  white-space: nowrap; user-select: none;
+}
+thead th.right { text-align: right; }
+thead th.sortable { cursor: pointer; }
+thead th.sortable:hover { color: var(--text2); }
+thead th.sorted { color: var(--accent); }
+th .ind { margin-left: 2px; font-size: 10px; color: var(--accent); }
+tbody tr {
+  background: var(--row-bg, transparent);
+  border-bottom: 1px solid var(--border-soft);
+  transition: background .12s ease;
+}
+tbody tr:last-child { border-bottom: none; }
+tbody tr:hover { background: var(--row-hover); }
+tbody tr.clickable { cursor: pointer; }
+tbody tr.lv-extlow { --row-bg: var(--heat-extlow); }
+tbody tr.lv-low { --row-bg: var(--heat-low); }
+tbody tr.lv-mid { --row-bg: var(--heat-mid); }
+tbody tr.lv-high { --row-bg: var(--heat-high); }
+tbody tr.lv-exthigh { --row-bg: var(--heat-exthigh); }
+tbody tr.lv-na, tbody tr.lv-portfolio { --row-bg: transparent; }
+tbody td { padding: 8px 12px; vertical-align: middle; }
+tbody td.right { text-align: right; }
+td.name-cell { padding: 8px 14px; }
+.idx-line1 { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.idx-name {
+  font-size: 13px; font-weight: 650; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.star { color: var(--warning); font-weight: 700; font-size: 12px; cursor: help; flex: 0 0 auto; }
+.rec {
+  flex: 0 0 auto; font-size: 10px; line-height: 1; font-weight: 650;
+  padding: 2px 5px; border-radius: 4px;
+  color: var(--accent); background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+}
+.idx-code { margin-top: 2px; font-size: 10.5px; color: var(--faint); letter-spacing: .15px; }
+.idx-meta { margin-top: 4px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.lv-tag {
+  display: inline-flex; align-items: center; font-size: 10.5px; line-height: 1.2;
+  font-weight: 650; padding: 1.5px 6px; border-radius: 4px; white-space: nowrap;
+}
+.lv-tag.extlow { color: var(--lv-extlow); background: var(--soft-extlow); }
+.lv-tag.low { color: var(--lv-low); background: var(--soft-low); }
+.lv-tag.mid { color: var(--lv-mid); background: var(--soft-mid); }
+.lv-tag.high { color: var(--lv-high); background: var(--soft-high); }
+.lv-tag.exthigh { color: var(--lv-exthigh); background: var(--soft-exthigh); }
+.lv-tag.na { color: var(--faint); background: var(--soft-na); }
+.lv-tag.portfolio { color: var(--accent); background: var(--accent-soft); }
+.stale-note { font-size: 10.5px; color: var(--warning); white-space: nowrap; }
+.portfolio-note { font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+
+.num { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--text); }
+.num.strong { font-weight: 650; }
+.dash { color: var(--faint); }
+.pct { font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 600; }
+.pct.extlow { color: var(--lv-extlow); }
+.pct.low { color: var(--lv-low); }
+.pct.mid { color: var(--lv-mid); }
+.pct.high { color: var(--lv-high); }
+.pct.exthigh { color: var(--lv-exthigh); }
+.pct.na { color: var(--faint); font-weight: 500; }
+.pct.neutral { color: var(--text2); font-weight: 500; }
+.ret { font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 650; }
+.ret.up { color: var(--positive); }
+.ret.down { color: var(--negative); }
+.ret.flat { color: var(--muted); }
+.ret.na { color: var(--faint); font-weight: 500; }
+.empty-row td {
+  text-align: center; color: var(--faint); padding: 34px 12px; font-size: 12.5px;
+}
+
+.table-foot {
+  padding: 9px 14px 10px; border-top: 1px solid var(--border-soft);
+  background: var(--surface);
+  color: var(--faint); font-size: 11px;
+}
+.legend-line { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 4px; }
+.legend-title { color: var(--muted); font-weight: 600; }
+.legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.foot-note { line-height: 1.55; color: var(--faint); }
+
+/* 口径弹窗 */
+.modal-mask {
+  position: fixed; inset: 0; background: rgba(6, 12, 22, .46);
+  display: flex; align-items: center; justify-content: center; z-index: 20;
+  padding: 20px;
+}
+.modal-mask[hidden] { display: none; }
+.modal {
+  width: min(640px, 100%); max-height: 86vh; overflow: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .28); padding: 18px 20px 16px;
+}
+.modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.modal-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+.modal-close {
+  border: none; background: transparent; color: var(--faint); font-size: 18px;
+  line-height: 1; padding: 2px 5px; border-radius: 6px;
+}
+.modal-close:hover { background: var(--surface2); color: var(--text); }
+.modal p { margin: 7px 0; font-size: 12px; color: var(--text2); line-height: 1.65; }
+.modal .modal-bands { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 10px 0 12px; }
+.band-chip {
+  border-radius: 7px; padding: 6px 7px; font-size: 11px; font-weight: 650;
+  border: 1px solid transparent;
+}
+.band-chip small { display: block; font-size: 10px; font-weight: 500; opacity: .82; margin-top: 1px; }
+.modal .modal-risk { color: var(--negative); font-weight: 600; }
+.modal .modal-hr { border: none; border-top: 1px solid var(--border-soft); margin: 12px 0; }
+.modal .modal-sub { font-size: 12px; font-weight: 700; color: var(--text); margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="preview-bar">
+  <div><b>设计样式稿 · 2.43 指数估值（交易系统子分类）</b> · 浅色 / 深色 token 同步 · 仅样式评审，未改 Qt 运行页面</div>
+  <div class="preview-actions">
+    <span id="previewHint">示例数据截至 2026-12-17</span>
+    <button class="preview-toggle" id="themeToggle" type="button">切换深色</button>
+  </div>
+</div>
+
+<div class="app">
+  <div class="ts-bar">
+    <div class="ts-tabs">
+      <button class="ts-tab" type="button" title="已有子分类">国家队跟踪</button>
+      <button class="ts-tab active" type="button">指数估值</button>
+    </div>
+    <button class="ts-manage" type="button" title="调整交易系统子分类先后顺序（也支持拖拽页签）">管理排序</button>
+  </div>
+
+  <div class="page-head">
+    <div class="page-head-l">
+      <h1>指数估值</h1>
+      <div class="page-sub">用指数的 PE / PB / 股息率 / ROE 历史分位，观察主要指数当前处于偏贵还是偏便宜的位置；均为历史统计，不构成投资建议。</div>
+    </div>
+    <div class="page-head-r">
+      <span class="chip"><span class="dot"></span>数据截至 <b>2026-12-17</b></span>
+      <span class="chip">指数 <b>190</b> 只 · 分类 201 项</span>
+      <span class="chip">来源 <b>本地数据湖</b></span>
+      <button class="btn btn-primary" type="button">⟳ 更新数据</button>
+      <button class="btn" id="helpBtn" type="button">? 口径说明</button>
+    </div>
+  </div>
+
+  <div class="cat-row">
+    <div class="cats" id="cats"></div>
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.6-3.6"></path></svg>
+      <input class="search-input" id="searchInput" type="search" placeholder="搜索指数名称 / 代码" autocomplete="off" />
+    </div>
+  </div>
+
+  <div class="table-card">
+    <div class="table-toolbar">
+      <div><b id="tbTitle">全部指数</b> <span id="tbNote"></span></div>
+      <div class="tb-right" id="tbRight"></div>
+    </div>
+    <table>
+      <colgroup>
+        <col style="width: 23%" />
+        <col style="width: 8.5%" />
+        <col style="width: 11.5%" />
+        <col style="width: 8.5%" />
+        <col style="width: 9%" />
+        <col style="width: 8.5%" />
+        <col style="width: 10%" />
+        <col style="width: 8.5%" />
+        <col style="width: 12.5%" />
+      </colgroup>
+      <thead>
+        <tr id="headRow"></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="table-foot">
+      <div class="legend-line">
+        <span class="legend-title">估值分位（近10年）</span>
+        <span class="legend-item"><i class="swatch" style="background:var(--lv-extlow)"></i>极低 ≤10%</span>
+        <span class="legend-item"><i class="swatch" style="background:var(--lv-low)"></i>较低 10–30%</span>
+        <span class="legend-item"><i class="swatch" style="background:var(--lv-mid)"></i>中性 30–70%</span>
+        <span class="legend-item"><i class="swatch" style="background:var(--lv-high)"></i>较高 70–90%</span>
+        <span class="legend-item"><i class="swatch" style="background:var(--lv-exthigh)"></i>极高 ≥90%</span>
+      </div>
+      <div class="foot-note" id="footNote"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="helpModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-head">
+      <h3 id="helpTitle">指数估值口径说明</h3>
+      <button class="modal-close" id="helpClose" type="button" aria-label="关闭">✕</button>
+    </div>
+    <p>本页数据计算窗口默认为<b>最近 10 年</b>；名称后带 <span style="color:var(--warning);font-weight:700">*</span> 的指数为成立不足 10 年，计算窗口取<b>全部历史</b>。</p>
+    <div class="modal-bands">
+      <div class="band-chip" style="color:var(--lv-extlow);background:var(--soft-extlow)">极低<small>≤ 10%</small></div>
+      <div class="band-chip" style="color:var(--lv-low);background:var(--soft-low)">较低<small>10%–30%</small></div>
+      <div class="band-chip" style="color:var(--lv-mid);background:var(--soft-mid)">中性<small>30%–70%</small></div>
+      <div class="band-chip" style="color:var(--lv-high);background:var(--soft-high)">较高<small>70%–90%</small></div>
+      <div class="band-chip" style="color:var(--lv-exthigh);background:var(--soft-exthigh)">极高<small>≥ 90%</small></div>
+    </div>
+    <p>默认排序：按主指标历史分位从低到高（当前样式稿按 <b>PE 分位(近10年)</b> 升序展示，表头可切换排序）。</p>
+    <div class="modal-sub">指标与方向</div>
+    <p>① <b>PE</b> 指市盈率（TTM）；<b>PB</b> 指市净率（LF）；<b>股息率</b> 为近 12 个月现金分红/总市值口径；<b>ROE</b> 为净资产收益率。数值来源与更新时间以数据层记录为准。</p>
+    <p>② <b>分位着色动态跟随当前排序列</b>：点击「最新PE / PE分位」→ PE分位按“低分位绿、高分位红”着色；点击「最新PB / PB分位」→ 切换为 PB分位着色（PE分位回归普通文字）；点击「股息率 / 股息率分位」→ 股息率分位按“越高越便宜”反向着色（高分位绿、低分位红）；点击 ROE / 今年收益则清除分位着色。共识不变：<b>越便宜越绿、越贵越红</b>。</p>
+    <p>③ <b>主指标与角标</b>：列表与详情的估值等级、状态说明统一按「主指标」判定——带「荐PB」角标用 PB 分位，带「荐股息」角标用股息率分位，其余用 PE 分位。角标沿用参考站的经验归属，不重新发明规则。</p>
+    <p>④ <b>星号 <span style="color:var(--warning)">*</span></b>：指数成立不足 10 年，分位与均值按全部历史计算（悬停可见起始日期）。陈旧数据在行内标注「更新于 YYYY-MM-DD」；无数据或不适用的指标显示「—」或「估值不适用」，不填 0。</p>
+    <p>⑤ <b>自选 / 组合</b>：自选复用现有自选股列表，组合复用用户自建组合；两者估值都需要个股 PE/PB 本地自算与分位，作为后续独立任务建设。当前仅展示列表与今年收益，其余估值列显示「—」。</p>
+    <hr class="modal-hr" />
+    <p class="modal-risk">重要提示：估值数据仅供内部研究参考，不构成任何投资建议。投资有风险，决策需独立判断。</p>
+  </div>
+</div>
+
+<script>
+const CATEGORY_DATA = [{"key": "jx", "name": "精选", "count": 13, "rows": [{"code": "HSTECH.HI", "name": "恒生科技指数", "pe": 17.03, "pe_pct": 2.6, "pb": 2.41, "pb_pct": 21.81, "xilv": 1.6, "xilv_pct": 99.56, "roe": null, "ytd": -35.569563, "recommand": "", "insufficient": true, "start_date": "2020-07-27", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399006.SZ", "name": "创业板指", "pe": 27.28, "pe_pct": 5.02, "pb": 3.88, "pb_pct": 19.07, "xilv": 1.3, "xilv_pct": 95.55, "roe": 0.1424, "ytd": -26.120994, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "000680.SH", "name": "科创综指", "pe": 57.34, "pe_pct": 6.05, "pb": 5.66, "pb_pct": 90.46, "xilv": 0.27, "xilv_pct": 74.39, "roe": 0.0988, "ytd": -6.117212, "recommand": "", "insufficient": true, "start_date": "2025-01-20", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "NDX.GI", "name": "纳斯达克100", "pe": 23.93, "pe_pct": 6.38, "pb": 9.6, "pb_pct": 89.46, "xilv": 0.55, "xilv_pct": 18.42, "roe": 0.4011, "ytd": 3.971646, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-16", "not_applicable": false, "desc": "极低"}, {"code": "SPX.GI", "name": "标普500", "pe": 21.24, "pe_pct": 12.84, "pb": 5.07, "pb_pct": 90.89, "xilv": 1.17, "xilv_pct": 13.16, "roe": 0.2391, "ytd": 1.878314, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-16", "not_applicable": false, "desc": "较低"}, {"code": "801770.SI", "name": "通信(申万)", "pe": 29.28, "pe_pct": 13.59, "pb": 3.52, "pb_pct": 84.35, "xilv": 2.44, "xilv_pct": 95.96, "roe": 0.1202, "ytd": -15.403561, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000852.SH", "name": "中证1000", "pe": 36.23, "pe_pct": 30.72, "pb": 1.94, "pb_pct": 11.86, "xilv": 1.34, "xilv_pct": 84.92, "roe": 0.0536, "ytd": -18.327723, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000905.SH", "name": "中证500", "pe": 26.04, "pe_pct": 46.95, "pb": 1.9, "pb_pct": 49.75, "xilv": 1.78, "xilv_pct": 73.59, "roe": 0.0733, "ytd": -12.448608, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000300.SH", "name": "沪深300", "pe": 13.21, "pe_pct": 60.67, "pb": 1.35, "pb_pct": 27.92, "xilv": 2.96, "xilv_pct": 69.72, "roe": 0.1028, "ytd": -13.766875, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "932000.CSI", "name": "中证2000", "pe": 131.59, "pe_pct": 65.8, "pb": 2.03, "pb_pct": 21.36, "xilv": 0.99, "xilv_pct": 63.83, "roe": 0.0155, "ytd": -18.4211, "recommand": "", "insufficient": true, "start_date": "2023-08-11", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "930915.CSI", "name": "港股通高股息(CNY)", "pe": 7.21, "pe_pct": 75.83, "pb": 0.72, "pb_pct": 84.45, "xilv": 5.86, "xilv_pct": 27.54, "roe": null, "ytd": -6.444368, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "h30269.CSI", "name": "红利低波", "pe": 8.94, "pe_pct": 78.37, "pb": 0.85, "pb_pct": 59.83, "xilv": 4.64, "xilv_pct": 44.13, "roe": 0.0959, "ytd": -0.061421, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000922.CSI", "name": "中证红利", "pe": 8.92, "pe_pct": 83.93, "pb": 0.86, "pb_pct": 54.84, "xilv": 4.21, "xilv_pct": 27.29, "roe": 0.0972, "ytd": 0.544815, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}]}, {"key": "gm", "name": "规模", "count": 27, "rows": [{"code": "HSTECH.HI", "name": "恒生科技指数", "pe": 17.03, "pe_pct": 2.6, "pb": 2.41, "pb_pct": 21.81, "xilv": 1.6, "xilv_pct": 99.56, "roe": null, "ytd": -35.569563, "recommand": "", "insufficient": true, "start_date": "2020-07-27", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399006.SZ", "name": "创业板指", "pe": 27.28, "pe_pct": 5.02, "pb": 3.88, "pb_pct": 19.07, "xilv": 1.3, "xilv_pct": 95.55, "roe": 0.1424, "ytd": -26.120994, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "801081.SI", "name": "半导体(申万)", "pe": 44.57, "pe_pct": 13.8, "pb": 5.79, "pb_pct": 67.3, "xilv": 0.13, "xilv_pct": 4.74, "roe": 0.1299, "ytd": 8.239585, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "931643.CSI", "name": "科创创业50", "pe": 28.72, "pe_pct": 18.8, "pb": 6.38, "pb_pct": 65.3, "xilv": 0.63, "xilv_pct": 38.26, "roe": 0.2224, "ytd": -19.10094, "recommand": "", "insufficient": true, "start_date": "2021-06-01", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "399088.SZ", "name": "深创100", "pe": 22.66, "pe_pct": 21.58, "pb": 3.29, "pb_pct": 18.26, "xilv": 1.38, "xilv_pct": 64.68, "roe": 0.1453, "ytd": -23.007072, "recommand": "", "insufficient": true, "start_date": "2020-02-18", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000688.SH", "name": "科创50", "pe": 43.84, "pe_pct": 25, "pb": 7.56, "pb_pct": 88.32, "xilv": 0.15, "xilv_pct": 1.56, "roe": 0.1722, "ytd": -0.303668, "recommand": "", "insufficient": true, "start_date": "2020-07-23", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "399001.SZ", "name": "深证成指", "pe": 24.07, "pe_pct": 25.21, "pb": 2.24, "pb_pct": 18.66, "xilv": 1.89, "xilv_pct": 91.84, "roe": 0.0932, "ytd": -20.050204, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000979.CSI", "name": "大宗商品", "pe": 13.45, "pe_pct": 26.44, "pb": 1.7, "pb_pct": 85.02, "xilv": 3.18, "xilv_pct": 61.27, "roe": 0.1267, "ytd": -15.15572, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000852.SH", "name": "中证1000", "pe": 36.23, "pe_pct": 30.72, "pb": 1.94, "pb_pct": 11.86, "xilv": 1.34, "xilv_pct": 84.92, "roe": 0.0536, "ytd": -18.327723, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "HSI.HI", "name": "恒生指数", "pe": 9.83, "pe_pct": 33.07, "pb": 1.21, "pb_pct": 74.76, "xilv": 4.04, "xilv_pct": 87.85, "roe": null, "ytd": -14.661689, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801153.SI", "name": "医疗器械Ⅱ(申万)", "pe": 31.78, "pe_pct": 39.25, "pb": 2.34, "pb_pct": 1.85, "xilv": 1.48, "xilv_pct": 77.3, "roe": 0.0736, "ytd": -12.138616, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000905.SH", "name": "中证500", "pe": 26.04, "pe_pct": 46.95, "pb": 1.9, "pb_pct": 49.75, "xilv": 1.78, "xilv_pct": 73.59, "roe": 0.0733, "ytd": -12.448608, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399303.SZ", "name": "国证2000", "pe": 41.42, "pe_pct": 48.62, "pb": 1.93, "pb_pct": 10.42, "xilv": 1.33, "xilv_pct": 91.1, "roe": 0.0467, "ytd": -17.368177, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "HSCEI.HI", "name": "恒生中国企业指数", "pe": 9.11, "pe_pct": 58.26, "pb": 0.98, "pb_pct": 52.28, "xilv": 3.99, "xilv_pct": 92.82, "roe": null, "ytd": -15.995189, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-16", "not_applicable": false, "desc": "中性"}, {"code": "000906.SH", "name": "中证800", "pe": 14.66, "pe_pct": 60.38, "pb": 1.43, "pb_pct": 31.26, "xilv": 2.74, "xilv_pct": 71.78, "roe": 0.0979, "ytd": -13.389492, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000300.SH", "name": "沪深300", "pe": 13.21, "pe_pct": 60.67, "pb": 1.35, "pb_pct": 27.92, "xilv": 2.96, "xilv_pct": 69.72, "roe": 0.1028, "ytd": -13.766875, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "881003.WI", "name": "万得全A(除金融、石油石化)", "pe": 31.68, "pe_pct": 60.79, "pb": 2.25, "pb_pct": 31.4, "xilv": 1.61, "xilv_pct": 75.62, "roe": 0, "ytd": -15.778451, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-16", "not_applicable": false, "desc": "中性"}, {"code": "881001.WI", "name": "万得全A", "pe": 19.71, "pe_pct": 63.71, "pb": 1.62, "pb_pct": 29.85, "xilv": 2.04, "xilv_pct": 73.86, "roe": 0, "ytd": -14.583339, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-16", "not_applicable": false, "desc": "中性"}, {"code": "000009.SH", "name": "上证380", "pe": 23.96, "pe_pct": 74.26, "pb": 1.75, "pb_pct": 33.03, "xilv": 1.95, "xilv_pct": 55.62, "roe": 0.0733, "ytd": -8.747021, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000001.SH", "name": "上证指数", "pe": 15.88, "pe_pct": 77.8, "pb": 1.39, "pb_pct": 46.38, "xilv": 2.58, "xilv_pct": 60.32, "roe": 0.088, "ytd": -8.889189, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000010.SH", "name": "上证180", "pe": 12.18, "pe_pct": 79.82, "pb": 1.21, "pb_pct": 43.12, "xilv": 3.2, "xilv_pct": 61.72, "roe": 0.0999, "ytd": -9.516961, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000903.SH", "name": "中证100", "pe": 15.04, "pe_pct": 82.37, "pb": 1.76, "pb_pct": 86.66, "xilv": 2.76, "xilv_pct": 38.2, "roe": 0.1172, "ytd": -14.550881, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000016.SH", "name": "上证50", "pe": 11.82, "pe_pct": 86.57, "pb": 1.27, "pb_pct": 68.45, "xilv": 3.24, "xilv_pct": 49.2, "roe": 0.1078, "ytd": -8.541041, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "716567.CSI", "name": "MSCI中国A股国际通实时(人民币)", "pe": 15.25, "pe_pct": 87.77, "pb": 1.5, "pb_pct": 60.23, "xilv": 2.53, "xilv_pct": 51.13, "roe": null, "ytd": -15.244677, "recommand": "", "insufficient": true, "start_date": "2017-10-23", "stale": true, "update_time": "2026-12-16", "not_applicable": false, "desc": "较高"}, {"code": "885001.WI", "name": "偏股混合型基金指数", "pe": 1.8, "pe_pct": 89.8, "pb": 1.8, "pb_pct": 89.8, "xilv": 1.8, "xilv_pct": 1.45, "roe": 0, "ytd": -11.362915, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-16", "not_applicable": false, "desc": "极高"}, {"code": "885003.WI", "name": "偏债混合型基金指数", "pe": 1.8, "pe_pct": 89.94, "pb": 1.8, "pb_pct": 89.94, "xilv": 1.8, "xilv_pct": 2.19, "roe": 0, "ytd": -0.618708, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-16", "not_applicable": true, "desc": "估值不适用"}, {"code": "SPHCMSHP.SPI", "name": "香港中小盘", "pe": 21.77, "pe_pct": 98.74, "pb": 1.47, "pb_pct": 70.93, "xilv": 2.24, "xilv_pct": 16.14, "roe": 0.0678, "ytd": 1.217603, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-05-15", "not_applicable": false, "desc": "极高"}]}, {"key": "hy", "name": "行业", "count": 94, "rows": [{"code": "399804.SZ", "name": "中证体育", "pe": 18.5, "pe_pct": 0.33, "pb": 2.42, "pb_pct": 7.46, "xilv": 2.94, "xilv_pct": 99.84, "roe": 0.13, "ytd": -25.41289, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "931719.CSI", "name": "CS电池", "pe": 15.59, "pe_pct": 0.41, "pb": 2.36, "pb_pct": 14.11, "xilv": 2.34, "xilv_pct": 99.26, "roe": 0.1517, "ytd": -37.587555, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "801193.SI", "name": "券商Ⅱ(申万)", "pe": 11.95, "pe_pct": 0.49, "pb": 1.01, "pb_pct": 1.94, "xilv": 2.49, "xilv_pct": 99.01, "roe": 0.0845, "ytd": -21.974357, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399975.SZ", "name": "证券公司", "pe": 11.72, "pe_pct": 0.49, "pb": 1.06, "pb_pct": 0.25, "xilv": 2.5, "xilv_pct": 97.69, "roe": 0.0909, "ytd": -22.272271, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "930651.CSI", "name": "CS计算机", "pe": 30.97, "pe_pct": 0.49, "pb": 3.77, "pb_pct": 19.12, "xilv": 1.27, "xilv_pct": 95.8, "roe": 0.1219, "ytd": -19.853934, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "000811.CSI", "name": "细分有色", "pe": 11.28, "pe_pct": 0.49, "pb": 2.39, "pb_pct": 43.3, "xilv": 2.32, "xilv_pct": 98.89, "roe": 0.214, "ytd": -28.296592, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "H30533.CSI", "name": "中国互联网50", "pe": 13.15, "pe_pct": 0.65, "pb": 1.67, "pb_pct": 0, "xilv": 2.39, "xilv_pct": 99.63, "roe": 0.1276, "ytd": -41.013524, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-16", "not_applicable": false, "desc": "极低"}, {"code": "930598.CSI", "name": "稀土产业", "pe": 21.33, "pe_pct": 0.86, "pb": 2.27, "pb_pct": 47.92, "xilv": 1.62, "xilv_pct": 99.13, "roe": 0.1066, "ytd": -26.107762, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "801050.SI", "name": "有色金属(申万)", "pe": 12.59, "pe_pct": 0.99, "pb": 2.25, "pb_pct": 37.77, "xilv": 2.04, "xilv_pct": 97.53, "roe": 0.1787, "ytd": -26.704358, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "930712.CSI", "name": "CS物联网", "pe": 22.79, "pe_pct": 2.02, "pb": 3.34, "pb_pct": 23.98, "xilv": 1.62, "xilv_pct": 96.25, "roe": 0.1469, "ytd": -9.246747, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "801790.SI", "name": "非银金融(申万)", "pe": 10.98, "pe_pct": 2.18, "pb": 0.99, "pb_pct": 3.29, "xilv": 3.15, "xilv_pct": 98.97, "roe": 0.0902, "ytd": -22.260411, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "930662.CSI", "name": "CS现代农", "pe": -45.74, "pe_pct": 2.26, "pb": 2.43, "pb_pct": 19.54, "xilv": 1.37, "xilv_pct": 57.53, "roe": -0.0532, "ytd": -12.556107, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399976.SZ", "name": "CS新能车", "pe": 16.08, "pe_pct": 2.77, "pb": 2.26, "pb_pct": 1.61, "xilv": 1.77, "xilv_pct": 89.83, "roe": 0.1409, "ytd": -34.721824, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "801980.SI", "name": "美容护理(申万)", "pe": 26.62, "pe_pct": 3.25, "pb": 2.19, "pb_pct": 0.78, "xilv": 2.02, "xilv_pct": 98.64, "roe": 0.0819, "ytd": -28.146211, "recommand": "", "insufficient": true, "start_date": "2021-12-13", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "931079.CSI", "name": "5G通信", "pe": 23.99, "pe_pct": 5.61, "pb": 3.91, "pb_pct": 53.85, "xilv": 1.01, "xilv_pct": 61.67, "roe": 0.163, "ytd": -13.320341, "recommand": "", "insufficient": true, "start_date": "2019-04-25", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "000987.SH", "name": "全指材料", "pe": 13.73, "pe_pct": 5.73, "pb": 1.97, "pb_pct": 47.84, "xilv": 2.24, "xilv_pct": 90.69, "roe": 0.1438, "ytd": -23.618352, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399610.SZ", "name": "TMT50", "pe": 25.13, "pe_pct": 5.81, "pb": 4.1, "pb_pct": 55.87, "xilv": 0.98, "xilv_pct": 64.03, "roe": 0.1633, "ytd": -12.70691, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "000680.SH", "name": "科创综指", "pe": 57.34, "pe_pct": 6.05, "pb": 5.66, "pb_pct": 90.46, "xilv": 0.27, "xilv_pct": 74.39, "roe": 0.0988, "ytd": -6.117212, "recommand": "", "insufficient": true, "start_date": "2025-01-20", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "931151.CSI", "name": "光伏产业", "pe": -62.44, "pe_pct": 6.58, "pb": 1.62, "pb_pct": 2, "xilv": 1.13, "xilv_pct": 67.29, "roe": -0.026, "ytd": -33.378009, "recommand": "", "insufficient": true, "start_date": "2019-04-22", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "000813.CSI", "name": "细分化工", "pe": 13.53, "pe_pct": 6.75, "pb": 2.03, "pb_pct": 20.99, "xilv": 2.29, "xilv_pct": 96.52, "roe": 0.1499, "ytd": -20.953844, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "931775.CSI", "name": "中证全指房地产", "pe": -3.97, "pe_pct": 7.05, "pb": 0.69, "pb_pct": 1.9, "xilv": 0.69, "xilv_pct": 3.2, "roe": -0.175, "ytd": -29.202709, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "801740.SI", "name": "国防军工(申万)", "pe": 49.65, "pe_pct": 7.41, "pb": 2.66, "pb_pct": 27.97, "xilv": 0.7, "xilv_pct": 98.48, "roe": 0.0536, "ytd": -29.552477, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399330.SZ", "name": "深证100", "pe": 17.96, "pe_pct": 7.5, "pb": 2.42, "pb_pct": 17.22, "xilv": 2.14, "xilv_pct": 90.56, "roe": 0.1352, "ytd": -21.696732, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399005.SZ", "name": "中小板指", "pe": 21.25, "pe_pct": 10.34, "pb": 2.45, "pb_pct": 11.29, "xilv": 1.6, "xilv_pct": 78.9, "roe": 0.1156, "ytd": -16.906121, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "931160.CSI", "name": "通信设备", "pe": 24.23, "pe_pct": 11.41, "pb": 4.7, "pb_pct": 87.27, "xilv": 1.11, "xilv_pct": 70.09, "roe": 0.1941, "ytd": -16.804919, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "930713.CSI", "name": "CS人工智", "pe": 37.04, "pe_pct": 12.36, "pb": 5.6, "pb_pct": 82.61, "xilv": 0.72, "xilv_pct": 71.2, "roe": 0.1525, "ytd": -9.24746, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "801730.SI", "name": "电力设备(申万)", "pe": 22.4, "pe_pct": 12.97, "pb": 2.1, "pb_pct": 15.73, "xilv": 1.59, "xilv_pct": 91.18, "roe": 0.0938, "ytd": -33.671714, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000993.SH", "name": "全指信息", "pe": 37.39, "pe_pct": 13.26, "pb": 4.84, "pb_pct": 83.35, "xilv": 0.68, "xilv_pct": 56.08, "roe": 0.1302, "ytd": -7.030424, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "801770.SI", "name": "通信(申万)", "pe": 29.28, "pe_pct": 13.59, "pb": 3.52, "pb_pct": 84.35, "xilv": 2.44, "xilv_pct": 95.96, "roe": 0.1202, "ytd": -15.403561, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "399285.SZ", "name": "物联网50", "pe": 25.52, "pe_pct": 13.73, "pb": 3.79, "pb_pct": 38.58, "xilv": 1.6, "xilv_pct": 89.27, "roe": 0.1492, "ytd": -5.6333, "recommand": "", "insufficient": true, "start_date": "2020-02-18", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "931456.CSI", "name": "中国教育", "pe": 26.67, "pe_pct": 14.51, "pb": 3.57, "pb_pct": 34.44, "xilv": 1.15, "xilv_pct": 81.5, "roe": 0.1339, "ytd": -25.549942, "recommand": "", "insufficient": true, "start_date": "2020-04-21", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000991.SH", "name": "全指医药", "pe": 28.55, "pe_pct": 15.12, "pb": 2.89, "pb_pct": 5.56, "xilv": 1.75, "xilv_pct": 90.85, "roe": 0.1004, "ytd": -5.364279, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000812.CSI", "name": "细分机械", "pe": 20.62, "pe_pct": 15.24, "pb": 2.28, "pb_pct": 31.4, "xilv": 2.15, "xilv_pct": 95.34, "roe": 0.11, "ytd": -30.801005, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "930632.CSI", "name": "CS稀金属", "pe": 16.06, "pe_pct": 16.16, "pb": 2.64, "pb_pct": 23.51, "xilv": 1.18, "xilv_pct": 78.27, "roe": 0.1648, "ytd": -27.130775, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "930648.CSI", "name": "CS智消费", "pe": 22.41, "pe_pct": 20.56, "pb": 2.95, "pb_pct": 31.07, "xilv": 1.83, "xilv_pct": 91.51, "roe": 0.132, "ytd": -14.435018, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "801960.SI", "name": "石油石化(申万)", "pe": 13.52, "pe_pct": 20.64, "pb": 1.27, "pb_pct": 21.8, "xilv": 3.79, "xilv_pct": 60.2, "roe": 0.0939, "ytd": -2.219396, "recommand": "pb", "insufficient": true, "start_date": "2021-12-13", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "930652.CSI", "name": "CS电子", "pe": 35.23, "pe_pct": 20.89, "pb": 4.74, "pb_pct": 76.84, "xilv": 0.68, "xilv_pct": 38.73, "roe": 0.1346, "ytd": -5.220445, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "399812.SZ", "name": "养老产业", "pe": 16.11, "pe_pct": 21.21, "pb": 1.75, "pb_pct": 6.51, "xilv": 2.81, "xilv_pct": 96.25, "roe": 0.1083, "ytd": -14.05332, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "930771.CSI", "name": "中证新能源", "pe": 23.95, "pe_pct": 21.99, "pb": 1.83, "pb_pct": 1.32, "xilv": 1.86, "xilv_pct": 83.97, "roe": 0.076, "ytd": -30.858829, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "930716.CSI", "name": "CS物流", "pe": 13.48, "pe_pct": 23.11, "pb": 1.22, "pb_pct": 4.61, "xilv": 3.32, "xilv_pct": 69.43, "roe": 0.0909, "ytd": 0.527745, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "931755.CSI", "name": "SEEE碳中和", "pe": 18.14, "pe_pct": 23.24, "pb": 1.74, "pb_pct": 0, "xilv": 2.32, "xilv_pct": 88.66, "roe": 0.0964, "ytd": -26.846941, "recommand": "", "insufficient": true, "start_date": "2021-10-21", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "930838.CSI", "name": "CS高股息", "pe": 14.73, "pe_pct": 25.34, "pb": 3.17, "pb_pct": 70.13, "xilv": 2.99, "xilv_pct": 61.31, "roe": 0.2157, "ytd": -10.260022, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "801150.SI", "name": "医药生物(申万)", "pe": 28.98, "pe_pct": 27.39, "pb": 2.4, "pb_pct": 5.64, "xilv": 1.55, "xilv_pct": 91.39, "roe": 0.0828, "ytd": -10.953899, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000994.CSI", "name": "全指通信", "pe": 22.99, "pe_pct": 27.4, "pb": 2.22, "pb_pct": 42.56, "xilv": 2.57, "xilv_pct": 99.13, "roe": 0.0969, "ytd": -11.79479, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "h30184.CSI", "name": "中证全指半导体", "pe": 62.84, "pe_pct": 27.65, "pb": 6.45, "pb_pct": 67.28, "xilv": 0.17, "xilv_pct": 17.55, "roe": 0.1027, "ytd": 10.580553, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "h30205.CSI", "name": "饮料指数", "pe": 23.73, "pe_pct": 28.14, "pb": 4.17, "pb_pct": 7.13, "xilv": 3.88, "xilv_pct": 90.32, "roe": 0.176, "ytd": -17.343651, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "399007.SZ", "name": "深证300", "pe": 22.86, "pe_pct": 28.91, "pb": 2.32, "pb_pct": 19.15, "xilv": 1.95, "xilv_pct": 91.39, "roe": 0.1017, "ytd": -20.67098, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "801970.SI", "name": "环保(申万)", "pe": 21.13, "pe_pct": 29.3, "pb": 1.3, "pb_pct": 5.93, "xilv": 2.03, "xilv_pct": 99.59, "roe": 0.0615, "ytd": -20.691856, "recommand": "", "insufficient": true, "start_date": "2021-12-13", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "399997.SZ", "name": "中证白酒", "pe": 23.85, "pe_pct": 29.35, "pb": 4.46, "pb_pct": 6.39, "xilv": 3.96, "xilv_pct": 87.06, "roe": 0.1873, "ytd": -18.643758, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "801120.SI", "name": "食品饮料(申万)", "pe": 23.84, "pe_pct": 29.41, "pb": 3.59, "pb_pct": 6.14, "xilv": 3.71, "xilv_pct": 90.52, "roe": 0.1506, "ytd": -5.28604, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "930820.CSI", "name": "CS高端制", "pe": 31.62, "pe_pct": 30.68, "pb": 3.21, "pb_pct": 54.26, "xilv": 1.1, "xilv_pct": 67.41, "roe": 0.1017, "ytd": -15.868778, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "931484.CSI", "name": "CS医药创新", "pe": 25.13, "pe_pct": 31.11, "pb": 4.74, "pb_pct": 34.29, "xilv": 1.16, "xilv_pct": 46.98, "roe": 0.1889, "ytd": -6.370503, "recommand": "", "insufficient": true, "start_date": "2020-05-06", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "h30178.CSI", "name": "医疗保健", "pe": 36.94, "pe_pct": 31.23, "pb": 2.64, "pb_pct": 1.69, "xilv": 1.62, "xilv_pct": 87.39, "roe": 0.0715, "ytd": -13.316039, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801170.SI", "name": "交通运输(申万)", "pe": 15.75, "pe_pct": 32.17, "pb": 1.17, "pb_pct": 1.73, "xilv": 2.94, "xilv_pct": 83.97, "roe": 0.0743, "ytd": -10.087181, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801210.SI", "name": "社会服务(申万)", "pe": 39.81, "pe_pct": 33.24, "pb": 2.35, "pb_pct": 4.04, "xilv": 1.43, "xilv_pct": 97.98, "roe": 0.059, "ytd": -23.11562, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "930726.CSI", "name": "CS生医", "pe": 37.53, "pe_pct": 33.54, "pb": 4.29, "pb_pct": 18.5, "xilv": 0.91, "xilv_pct": 64.81, "roe": 0.1145, "ytd": -4.077733, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801080.SI", "name": "电子(申万)", "pe": 38.43, "pe_pct": 34.8, "pb": 4.38, "pb_pct": 78.87, "xilv": 0.44, "xilv_pct": 12.11, "roe": 0.1142, "ytd": -1.254007, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000989.SH", "name": "全指可选", "pe": 22.24, "pe_pct": 35.3, "pb": 2, "pb_pct": 14.92, "xilv": 2.62, "xilv_pct": 93.74, "roe": 0.0896, "ytd": -20.000041, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801180.SI", "name": "房地产(申万)", "pe": 10.72, "pe_pct": 36.49, "pb": 0.71, "pb_pct": 9.39, "xilv": 0.8, "xilv_pct": 2.93, "roe": 0.0662, "ytd": -26.491405, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000988.CSI", "name": "全指工业", "pe": 21.47, "pe_pct": 36.71, "pb": 1.62, "pb_pct": 18.58, "xilv": 2.11, "xilv_pct": 89.91, "roe": 0.0757, "ytd": -24.679823, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801194.SI", "name": "保险Ⅱ(申万)", "pe": 9.21, "pe_pct": 37.27, "pb": 0.96, "pb_pct": 10.01, "xilv": 4.12, "xilv_pct": 97.36, "roe": 0.1042, "ytd": -22.655192, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "930614.CSI", "name": "环保50", "pe": 24.48, "pe_pct": 38.4, "pb": 2.1, "pb_pct": 2.93, "xilv": 2.29, "xilv_pct": 90.98, "roe": 0.0859, "ytd": -28.651922, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801760.SI", "name": "传媒(申万)", "pe": 33.9, "pe_pct": 38.8, "pb": 2.33, "pb_pct": 34.31, "xilv": 1.79, "xilv_pct": 89.33, "roe": 0.0687, "ytd": -24.704461, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "h30217.CSI", "name": "医疗器械", "pe": 36.22, "pe_pct": 39.31, "pb": 2.59, "pb_pct": 1.81, "xilv": 1.66, "xilv_pct": 79.44, "roe": 0.0716, "ytd": -12.389604, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801030.SI", "name": "基础化工(申万)", "pe": 21.3, "pe_pct": 42.71, "pb": 1.8, "pb_pct": 18.62, "xilv": 1.79, "xilv_pct": 63.82, "roe": 0.0845, "ytd": -18.594636, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801750.SI", "name": "计算机(申万)", "pe": 55.94, "pe_pct": 43.04, "pb": 3.34, "pb_pct": 25.45, "xilv": 0.92, "xilv_pct": 93.82, "roe": 0.0597, "ytd": -23.320272, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801880.SI", "name": "汽车(申万)", "pe": 25.09, "pe_pct": 48.06, "pb": 1.98, "pb_pct": 29.7, "xilv": 1.61, "xilv_pct": 59.95, "roe": 0.0789, "ytd": -26.86056, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "h30202.CSI", "name": "软件指数", "pe": 95.96, "pe_pct": 49.77, "pb": 3.93, "pb_pct": 8.16, "xilv": 0.75, "xilv_pct": 95.8, "roe": 0.041, "ytd": -29.97523, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000990.CSI", "name": "全指消费", "pe": 30.65, "pe_pct": 50.64, "pb": 3.7, "pb_pct": 8.32, "xilv": 3.4, "xilv_pct": 86.44, "roe": 0.1209, "ytd": -9.855411, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801130.SI", "name": "纺织服饰(申万)", "pe": 24.67, "pe_pct": 51.32, "pb": 1.7, "pb_pct": 23.02, "xilv": 3.41, "xilv_pct": 88.22, "roe": 0.0689, "ytd": -13.338219, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000904.CSI", "name": "中证200", "pe": 17.17, "pe_pct": 51.81, "pb": 1.51, "pb_pct": 24.96, "xilv": 2.51, "xilv_pct": 75.77, "roe": 0.0883, "ytd": -16.364192, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000986.SH", "name": "全指能源", "pe": 13.65, "pe_pct": 52.04, "pb": 1.44, "pb_pct": 90.28, "xilv": 3.73, "xilv_pct": 25.71, "roe": 0.1059, "ytd": 11.381576, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801200.SI", "name": "商贸零售(申万)", "pe": 30.19, "pe_pct": 53.13, "pb": 1.5, "pb_pct": 27.18, "xilv": 1.78, "xilv_pct": 95.43, "roe": 0.0497, "ytd": -33.108367, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "930697.CSI", "name": "家用电器", "pe": 17.39, "pe_pct": 58.94, "pb": 2.48, "pb_pct": 10.59, "xilv": 3.71, "xilv_pct": 89.95, "roe": 0.1425, "ytd": -11.449563, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801780.SI", "name": "银行(申万)", "pe": 6.64, "pe_pct": 64.37, "pb": 0.53, "pb_pct": 31.26, "xilv": 4.07, "xilv_pct": 35.64, "roe": 0.0798, "ytd": 4.326321, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "801110.SI", "name": "家用电器(申万)", "pe": 16.3, "pe_pct": 64.5, "pb": 2.37, "pb_pct": 18.82, "xilv": 3.69, "xilv_pct": 90.36, "roe": 0.1454, "ytd": -2.493076, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000992.SH", "name": "全指金融地产", "pe": 8.77, "pe_pct": 69.81, "pb": 0.78, "pb_pct": 28.8, "xilv": 3.78, "xilv_pct": 66.46, "roe": 0.0895, "ytd": -10.011378, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000985.CSI", "name": "中证全指", "pe": 19.27, "pe_pct": 70.1, "pb": 1.55, "pb_pct": 22.57, "xilv": 2.32, "xilv_pct": 72.72, "roe": 0.0804, "ytd": -15.699943, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000995.CSI", "name": "全指公用", "pe": 22.36, "pe_pct": 71.65, "pb": 1.67, "pb_pct": 36.92, "xilv": 2.64, "xilv_pct": 71.78, "roe": 0.0747, "ytd": -0.648893, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801160.SI", "name": "公用事业(申万)", "pe": 24.31, "pe_pct": 71.83, "pb": 1.5, "pb_pct": 26.03, "xilv": 2.44, "xilv_pct": 84.34, "roe": 0.0617, "ytd": -1.844613, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801890.SI", "name": "机械设备(申万)", "pe": 35.49, "pe_pct": 72.53, "pb": 2.7, "pb_pct": 67.3, "xilv": 1.11, "xilv_pct": 52.9, "roe": 0.0761, "ytd": -15.624927, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "h30199.CSI", "name": "中证全指电力指数", "pe": 23.4, "pe_pct": 74.66, "pb": 1.66, "pb_pct": 36.75, "xilv": 2.58, "xilv_pct": 53.85, "roe": 0.0711, "ytd": -0.371607, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801710.SI", "name": "建筑材料(申万)", "pe": 29.41, "pe_pct": 81.92, "pb": 1.25, "pb_pct": 16.89, "xilv": 1.67, "xilv_pct": 22.58, "roe": 0.0425, "ytd": -11.824683, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801950.SI", "name": "煤炭(申万)", "pe": 16.55, "pe_pct": 82.16, "pb": 1.51, "pb_pct": 74.78, "xilv": 3.24, "xilv_pct": 10.75, "roe": 0.0906, "ytd": 19.139403, "recommand": "pb", "insufficient": true, "start_date": "2021-12-13", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801720.SI", "name": "建筑装饰(申万)", "pe": 14.32, "pe_pct": 82.21, "pb": 0.62, "pb_pct": 1.07, "xilv": 2.88, "xilv_pct": 95.34, "roe": 0.0433, "ytd": -19.522066, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "399995.SZ", "name": "中证基建工程", "pe": 10.76, "pe_pct": 82.78, "pb": 0.58, "pb_pct": 0.99, "xilv": 3.3, "xilv_pct": 93.04, "roe": 0.0541, "ytd": -18.593214, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801230.SI", "name": "综合(申万)", "pe": 61.73, "pe_pct": 84.18, "pb": 1.91, "pb_pct": 53.25, "xilv": 0.38, "xilv_pct": 33.91, "roe": 0.0309, "ytd": -18.657824, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801140.SI", "name": "轻工制造(申万)", "pe": 32.89, "pe_pct": 84.35, "pb": 1.63, "pb_pct": 9.72, "xilv": 2.27, "xilv_pct": 87.85, "roe": 0.0496, "ytd": -23.811734, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801040.SI", "name": "钢铁(申万)", "pe": 33.32, "pe_pct": 88.14, "pb": 0.86, "pb_pct": 7.37, "xilv": 2.77, "xilv_pct": 57.23, "roe": 0.0258, "ytd": -28.935607, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "801010.SI", "name": "农林牧渔(申万)", "pe": 86.57, "pe_pct": 89.37, "pb": 2.42, "pb_pct": 14.04, "xilv": 1.18, "xilv_pct": 56.7, "roe": 0.028, "ytd": -15.370656, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "399986.SZ", "name": "中证银行", "pe": 7.59, "pe_pct": 95.96, "pb": 0.72, "pb_pct": 54.97, "xilv": 4.07, "xilv_pct": 28.98, "roe": 0.0949, "ytd": 3.909642, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极高"}, {"code": "000015.SH", "name": "上证红利", "pe": 9.17, "pe_pct": 97.08, "pb": 0.88, "pb_pct": 67.24, "xilv": 4.32, "xilv_pct": 21.92, "roe": 0.0963, "ytd": 9.364172, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极高"}, {"code": "931009.CSI", "name": "建筑材料", "pe": 72.3, "pe_pct": 97.32, "pb": 0.85, "pb_pct": 5.36, "xilv": 2.57, "xilv_pct": 51.22, "roe": 0.0119, "ytd": -27.396043, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极高"}, {"code": "000949.CSI", "name": "中证农业", "pe": 241.24, "pe_pct": 97.46, "pb": 2.39, "pb_pct": 12.11, "xilv": 1.49, "xilv_pct": 35.52, "roe": 0.0099, "ytd": -14.378193, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极高"}]}, {"key": "cl", "name": "策略", "count": 23, "rows": [{"code": "000832.CSI", "name": "中证转债", "pe": 0, "pe_pct": 0, "pb": 0, "pb_pct": 0, "xilv": 0, "xilv_pct": 0, "roe": null, "ytd": -13.667487, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": true, "desc": "估值不适用"}, {"code": "399667.SZ", "name": "创业板成长", "pe": 20.57, "pe_pct": 0.7, "pb": 4.03, "pb_pct": 18.83, "xilv": 1.39, "xilv_pct": 94.19, "roe": 0.196, "ytd": -22.987874, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399668.SZ", "name": "创业板价值", "pe": 20.22, "pe_pct": 4.66, "pb": 2.35, "pb_pct": 14.38, "xilv": 2.52, "xilv_pct": 99.26, "roe": 0.1166, "ytd": -31.926307, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399346.SZ", "name": "深证成长", "pe": 21.27, "pe_pct": 19.94, "pb": 3.44, "pb_pct": 35.52, "xilv": 1.45, "xilv_pct": 79.89, "roe": 0.162, "ytd": -24.904636, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "899002.CSI", "name": "三板做市", "pe": 26.5, "pe_pct": 20.09, "pb": 1.89, "pb_pct": 68.62, "xilv": 1.82, "xilv_pct": 68.81, "roe": 0.0717, "ytd": 4.607972, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-05-19", "not_applicable": false, "desc": "较低"}, {"code": "399372.SZ", "name": "大盘成长", "pe": 18.23, "pe_pct": 22.69, "pb": 3.12, "pb_pct": 51.52, "xilv": 2.01, "xilv_pct": 68.89, "roe": 0.1715, "ytd": -21.803187, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "399370.SZ", "name": "国证成长", "pe": 19.45, "pe_pct": 23.81, "pb": 2.99, "pb_pct": 48.97, "xilv": 1.88, "xilv_pct": 72.76, "roe": 0.1538, "ytd": -17.075494, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "399374.SZ", "name": "中盘成长", "pe": 20.45, "pe_pct": 33.65, "pb": 2.84, "pb_pct": 40.4, "xilv": 1.68, "xilv_pct": 72.85, "roe": 0.1389, "ytd": -8.788545, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399376.SZ", "name": "小盘成长", "pe": 24.21, "pe_pct": 41.1, "pb": 2.71, "pb_pct": 71.09, "xilv": 1.59, "xilv_pct": 68.03, "roe": 0.1119, "ytd": -9.4354, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000028.SH", "name": "180成长", "pe": 13.93, "pe_pct": 41.9, "pb": 1.77, "pb_pct": 11.87, "xilv": 2.14, "xilv_pct": 57.56, "roe": 0.1273, "ytd": -13.963431, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000057.SH", "name": "全指成长", "pe": 14.72, "pe_pct": 43.84, "pb": 1.92, "pb_pct": 19.41, "xilv": 1.94, "xilv_pct": 42.77, "roe": 0.1307, "ytd": -12.806375, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "930735.CSI", "name": "海外中国内地(CNY)", "pe": 10.46, "pe_pct": 46.48, "pb": 1.08, "pb_pct": 48.72, "xilv": 4.48, "xilv_pct": 96.8, "roe": null, "ytd": -25.731751, "recommand": "", "insufficient": true, "start_date": "2018-08-14", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000117.SH", "name": "380成长", "pe": 21.55, "pe_pct": 57.27, "pb": 3.05, "pb_pct": 54.39, "xilv": 1.13, "xilv_pct": 23.94, "roe": 0.1418, "ytd": -11.211661, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399348.SZ", "name": "深证价值", "pe": 15.96, "pe_pct": 62.88, "pb": 1.56, "pb_pct": 31.93, "xilv": 3.38, "xilv_pct": 91.14, "roe": 0.0979, "ytd": -10.130512, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399974.SZ", "name": "国企改革", "pe": 14.58, "pe_pct": 64.58, "pb": 1.33, "pb_pct": 20.84, "xilv": 3.23, "xilv_pct": 79.36, "roe": 0.0918, "ytd": -8.329718, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399375.SZ", "name": "中盘价值", "pe": 13.03, "pe_pct": 64.83, "pb": 1.09, "pb_pct": 4.49, "xilv": 3.53, "xilv_pct": 80.84, "roe": 0.0842, "ytd": -7.850891, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399377.SZ", "name": "小盘价值", "pe": 17.1, "pe_pct": 71.17, "pb": 1.22, "pb_pct": 47.86, "xilv": 3.05, "xilv_pct": 71.2, "roe": 0.0715, "ytd": -7.717754, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000118.SH", "name": "380价值", "pe": 13.44, "pe_pct": 74.08, "pb": 1.1, "pb_pct": 46.15, "xilv": 3.7, "xilv_pct": 59.41, "roe": 0.0821, "ytd": -3.678505, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "399371.SZ", "name": "国证价值", "pe": 10.35, "pe_pct": 81.88, "pb": 0.98, "pb_pct": 45.06, "xilv": 3.97, "xilv_pct": 59.74, "roe": 0.0951, "ytd": -4.230605, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000058.SH", "name": "全指价值", "pe": 9.77, "pe_pct": 84.67, "pb": 0.92, "pb_pct": 55.79, "xilv": 3.99, "xilv_pct": 46.15, "roe": 0.095, "ytd": -4.963822, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "399373.SZ", "name": "大盘价值", "pe": 9.5, "pe_pct": 88.26, "pb": 0.94, "pb_pct": 52.84, "xilv": 4.17, "xilv_pct": 46.15, "roe": 0.0994, "ytd": -2.035571, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000029.SH", "name": "180价值", "pe": 9.05, "pe_pct": 89.91, "pb": 0.85, "pb_pct": 49.65, "xilv": 4.03, "xilv_pct": 33.04, "roe": 0.0948, "ytd": -4.15112, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极高"}, {"code": "8841101.WI", "name": "陆股通重仓指数", "pe": 15.51, "pe_pct": 93.55, "pb": 1.62, "pb_pct": 76.65, "xilv": 2.4, "xilv_pct": 32.92, "roe": 0.1047, "ytd": 9.388014, "recommand": "", "insufficient": true, "start_date": "2018-04-25", "stale": true, "update_time": "2026-05-15", "not_applicable": false, "desc": "极高"}]}, {"key": "zt", "name": "主题", "count": 31, "rows": [{"code": "399673.SZ", "name": "创业板50", "pe": 21.13, "pe_pct": 1.4, "pb": 3.85, "pb_pct": 8.57, "xilv": 1.44, "xilv_pct": 95.47, "roe": 0.1832, "ytd": -31.09012, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "000933.SH", "name": "中证医药", "pe": 24.12, "pe_pct": 1.57, "pb": 3.07, "pb_pct": 17.52, "xilv": 1.8, "xilv_pct": 91.71, "roe": 0.1262, "ytd": -4.80026, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399294.SZ", "name": "中小创Q", "pe": 16.09, "pe_pct": 3.72, "pb": 2.54, "pb_pct": 4.43, "xilv": 2.22, "xilv_pct": 91.07, "roe": 0.1584, "ytd": -27.469001, "recommand": "", "insufficient": true, "start_date": "2019-06-06", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "930997.CSI", "name": "新能源车", "pe": 16.03, "pe_pct": 4.42, "pb": 2.26, "pb_pct": 14.96, "xilv": 1.77, "xilv_pct": 79.62, "roe": 0.1405, "ytd": -35.235532, "recommand": "", "insufficient": true, "start_date": "2017-07-19", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "h30035.CSI", "name": "300非银", "pe": 10.26, "pe_pct": 8.28, "pb": 1.08, "pb_pct": 0.29, "xilv": 3.42, "xilv_pct": 99.26, "roe": 0.1052, "ytd": -22.609553, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极低"}, {"code": "399989.SZ", "name": "中证医疗", "pe": 27.28, "pe_pct": 11.74, "pb": 3.33, "pb_pct": 9.81, "xilv": 1.45, "xilv_pct": 78.04, "roe": 0.1221, "ytd": -1.862739, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "931468.CSI", "name": "红利质量", "pe": 15.49, "pe_pct": 16.48, "pb": 3.09, "pb_pct": 34.15, "xilv": 3.15, "xilv_pct": 71.93, "roe": 0.1996, "ytd": -4.089918, "recommand": "", "insufficient": true, "start_date": "2020-05-21", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "931165.CSI", "name": "新兴科技100", "pe": 24.2, "pe_pct": 22.26, "pb": 5.52, "pb_pct": 49.65, "xilv": 0.98, "xilv_pct": 54.02, "roe": 0.2283, "ytd": -3.614055, "recommand": "", "insufficient": true, "start_date": "2019-04-25", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较低"}, {"code": "000805.CSI", "name": "A股资源", "pe": 12.54, "pe_pct": 30.44, "pb": 1.72, "pb_pct": 89.78, "xilv": 3.37, "xilv_pct": 51.13, "roe": 0.138, "ytd": -14.333255, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "930782.CSI", "name": "500SNLV", "pe": 18.47, "pe_pct": 32.01, "pb": 1.43, "pb_pct": 41.62, "xilv": 2.75, "xilv_pct": 99.42, "roe": 0.0777, "ytd": -6.284645, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399701.SZ", "name": "深证F60", "pe": 18.71, "pe_pct": 32.3, "pb": 1.71, "pb_pct": 0.74, "xilv": 3.05, "xilv_pct": 98.6, "roe": 0.0916, "ytd": -11.577673, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399441.SZ", "name": "国证生物医药", "pe": 38.4, "pe_pct": 35.17, "pb": 3.16, "pb_pct": 16.89, "xilv": 1.08, "xilv_pct": 78, "roe": 0.082, "ytd": -9.93604, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399324.SZ", "name": "深证红利", "pe": 15.41, "pe_pct": 36.86, "pb": 2.31, "pb_pct": 54.92, "xilv": 4, "xilv_pct": 87.93, "roe": 0.1501, "ytd": -18.980733, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399702.SZ", "name": "深证F120", "pe": 20.17, "pe_pct": 40.38, "pb": 1.8, "pb_pct": 9.31, "xilv": 2.65, "xilv_pct": 93.45, "roe": 0.0894, "ytd": -12.399127, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000932.SH", "name": "中证消费", "pe": 28.76, "pe_pct": 47.73, "pb": 3.9, "pb_pct": 8.86, "xilv": 3.5, "xilv_pct": 88.17, "roe": 0.1347, "ytd": -11.098357, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000969.CSI", "name": "沪深300非周期", "pe": 22.79, "pe_pct": 48.48, "pb": 2.43, "pb_pct": 17.96, "xilv": 2.16, "xilv_pct": 89.37, "roe": 0.1066, "ytd": -14.495674, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000982.SH", "name": "500等权", "pe": 26.15, "pe_pct": 51.83, "pb": 1.91, "pb_pct": 49.77, "xilv": 1.78, "xilv_pct": 76.02, "roe": 0.0733, "ytd": -9.442489, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000968.CSI", "name": "沪深300周期", "pe": 9.4, "pe_pct": 59.72, "pb": 0.95, "pb_pct": 42.23, "xilv": 3.73, "xilv_pct": 63.78, "roe": 0.1014, "ytd": -12.168204, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "930939.CSI", "name": "500质量", "pe": 17.18, "pe_pct": 61.44, "pb": 1.93, "pb_pct": 7.35, "xilv": 1.99, "xilv_pct": 61.59, "roe": 0.1123, "ytd": -0.966164, "recommand": "", "insufficient": true, "start_date": "2018-11-21", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "399973.SZ", "name": "中证国防", "pe": 59.67, "pe_pct": 62.23, "pb": 2.75, "pb_pct": 7.05, "xilv": 0.73, "xilv_pct": 87.68, "roe": 0.0461, "ytd": -30.112007, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000934.SH", "name": "中证金融", "pe": 8.42, "pe_pct": 63.34, "pb": 0.79, "pb_pct": 31.97, "xilv": 3.81, "xilv_pct": 64.61, "roe": 0.0936, "ytd": -9.532135, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "931476.CSI", "name": "ESG120策略", "pe": 11.29, "pe_pct": 63.87, "pb": 1.23, "pb_pct": 38.12, "xilv": 3.33, "xilv_pct": 50.81, "roe": 0.1096, "ytd": -11.783799, "recommand": "", "insufficient": true, "start_date": "2020-04-30", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "中性"}, {"code": "000925.CSI", "name": "基本面50", "pe": 10.05, "pe_pct": 76.23, "pb": 0.99, "pb_pct": 39.14, "xilv": 3.93, "xilv_pct": 61.64, "roe": 0.0991, "ytd": -5.724261, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "h30269.CSI", "name": "红利低波", "pe": 8.94, "pe_pct": 78.37, "pb": 0.85, "pb_pct": 59.83, "xilv": 4.64, "xilv_pct": 44.13, "roe": 0.0959, "ytd": -0.061421, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "000922.CSI", "name": "中证红利", "pe": 8.92, "pe_pct": 83.93, "pb": 0.86, "pb_pct": 54.84, "xilv": 4.21, "xilv_pct": 27.29, "roe": 0.0972, "ytd": 0.544815, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "930938.CSI", "name": "500成长估值", "pe": 21.15, "pe_pct": 87.22, "pb": 2.63, "pb_pct": 92.1, "xilv": 1.31, "xilv_pct": 13.44, "roe": 0.1246, "ytd": -7.983835, "recommand": "", "insufficient": true, "start_date": "2018-12-04", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "399998.SZ", "name": "中证煤炭", "pe": 18.63, "pe_pct": 88.67, "pb": 1.84, "pb_pct": 97.28, "xilv": 3.14, "xilv_pct": 9.11, "roe": 0.0985, "ytd": 16.328207, "recommand": "pb", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "399550.SZ", "name": "央视50", "pe": 10.8, "pe_pct": 88.92, "pb": 1.05, "pb_pct": 37.04, "xilv": 3.76, "xilv_pct": 57.85, "roe": 0.0969, "ytd": -3.130609, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "较高"}, {"code": "930955.CSI", "name": "红利低波100", "pe": 9.81, "pe_pct": 91, "pb": 0.86, "pb_pct": 56.42, "xilv": 4.84, "xilv_pct": 56.46, "roe": 0.0883, "ytd": 0.981853, "recommand": "", "insufficient": true, "start_date": "2017-05-26", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极高"}, {"code": "000821.CSI", "name": "沪深300红利", "pe": 9.38, "pe_pct": 96.46, "pb": 0.9, "pb_pct": 62.71, "xilv": 4.23, "xilv_pct": 23.32, "roe": 0.0973, "ytd": 4.687067, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极高"}, {"code": "930740.CSI", "name": "300红利LV", "pe": 9.44, "pe_pct": 96.46, "pb": 0.9, "pb_pct": 66.39, "xilv": 4, "xilv_pct": 17.03, "roe": 0.0958, "ytd": 3.839547, "recommand": "", "insufficient": true, "start_date": "2018-12-04", "stale": false, "update_time": "2026-12-17", "not_applicable": false, "desc": "极高"}]}, {"key": "jw", "name": "境外", "count": 13, "rows": [{"code": "IBOVESPA.GI", "name": "巴西IBOVESPA指数", "pe": 5.93, "pe_pct": 3.01, "pb": 1.51, "pb_pct": 4.26, "xilv": 8.95, "xilv_pct": 87.22, "roe": 0.2557, "ytd": 0, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2023-05-29", "not_applicable": false, "desc": "较低"}, {"code": "AS51.GI", "name": "澳洲标普200", "pe": 14.57, "pe_pct": 3.74, "pb": 2.12, "pb_pct": 54.85, "xilv": 4.49, "xilv_pct": 64.1, "roe": null, "ytd": 0.086065, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-15", "not_applicable": false, "desc": "较低"}, {"code": "TWII.TW", "name": "台湾加权指数", "pe": 10.65, "pe_pct": 4.95, "pb": 1.83, "pb_pct": 64.27, "xilv": 4.98, "xilv_pct": 97, "roe": null, "ytd": 27.285697, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-15", "not_applicable": false, "desc": "极低"}, {"code": "NDX.GI", "name": "纳斯达克100", "pe": 23.93, "pe_pct": 6.38, "pb": 9.6, "pb_pct": 89.46, "xilv": 0.55, "xilv_pct": 18.42, "roe": 0.4011, "ytd": 3.971646, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-16", "not_applicable": false, "desc": "极低"}, {"code": "DJI.GI", "name": "道琼斯工业指数", "pe": 20.07, "pe_pct": 11.4, "pb": 7.01, "pb_pct": 78.86, "xilv": 0.9, "xilv_pct": 11.95, "roe": null, "ytd": -0.305576, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-16", "not_applicable": false, "desc": "较低"}, {"code": "SPX.GI", "name": "标普500", "pe": 21.24, "pe_pct": 12.84, "pb": 5.07, "pb_pct": 90.89, "xilv": 1.17, "xilv_pct": 13.16, "roe": 0.2391, "ytd": 1.878314, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-16", "not_applicable": false, "desc": "较低"}, {"code": "980001.SZ", "name": "湾创100", "pe": 16.65, "pe_pct": 30.12, "pb": 2.86, "pb_pct": 91.89, "xilv": 1.9, "xilv_pct": 29.56, "roe": 0.1718, "ytd": -16.653767, "recommand": "", "insufficient": true, "start_date": "2019-04-09", "stale": false, "update_time": "2026-12-16", "not_applicable": false, "desc": "中性"}, {"code": "VNINDEX.GI", "name": "胡志明指数", "pe": 14.19, "pe_pct": 38.87, "pb": 2.04, "pb_pct": 36.08, "xilv": 2.51, "xilv_pct": 77.31, "roe": null, "ytd": -7.110715, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-15", "not_applicable": false, "desc": "中性"}, {"code": "FCHI.GI", "name": "法国CAC40", "pe": 17.4, "pe_pct": 47.11, "pb": 1.97, "pb_pct": 85.26, "xilv": 3.12, "xilv_pct": 54.94, "roe": null, "ytd": -1.675563, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-15", "not_applicable": false, "desc": "中性"}, {"code": "FTSE.GI", "name": "英国富时100", "pe": 17.5, "pe_pct": 47.77, "pb": 2.14, "pb_pct": 96.13, "xilv": 2.22, "xilv_pct": 10.08, "roe": null, "ytd": 5.691354, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-15", "not_applicable": false, "desc": "中性"}, {"code": "GDAXI.GI", "name": "德国DAX", "pe": 17.68, "pe_pct": 54.41, "pb": 1.56, "pb_pct": 22.48, "xilv": 0.11, "xilv_pct": 1.6, "roe": null, "ytd": 1.359553, "recommand": "", "insufficient": false, "start_date": "", "stale": true, "update_time": "2026-12-15", "not_applicable": false, "desc": "中性"}, {"code": "N225.GI", "name": "日经225", "pe": 23.25, "pe_pct": 85.18, "pb": 2.76, "pb_pct": 99.87, "xilv": 1.3, "xilv_pct": 0.09, "roe": null, "ytd": 15.283491, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-16", "not_applicable": false, "desc": "较高"}, {"code": "KS11.GI", "name": "韩国综合指数", "pe": 28.52, "pe_pct": 95.11, "pb": 2.29, "pb_pct": 99.69, "xilv": 0.85, "xilv_pct": 0.36, "roe": null, "ytd": 19.589148, "recommand": "", "insufficient": false, "start_date": "", "stale": false, "update_time": "2026-12-16", "not_applicable": false, "desc": "极高"}]}];
+const LABELS = [
+  { key: "jx", name: "精选" },
+  { key: "zx", name: "自选" },
+  { key: "gm", name: "规模" },
+  { key: "hy", name: "行业" },
+  { key: "cl", name: "策略" },
+  { key: "zt", name: "主题" },
+  { key: "jw", name: "境外" },
+  { key: "zuhe", name: "组合" },
+];
+
+function makeRowMap() {
+  const map = {};
+  CATEGORY_DATA.forEach(c => { map[c.key] = c.rows || []; });
+  return map;
+}
+const ROW_MAP = makeRowMap();
+
+// 自选（复用现有自选股列表；估值接口与组合一样后续单独建设，当前仅展示列表与今年收益）
+const SELF_ROWS = [
+  { kind: "watch", code: "510300", name: "沪深300ETF", pe: null, pe_pct: null, pb: null, pb_pct: null,
+    xilv: null, xilv_pct: null, roe: null, ytd: -12.18, recommand: "", insufficient: false, start_date: "",
+    stale: false, update_time: "2026-12-17", not_applicable: true, desc: "自选", members: 0 },
+  { kind: "watch", code: "600519", name: "贵州茅台", pe: null, pe_pct: null, pb: null, pb_pct: null,
+    xilv: null, xilv_pct: null, roe: null, ytd: -4.62, recommand: "", insufficient: false, start_date: "",
+    stale: false, update_time: "2026-12-17", not_applicable: true, desc: "自选", members: 0 },
+  { kind: "watch", code: "159915", name: "创业板ETF", pe: null, pe_pct: null, pb: null, pb_pct: null,
+    xilv: null, xilv_pct: null, roe: null, ytd: -25.10, recommand: "", insufficient: false, start_date: "",
+    stale: false, update_time: "2026-12-17", not_applicable: true, desc: "自选", members: 0 },
+];
+
+// 组合（用户自建，复用同一表结构；估值接口后续单独建设，当前仅展示名称与今年收益）
+const PORTFOLIO_ROWS = [
+  { kind: "portfolio", code: "自建组合", name: "我的核心组合", pe: null, pe_pct: null, pb: null, pb_pct: null,
+    xilv: null, xilv_pct: null, roe: null, ytd: -6.82, recommand: "", insufficient: false, start_date: "",
+    stale: false, update_time: "2026-12-17", not_applicable: true, desc: "组合", members: 6 },
+  { kind: "portfolio", code: "自建组合", name: "红利防守组合", pe: null, pe_pct: null, pb: null, pb_pct: null,
+    xilv: null, xilv_pct: null, roe: null, ytd: 2.14, recommand: "", insufficient: false, start_date: "",
+    stale: false, update_time: "2026-12-17", not_applicable: true, desc: "组合", members: 4 },
+  { kind: "portfolio", code: "自建组合", name: "成长进攻组合", pe: null, pe_pct: null, pb: null, pb_pct: null,
+    xilv: null, xilv_pct: null, roe: null, ytd: -11.35, recommand: "", insufficient: false, start_date: "",
+    stale: false, update_time: "2026-12-17", not_applicable: true, desc: "组合", members: 5 },
+];
+
+ROW_MAP["zx"] = SELF_ROWS;
+ROW_MAP["zuhe"] = PORTFOLIO_ROWS;
+
+const COLUMNS = [
+  { key: "name", label: "指数", cls: "name", sortable: false },
+  { key: "pe", label: "最新PE", cls: "right", sortable: true },
+  { key: "pe_pct", label: "PE分位(近10年)", cls: "right", sortable: true },
+  { key: "pb", label: "最新PB", cls: "right", sortable: true },
+  { key: "pb_pct", label: "PB分位", cls: "right", sortable: true },
+  { key: "xilv", label: "股息率", cls: "right", sortable: true },
+  { key: "xilv_pct", label: "股息率分位", cls: "right", sortable: true },
+  { key: "roe", label: "ROE", cls: "right", sortable: true },
+  { key: "ytd", label: "今年收益", cls: "right", sortable: true },
+];
+
+const state = { cat: "jx", query: "", sortKey: "pe_pct", sortDir: 1 };
+
+function counts() {
+  return {
+    jx: (ROW_MAP.jx || []).length,
+    zx: (ROW_MAP.zx || []).length,
+    gm: (ROW_MAP.gm || []).length,
+    hy: (ROW_MAP.hy || []).length,
+    cl: (ROW_MAP.cl || []).length,
+    zt: (ROW_MAP.zt || []).length,
+    jw: (ROW_MAP.jw || []).length,
+    zuhe: (ROW_MAP.zuhe || []).length,
+  };
+}
+
+function bandOf(expensivePct) {
+  if (expensivePct === null || expensivePct === undefined || isNaN(expensivePct)) return "na";
+  if (expensivePct <= 10) return "extlow";
+  if (expensivePct <= 30) return "low";
+  if (expensivePct <= 70) return "mid";
+  if (expensivePct <= 90) return "high";
+  return "exthigh";
+}
+const BAND_LABEL = { extlow: "极低", low: "较低", mid: "中性", high: "较高", exthigh: "极高", na: "—" };
+
+function mainMetric(row) {
+  if (row.recommand === "pb") return "pb";
+  if (row.recommand === "xilv") return "xilv";
+  return "pe";
+}
+function mainExpensivePct(row) {
+  if (row.not_applicable || row.kind === "portfolio" || row.kind === "watch") return null;
+  const m = mainMetric(row);
+  const p = m === "pb" ? row.pb_pct : m === "xilv" ? row.xilv_pct : row.pe_pct;
+  if (p === null || p === undefined || isNaN(p)) return null;
+  return m === "xilv" ? 100 - p : p;
+}
+function metricExpensivePct(row, key) {
+  const v = row[key];
+  if (v === null || v === undefined || isNaN(v)) return null;
+  if (key === "xilv_pct") return 100 - v;
+  return v;
+}
+// 分位着色动态跟随当前排序列：PE→PE分位、PB→PB分位、股息率→股息率分位；
+// ROE / 今年收益 / 指数无估值方向锚点 ⇒ 清除分位着色（回归普通文字）。
+function colorAnchor(sortKey) {
+  if (sortKey === "pe" || sortKey === "pe_pct") return "pe_pct";
+  if (sortKey === "pb" || sortKey === "pb_pct") return "pb_pct";
+  if (sortKey === "xilv" || sortKey === "xilv_pct") return "xilv_pct";
+  return null;
+}
+const ANCHOR_LABEL = { pe_pct: "PE分位", pb_pct: "PB分位", xilv_pct: "股息率分位" };
+function isNA(row) { return row.not_applicable || row.kind === "portfolio" || row.kind === "watch"; }
+function validAmt(v) { return v !== null && v !== undefined && !isNaN(v) && Number(v) !== 0; }
+
+function fmtNum(v, digits = 2) {
+  if (!validAmt(v)) return "—";
+  return Number(v).toFixed(digits);
+}
+function fmtPct(v, digits = 2) {
+  if (!validAmt(v)) return "—";
+  return Number(v).toFixed(digits) + "%";
+}
+function fmtROE(v) {
+  if (!validAmt(v)) return "—";
+  return (Number(v) * 100).toFixed(2) + "%";
+}
+function fmtYTD(v) {
+  if (v === null || v === undefined || isNaN(v)) return { text: "—", cls: "na" };
+  const n = Number(v);
+  const text = (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(2) + "%";
+  return { text, cls: n > 0.005 ? "up" : n < -0.005 ? "down" : "flat" };
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderHeader() {
+  document.getElementById("headRow").innerHTML = COLUMNS.map(c => {
+    const sorted = c.sortable && state.sortKey === c.key;
+    const ind = sorted ? `<span class="ind">${state.sortDir > 0 ? "▲" : "▼"}</span>` : "";
+    return `<th class="${c.cls}${c.sortable ? " sortable" : ""}${sorted ? " sorted" : ""}" data-key="${c.key}">${c.label}${ind}</th>`;
+  }).join("");
+  document.querySelectorAll("#headRow th.sortable").forEach(th => {
+    th.addEventListener("click", () => {
+      const key = th.dataset.key;
+      if (state.sortKey === key) state.sortDir *= -1;
+      else { state.sortKey = key; state.sortDir = (key === "ytd" || key === "xilv" || key === "xilv_pct" || key === "roe") ? -1 : 1; }
+      render();
+    });
+  });
+}
+
+function rowSortValue(row, key) {
+  if (key === "name") return row.name || "";
+  const v = row[key];
+  if (v === null || v === undefined || isNaN(v)) return null;
+  // 估值不适用的 0 占位不参与排序
+  if ((key === "pe" || key === "pb" || key === "xilv" || key === "roe") && Number(v) === 0) return null;
+  return Number(v);
+}
+
+function render() {
+  const catLabel = LABELS.find(x => x.key === state.cat)?.name || "";
+  const rawRows = (ROW_MAP[state.cat] || []).filter(row => {
+    if (!state.query) return true;
+    const q = state.query.toLowerCase();
+    return String(row.name || "").toLowerCase().includes(q) || String(row.code || "").toLowerCase().includes(q);
+  });
+  const rows = rawRows.slice().sort((a, b) => {
+    const va = rowSortValue(a, state.sortKey);
+    const vb = rowSortValue(b, state.sortKey);
+    if (va === null && vb === null) return 0;
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    if (typeof va === "string") return va.localeCompare(vb, "zh") * state.sortDir;
+    return (va - vb) * state.sortDir;
+  });
+
+  renderHeader();
+  const tbody = document.getElementById("tbody");
+  const countsMap = counts();
+  const isCombo = state.cat === "zuhe";
+  const isSelf = state.cat === "zx";
+  const anchor = colorAnchor(state.sortKey);
+
+  const pctSpan = (row, key) => {
+    const na = isNA(row);
+    if (na || !validAmt(row[key])) return `<span class="pct na">—</span>`;
+    if (key === anchor) {
+      const b = bandOf(metricExpensivePct(row, key));
+      return `<span class="pct ${b}">${fmtPct(row[key])}</span>`;
+    }
+    return `<span class="pct neutral">${fmtPct(row[key])}</span>`;
+  };
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="9">${state.query ? "没有匹配的指数" : "暂无数据"}</td></tr>`;
+  } else {
+    tbody.innerHTML = rows.map(row => {
+      const kind = row.kind || "index";
+      const na = isNA(row);
+      const ep = mainExpensivePct(row);
+      const band = na ? (kind === "portfolio" ? "portfolio" : "na") : bandOf(ep);
+      const bandText = kind === "portfolio" ? "自建组合" : (kind === "watch" ? "自选" : (na ? "估值不适用" : BAND_LABEL[band]));
+
+      const tagTitle = kind === "portfolio" ? "用户自建组合；估值接口后续单独建设，当前仅展示今年收益"
+        : kind === "watch" ? "来自现有自选列表；估值接口后续单独建设，当前仅展示今年收益"
+        : (na ? "该指数不适用 PE/PB 估值口径" : "按主指标 " + ({ pe: "PE", pb: "PB", xilv: "股息率" }[mainMetric(row)]) + " 分位 " + Number(ep).toFixed(2) + "% 判定");
+      let meta = `<span class="lv-tag ${band}" title="${tagTitle}">${bandText}</span>`;
+      if (row.stale && row.update_time) {
+        meta += `<span class="stale-note">更新于 ${esc(row.update_time)}</span>`;
+      } else if (kind === "portfolio") {
+        meta += `<span class="portfolio-note">${row.members || 0} 只成分 · 估值接口后续接入</span>`;
+      } else if (kind === "watch") {
+        meta += `<span class="portfolio-note">估值接口后续接入</span>`;
+      } else if (row.update_time && state.cat === "jw") {
+        meta += `<span class="portfolio-note">更新于 ${esc(row.update_time)}</span>`;
+      }
+
+      const star = row.insufficient
+        ? `<span class="star" title="数据不足十年，起始于 ${esc(row.start_date || "—")}">*</span>` : "";
+      const rec = row.recommand === "pb" ? `<span class="rec" title="参考站经验标记：该行业/指数更适合看 PB">荐PB</span>`
+        : row.recommand === "xilv" ? `<span class="rec" title="参考站经验标记：该指数更适合看股息率">荐股息</span>` : "";
+
+      const nameCell = `<td class="name-cell">
+        <div class="idx-line1"><span class="idx-name" title="${esc(row.name)}">${esc(row.name)}</span>${star}${rec}</div>
+        <div class="idx-code">${esc(row.code)}</div>
+        <div class="idx-meta">${meta}</div>
+      </td>`;
+
+      const peCell = `<td class="right"><span class="num${mainMetric(row) === "pe" && !na ? " strong" : ""}">${na ? "—" : fmtNum(row.pe)}</span></td>`;
+      const pePctCell = `<td class="right">${pctSpan(row, "pe_pct")}</td>`;
+      const pbCell = `<td class="right"><span class="num${mainMetric(row) === "pb" && !na ? " strong" : ""}">${na ? "—" : fmtNum(row.pb)}</span></td>`;
+      const pbPctCell = `<td class="right">${pctSpan(row, "pb_pct")}</td>`;
+      const xilvCell = `<td class="right"><span class="num${mainMetric(row) === "xilv" && !na ? " strong" : ""}">${na ? "—" : fmtPct(row.xilv)}</span></td>`;
+      const xilvPctCell = `<td class="right">${pctSpan(row, "xilv_pct")}</td>`;
+      const roeCell = `<td class="right"><span class="num">${na ? "—" : fmtROE(row.roe)}</span></td>`;
+      const ytd = fmtYTD(row.ytd);
+      const ytdCell = `<td class="right"><span class="ret ${ytd.cls}">${ytd.text}</span></td>`;
+
+      return `<tr class="clickable lv-${band}" data-code="${esc(row.code)}" data-kind="${kind}" title="点击行查看指数详情（详情页样式下一步单独评审）">
+        ${nameCell}${peCell}${pePctCell}${pbCell}${pbPctCell}${xilvCell}${xilvPctCell}${roeCell}${ytdCell}
+      </tr>`;
+    }).join("");
+  }
+
+  // 工具栏和脚注随分类变化
+  const tbTitle = document.getElementById("tbTitle");
+  const tbNote = document.getElementById("tbNote");
+  const tbRight = document.getElementById("tbRight");
+  const footNote = document.getElementById("footNote");
+  const anchorLabel = anchor ? ANCHOR_LABEL[anchor] : "无（ROE / 收益不参与估值着色）";
+  const sortedCol = COLUMNS.find(c => c.key === state.sortKey);
+  const sortLabel = sortedCol ? sortedCol.label : state.sortKey;
+  if (isCombo) {
+    tbTitle.textContent = "我的自建组合";
+    tbNote.textContent = `· 共 ${countsMap.zuhe} 个`;
+    tbRight.textContent = "复用同一表结构；估值接口后续单独建设，当前仅展示组合与今年收益";
+    footNote.innerHTML = `组合口径：组合来自本软件「组合」数据（portfolio_store）；用户拍板：组合估值涉及个股 PE/PB 本地自算与分位，和自选一并作为后续独立任务，当前仅展示组合名与今年收益，PE/PB/股息率/ROE/分位显示「—」，不填 0、不与外部指数分位混算。<br>组合仅供内部研究参考，不构成投资建议。`;
+  } else if (isSelf) {
+    tbTitle.textContent = "我的自选";
+    tbNote.textContent = `· ${countsMap.zx} 只（复用现有自选股列表）`;
+    tbRight.textContent = "复用现有自选列表；估值接口与组合同步后续单独建设，当前仅展示自选与今年收益";
+    footNote.innerHTML = `自选口径：复用现有自选股列表（已适配 ETF 搜索/加自选/当日涨跌）；用户拍板：自选与组合估值口径相同，需个股 PE/PB 本地自算与分位能力，作为后续独立任务，当前只展示列表与今年收益，估值列显示「—」。`;
+  } else {
+    tbTitle.textContent = `${catLabel}指数`;
+    tbNote.textContent = `· 共 ${countsMap[state.cat] || 0} 条${state.query ? ` · 筛选出 ${rows.length} 条` : ""}`;
+    tbRight.textContent = `分位着色跟随排序列：${anchorLabel} · 当前按「${sortLabel}」${state.sortDir > 0 ? "升序" : "降序"}`;
+
+    footNote.innerHTML = `* 成立不足 10 年（按全部历史计算，悬停看起始日） · 荐PB / 荐股息沿用参考站归属 · 估值等级按主指标（荐PB→PB、荐股息→股息率、否则PE） · 分位着色动态跟随当前排序列：PE/PB 低分位绿、高分位红，股息率/风险溢价反向（越便宜越绿、越贵越红）；点击 ROE / 今年收益则清除分位着色 · 涨跌沿用本软件约定（绿涨红跌，+/− 同步标注） · 估值数据仅供内部研究，不构成投资建议。`;
+  }
+}
+
+function renderCats() {
+  const c = counts();
+  document.getElementById("cats").innerHTML = LABELS.map(item => {
+    const n = c[item.key] ?? 0;
+    return `<button type="button" class="cat${state.cat === item.key ? " active" : ""}" data-cat="${item.key}">${item.name}<span class="count">${n}</span></button>`;
+  }).join("");
+  document.querySelectorAll(".cat").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.cat = btn.dataset.cat;
+      state.query = "";
+      document.getElementById("searchInput").value = "";
+      const lazyCat = state.cat === "zuhe" || state.cat === "zx";
+      state.sortKey = lazyCat ? "ytd" : "pe_pct";
+      state.sortDir = lazyCat ? -1 : 1;
+      renderCats();
+      render();
+    });
+  });
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const dark = root.dataset.theme !== "dark";
+  root.dataset.theme = dark ? "dark" : "light";
+  document.getElementById("themeToggle").textContent = dark ? "切换浅色" : "切换深色";
+}
+
+(function init() {
+  const params = new URLSearchParams(location.search);
+  if (params.get("theme") === "dark") {
+    document.documentElement.dataset.theme = "dark";
+    document.getElementById("themeToggle").textContent = "切换浅色";
+  }
+  const pc = params.get("cat");
+  if (pc && LABELS.some(x => x.key === pc)) {
+    state.cat = pc;
+    state.sortKey = (pc === "zuhe" || pc === "zx") ? "ytd" : "pe_pct";
+    state.sortDir = (pc === "zuhe" || pc === "zx") ? -1 : 1;
+  }
+  const ps = params.get("sort");
+  if (ps && COLUMNS.some(c => c.key === ps && c.sortable)) {
+    state.sortKey = ps;
+    state.sortDir = (ps === "ytd" || ps === "xilv" || ps === "xilv_pct" || ps === "roe") ? -1 : 1;
+  }
+  document.getElementById("themeToggle").addEventListener("click", toggleTheme);
+  document.getElementById("searchInput").addEventListener("input", e => {
+    state.query = e.target.value.trim();
+    render();
+  });
+  const modal = document.getElementById("helpModal");
+  document.getElementById("helpBtn").addEventListener("click", () => { modal.hidden = false; });
+  document.getElementById("helpClose").addEventListener("click", () => { modal.hidden = true; });
+  modal.addEventListener("click", e => { if (e.target === modal) modal.hidden = true; });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") modal.hidden = true; });
+  renderCats();
+  render();
+  if (params.get("modal") === "1") modal.hidden = false;
+})();
+</script>
+</body>
+</html>

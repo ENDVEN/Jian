@@ -102,6 +102,10 @@ class DeskData:
                       else pd.DataFrame())
             if result is None or result.empty:
                 result = eng.search_symbol(keyword)   # 经门面取数，UI 不碰 DAO
+            if (result is None or result.empty) and callable(
+                    getattr(eng, "search_fund_symbol", None)):
+                # ★2.43：场内基金（ETF/LOF）同样可按名称/代码搜索，与选标的共用口径
+                result = eng.search_fund_symbol(keyword)
         except Exception as e:                                  # noqa: BLE001 —— 查询失败也要给出路
             QMessageBox.warning(p, "查询失败",
                                 f"查花名册时出错：{e}\n\n可直接输 6 位代码（如 600519）。")

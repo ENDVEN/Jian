@@ -18,7 +18,7 @@ verified: 2026-12-16
 
 ---
 
-## 一、在途（active · 六件，2026-12-16 核对）
+## 一、在途（active · 七件，2026-12-17 核对）
 
 | 计划 | 一句话 | 状态 / 已完成 | 剩余 / 待做 |
 |---|---|---|---|
@@ -26,6 +26,7 @@ verified: 2026-12-16
 | [`active/DATA-PACK.md`](active/DATA-PACK.md) | 离线数据包 / 数据底座（SD卡 · 换电式预置数据）：预置历史数据包 + 导入/校验/隔离 | **DP0–DP2 已提交 2.39；导出 UI 已提交 2.40（待验收）· DP3 待上传 Releases** | 登记表+存储适配器架构；`build/verify/plan/import/rollback/installed_status/verify_installed`；CLI `scripts/build_data_pack.py`；数据管理页「📦 离线数据包」+「📤 导出数据包」弹窗（导出：资产勾选/full与test抽样/输出路径/可取消/回执含 SHA256；导入：默认合并 / 覆盖所选分区强制备份 / 预览 / 校验完整性）；首次启动空湖二选一（不给网址）；unit 297、ui_smoke 51；DP3 人工上传 GitHub Releases + 填 `data/packs/index.json`；§8 有实现与实测记录 |
 | [`active/THEME-DARK.md`](active/THEME-DARK.md) | 全局深色主题 / S2-3 外观与个性化（设计令牌化） | **T0–T4 已提交 2.41（2026-12-17，用户初步实机测试无具体问题）** | `ui/theme.py` 可扩展主题注册表（`ThemeSpec`/`register_theme()`）+ 旧配色角色表/翻译；`ui/theme_runtime.py` QSS/富文本/调色板/自绘/图表全局即时换肤；设置页 `appearance.theme`（浅/深/跟随系统/自定义主题）；30+ 文件颜色迁移；unit 7 + ui_smoke 4 条；余逐页视觉走查（可选）与 S2-3 续项（强调色/涨跌配色/字体/密度） |
 | [`active/ETF-LOF.md`](active/ETF-LOF.md) | 场内 ETF/LOF 接入：`etf_daily` 独立分区 · 基金代码路由 · 名册分表 · 本地等比前复权补跳空 · 不进 A 股扫描/广度 | **P1-1~P1-8 全部落地（2.13）；P1.5 下载可靠性 + P2 回测/参数研究/基准映射已完成落工作区（2.42，待实机验收）** | 待用户实机验收后移入 `done/`；可选扩表（基准映射新增条目需人工核对）；ETF 仍不进 A 股扫描/广度 |
+| [`active/INDEX-VALUATION.md`](active/INDEX-VALUATION.md) | 指数股指大模块：交易系统子分类「指数估值」· 8 分类（含组合）主列表 · 指数详情（估值/ROE/业绩/信息/阶段涨幅/成分股行业穿透） | **已拍板；样式稿通过并二次修订；主列表 + 数据层已落工作区（2.43 开发中，待评审/实机验收）** | 动态分位着色跟随排序列；自选/组合仅列表+今年收益（估值接口与本地个股 PE/PB 自算后置）；详情页仅占位窗口，等主列表拍板后开；实机对照 `design/2.43-index-valuation/qt-*.png` |
 | [`active/DATA-PLATFORM.md`](active/DATA-PLATFORM.md) | 数据底层平台与下载提速：provider 抽象 / 日更批量快照 / 目录与调度 / 存储 benchmark / 资产扩展 | **主体完成**：P1/P2/P3、P4-1 ETF、P4-2 财报估值、P4-4 期货、P5 质量体检/修复/压实/只读审计 | P3-5 planner 启动灰度（用户拍板暂缓）；P4-3 港股（暂缓）；P4-5 分钟线（口径已定、待定保留期限/复权/范围）；P5 冷热分层（不做）；受控实机修复演练（等真实自动候选） |
 | [`active/ARCH-PERF.md`](active/ARCH-PERF.md) | 架构与启动性能：P0 四件 + P1 惰性导入 + P2 测试分层 + 文档分卷 | **P0（2.03）/ P1（2.16）/ P2 测试分层（2.21）完成** | P2-3 目录归置（`models/`→`core/models/`、`samples/` 迁移、`widgets/` 按页分组）；P3 全市场扫描耗时（先计时再动） |
 ---

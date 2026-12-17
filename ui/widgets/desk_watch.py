@@ -26,6 +26,7 @@ import pandas as pd
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QDialog, QInputDialog, QListWidgetItem, QMenu, QMessageBox
 
+from data.asset_codes import is_fund_code
 from data.sync_service import ADJUST_NONE, ADJUST_QFQ, zone_for_adjust
 from ui.widgets.symbol_pick import normalize_stock_code   # ★1.70 / §11.5-125：代码直通（唯一口径）
 from data.watchlist_change import (ChangeSnapshot, baseline_date, direction_of,
@@ -63,38 +64,74 @@ class DeskWatch:
 
         ★1.70 / §11.5-125：花名册没命中时**代码直通**（纯 6 位 / 带 sh·sz·bj 前缀都认）——
           否则新机器（花名册天然为空）连"加自选"都做不到，而这一步本来不需要名称。
+        ★2.43 / 自选 ETF 适配：股票检索无结果时再查场内基金名册（ETF/LOF），
+          直通代码也经 `resolve_symbol` 补名称（ETF 不再只显示 6 位代码）。
         """
         p = self.page
         engine = getattr(p.main_win, "engine", None)
         if engine is None:
             return "", ""
+        keyword = str(keyword or "").strip()
         try:
             result = engine.search_symbol(keyword)
+            if (result is None or len(result) == 0) and callable(
+                    getattr(engine, "search_fund_symbol", None)):
+                result = engine.search_fund_symbol(keyword)
         except Exception as e:              # noqa: BLE001 —— 取数失败不该把整个页面崩掉
             print(f"自选快添加：查询失败 {e}")
+            result = None
+        if result is not None and len(result) > 0:
+            row = result.iloc[0]
+            return str(row["symbol"]), str(row.get("name", "") or "")
+        code = normalize_stock_code(keyword)     # 直通：名称留空，加载后再由花名册补
+        if not code:
             return "", ""
-        if result is None or len(result) == 0:
-            code = normalize_stock_code(keyword)     # 直通：名称留空，加载后再由花名册补
-            return (code, "") if code else ("", "")
-        row = result.iloc[0]
-        return str(row["symbol"]), str(row.get("name", "") or "")
+        name = ""
+        if callable(getattr(engine, "resolve_symbol", None)):
+            try:
+                resolved = engine.resolve_symbol(code)
+                if resolved:
+                    name = str(resolved.get("name") or "").strip()
+            except Exception:               # noqa: BLE001 —— 补名失败不阻断代码直通
+                name = ""
+        return code, name
 
     # ==========================================
     # 组合当日涨跌（§7-B8 R3）—— 算法全在 data/watchlist_change（零 Qt、可单独验收）
     # ==========================================
     def _load_daily_for_change(self, symbol: str):
-        """"这只票**今天真实涨跌**多少" ⇒ 固定读**前复权**日线。
+        """"这只票**今天真实涨跌**多少" ⇒ 统一读各资产自己的日线分区。
 
         【为什么与顶部那个"复权"选择无关】顶部选择管的是"图上给你看哪一份"；
         而"今天涨跌多少"问的是**市场表现** —— 除权日不复权会凭空多出一个假跌
         （价格被除权砍掉一截），前复权才是经济真相。这两件事不该互相牵连。
-        兜底：本地只有不复权数据时回落到不复权分区（否则整页都显示"没数据"）。
+        ★2.43 / 自选 ETF 适配：
+          · 场内基金（ETF/LOF）→ `etf_daily`（本地等比前复权），不再误读 `kline_daily`；
+          · 股票仍优先前复权，本地只有不复权时回落 raw（保留旧兼容）。
         """
         p = self.page
+        lake = p.data_lake
+        # 统一读口优先（真 lake / 新假件）；部分老测试桩没有 load_daily ⇒ 走下面的显式分区兜底
+        if callable(getattr(lake, "load_daily", None)):
+            try:
+                df = lake.load_daily(symbol)
+                if df is not None and len(df):
+                    return df
+            except Exception:               # noqa: BLE001 —— 统一口异常时继续按分区找
+                pass
+        if is_fund_code(symbol):
+            zone = "etf_daily"
+            if callable(getattr(lake, "daily_zone_for", None)):
+                try:
+                    zone = lake.daily_zone_for(symbol)
+                except Exception:           # noqa: BLE001
+                    zone = "etf_daily"
+            return (lake.load_data(zone, symbol)
+                    if lake.exists(zone, symbol) else pd.DataFrame())
         for adjust in (ADJUST_QFQ, ADJUST_NONE):
             zone = zone_for_adjust(adjust)
-            if p.data_lake.exists(zone, symbol):
-                return p.data_lake.load_data(zone, symbol)
+            if lake.exists(zone, symbol):
+                return lake.load_data(zone, symbol)
         return pd.DataFrame()
 
     def _change_snapshot(self) -> dict:

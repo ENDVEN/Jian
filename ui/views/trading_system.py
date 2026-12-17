@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QListWidget,
 from core.preferences import preferences
 from ui.theme import theme_tokens
 from ui.views.etf_flow import EtfFlowView
+from ui.views.index_valuation import IndexValuationView
 from ui.widgets.etf_flow_parts import qss_color
 
 __all__ = ["TradingSystemView", "PREF_KEY"]
@@ -47,6 +48,7 @@ QListWidget {{ background: {c['surface']}; border: 1px solid {c['border']};
 def _default_specs(main_win):
     return [
         ("etf_flow", "国家队跟踪", lambda: EtfFlowView(main_win)),
+        ("index_valuation", "指数估值", lambda: IndexValuationView(main_win)),
     ]
 
 
@@ -140,6 +142,8 @@ class TradingSystemView(QWidget):
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
+        # ★2.43：隐藏 QTabBar 贯穿顶部的基线（样式上像一圈隐约的方框，视觉出戏）
+        self.tabs.tabBar().setDrawBase(False)
         self.tabs.setMovable(True)
         self.tabs.tabBar().setExpanding(False)
         self.tabs.currentChanged.connect(self._on_tab_changed)
@@ -284,3 +288,7 @@ class TradingSystemView(QWidget):
     @property
     def etf_flow_view(self):
         return self._pages.get("etf_flow")
+
+    @property
+    def index_valuation_view(self):
+        return self._pages.get("index_valuation")

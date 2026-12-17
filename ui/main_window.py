@@ -763,11 +763,28 @@ class JianMainWindow(QMainWindow):
         panel.show()
         panel.raise_()
 
+    def _sync_content_margins(self) -> None:
+        """★2.43：顶部直接是页签的页面（交易系统 / 市场回测）去掉内容区上边距，让页签贴顶。
+
+        之前统一用 `content_area.setContentsMargins(20, 20, 20, 20)` ⇒ 页签上方空白 20px，
+        视觉上离标题栏太远；其余页面保持原 20px 边距不动（不波及其它页版式）。
+        """
+        page = self.content_area.currentWidget()
+        top_tab = any(
+            page is not None and page is self._built_pages.get(key)
+            for key in ("backtest", "trading_system")
+        )
+        self.content_area.setContentsMargins(20, 0 if top_tab else 20, 20, 20)
+
     def _on_page_changed(self, *_a) -> None:
         """页面 / 子页签变了 ⇒ 页面内悬浮的浮窗跟着走：
         **同一页换子页签**（M1↔M2↔M3）= 上下文变了 ⇒ 就地刷新（方案与标题胶囊一起换）；
         **换到别的页** = 它已不属于当前页 ⇒ 收起（用户下次点「ƒ 库」会把它挂到新页上）。
         """
+        try:
+            self._sync_content_margins()
+        except Exception:  # noqa: BLE001 —— 版式微调失败不该阻断页面切换逻辑
+            pass
         panel = getattr(self, '_formula_hub_panel', None)
         if panel is None:
             return

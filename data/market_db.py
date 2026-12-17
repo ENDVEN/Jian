@@ -45,6 +45,8 @@ class DataLakeManager:
             
             # 2. 宏观与指数区 (Macro & Indexes)
             "index_daily": os.path.join(self.lake_root, "macro", "index"),       # 宽基指数、申万行业指数
+            # ★2.43 / INDEX-VALUATION：指数估值快照（当前 190 只指数，单文件 snapshot）
+            "index_valuation": os.path.join(self.lake_root, "index", "valuation"),
             "macro_eco": os.path.join(self.lake_root, "macro", "economy"),       # 宏观经济(CPI, M2, 社融等)
             
             # 3. 财务与基本面区 (Fundamentals)
