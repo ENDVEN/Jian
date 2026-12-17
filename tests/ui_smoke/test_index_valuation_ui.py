@@ -232,16 +232,23 @@ class TestIndexValuationUI(unittest.TestCase):
         self.assertEqual(names, ["沪深300ETF", "贵州茅台"])
         self.assertEqual(model.index(0, 1).data(), "—")
 
-    def test_row_click_placeholder_and_back(self):
+    def test_row_click_detail_and_back(self):
         model = self.view.table.model()
         first = model.row_at(0)
         self.view.table._on_clicked(model.index(0, 0))
-        self.assertEqual(self.view.stack.currentIndex(), 1)
-        self.assertIn(first["name"], self.view.placeholder.lbl_title.text())
-        self.view.placeholder.btn_back.click()
-        self.assertEqual(self.view.stack.currentIndex(), 0)
+        self.assertIs(self.view.stack.currentWidget(), self.view.detail)
+        self.assertIn(first["name"], self.view.detail.hero.lbl_name.text())
+        self.assertEqual(self.view.detail.hero.lbl_code.text(), first["code"])
+        self.view.detail.btn_back.click()
+        self.assertIs(self.view.stack.currentWidget(), self.view._list_page)
         self.assertEqual(self.view._category, "jx")
         self.assertEqual(len(model.data_rows()), 13)
+        # 非指数（自选/组合）仍走详情占位
+        self.view._on_row_clicked({"kind": "watch", "code": "510300",
+                                   "name": "沪深300ETF"})
+        self.assertIs(self.view.stack.currentWidget(), self.view.placeholder)
+        self.view.placeholder.btn_back.click()
+        self.assertIs(self.view.stack.currentWidget(), self.view._list_page)
 
     def test_help_and_ingest_into_trading_system(self):
         self.view.open_help()

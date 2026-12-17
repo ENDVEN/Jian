@@ -20,6 +20,7 @@ from core.index_valuation import color_anchor_for_sort, default_sort_for_categor
 from data import index_registry
 from data.index_valuation_service import IndexValuationService, registry_totals
 from ui.theme import theme_tokens
+from ui.views.index_detail import IndexDetailPage
 from ui.workers import IndexValuationRefreshWorker
 from ui.widgets.index_val_parts import (
     IndexHelpDialog, IndexPlaceholderPage, IndexSearchLineEdit, PillButton,
@@ -35,7 +36,8 @@ _ANCHOR_LABEL = {"pe_pct": "PE分位", "pb_pct": "PB分位", "xilv_pct": "股息
 
 
 class IndexValuationView(QWidget):
-    def __init__(self, main_win=None, service=None, *, auto_load: bool = True):
+    def __init__(self, main_win=None, service=None, *, auto_load: bool = True,
+                 detail_service=None):
         super().__init__()
         self.main_win = main_win
         self._service = service or IndexValuationService()
@@ -63,6 +65,10 @@ class IndexValuationView(QWidget):
         self.placeholder = IndexPlaceholderPage(self)
         self.placeholder.back_requested.connect(self.show_list)
         self.stack.addWidget(self.placeholder)
+        self.detail = IndexDetailPage(self, service=detail_service,
+                                      auto_fetch=self._auto_enabled())
+        self.detail.back_requested.connect(self.show_list)
+        self.stack.addWidget(self.detail)
         self.stack.setCurrentIndex(0)
 
         self._init_pills()
@@ -404,7 +410,8 @@ class IndexValuationView(QWidget):
                 "* 成立不足 10 年（按全部历史计算，悬停看起始日） · 荐PB / 荐股息沿用参考站归属 · "
                 "估值等级按主指标（荐PB→PB、荐股息→股息率、否则PE） · 分位着色动态跟随当前排序列："
                 "PE/PB 低分位绿、高分位红，股息率反向（越便宜越绿、越贵越红）；点击 ROE / 今年收益则清除"
-                "分位着色 · 涨跌沿用本软件约定（绿涨红跌，+/− 同步标注） · 估值数据仅供内部研究，不构成投资建议。")
+                "分位着色 · 分位默认按本地历史重算，与快照差异超 5 个百分点回退快照 · "
+                "涨跌沿用本软件约定（绿涨红跌，+/− 同步标注） · 估值数据仅供内部研究，不构成投资建议。")
             self.model.set_empty_text(
                 "本地暂无指数估值数据；后台会自动更新，也可点击右上角「更新数据」"
                 if not (self._snapshot or {}).get("ok") else "暂无指数")
@@ -424,11 +431,16 @@ class IndexValuationView(QWidget):
         self._sync_toolbar()
 
     def _on_row_clicked(self, row: dict) -> None:
+        row = row or {}
+        if str(row.get("kind") or "index") == "index":
+            self.detail.show_row(row)
+            self.stack.setCurrentWidget(self.detail)
+            return
         self.placeholder.show_item(row)
-        self.stack.setCurrentIndex(1)
+        self.stack.setCurrentWidget(self.placeholder)
 
     def show_list(self) -> None:
-        self.stack.setCurrentIndex(0)
+        self.stack.setCurrentWidget(self._list_page)
 
     def open_help(self) -> None:
         if self._help_dialog is None:
@@ -519,6 +531,7 @@ class IndexValuationView(QWidget):
     def apply_theme(self) -> None:
         self.setStyleSheet(build_index_valuation_qss())
         self.placeholder.apply_theme()
+        self.detail.apply_theme()
         t = theme_tokens()
         for band, sw in self._legend_swatches.items():
             sw.set_color(band_color(band, t))
@@ -539,3 +552,4 @@ class IndexValuationView(QWidget):
         if worker is not None and worker.isRunning():
             worker.quit()
             worker.wait(1500)
+        self.detail.shutdown()

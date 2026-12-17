@@ -70,3 +70,28 @@
 ## 下一步（下一会话直接照做，无需重新确认）
 
 实现 Qt 详情页（数据层 → UI 6 标签 → 导出 PNG → 测试），按 `docs/plans/active/INDEX-VALUATION.md` §3.6 的落地顺序执行；样式稿与拍板记录已随 2.45 提交。
+
+## Qt 落地进度（2.46 已提交，待实机验收）
+
+- **放大窗口优化（2026-12-18 用户反馈后补）**：`⤢` 放大改为整张图卡窗口（对齐样式稿 `card.is-fullscreen`）：保留快照行/图例/底部说明/叠加开关与关闭按钮；窗口带最大化与可拖拽边框，初始按屏幕可用区 90%×88% 居中；图表不再固定 540 高，随窗口宽高实时重绘；日期刻度数量（宽度自适应，最多 10 个）、纵轴网格段数与字号随尺寸自适应；放大窗口内开关与主卡片双向同步。
+- **原 Qt 落地内容**：见下。
+
+- **实现**：`core/index_valuation_detail.py`（纯计算 + 分位对齐 helper）· `data/index_valuation_detail.py`（本地历史 + 10Y 国债缓存 `macro_eco/cn_bond_10y` + 成分股缓存 `~/.jian_data/index_detail/constituents/` + 后台按需补全）· `ui/views/index_detail.py` + `ui/widgets/index_detail_{charts,parts,tables,metric_panes,data_panes}.py` · `ui/workers_index.py`（DetailWorker）· `ui/views/index_valuation.py`（接入详情页，指数行进详情；自选/组合仍占位）· 主列表分位对齐 `data/index_valuation_service.py`。
+- **覆盖**：6 标签（估值走势 / ROE / 指数业绩 / 估值信息 / 阶段涨幅 / 成分股行业穿透）；默认主指标/近10年/叠加全关；风险溢价差值·比值切换；ROE 无额外标注；阶段 12 条（默认 6 + 展开）；仅申万环图 + 成分表 + 关联基金「后续接入」占位；图表全屏；导出 PNG（仅当前激活标签页面，默认名 `指数名_代码_日期.png`，不提供 CSV）；浅/深主题 token 跟随；返回保留主列表分类/搜索/排序状态。
+- **验证**：unit 357/0 · integration 3/0 · ui_smoke 82/0 · `scripts/check_docs.py` 全过。
+- **Qt 对照截图**（同一 000811.CSI 样例，1120 宽，浅色/深色）：
+
+| 文件 | 内容 |
+|---|---|
+| `qt-light-valuation.png` | 估值走势默认（主指标 PB · 近10年 · 叠加全关） |
+| `qt-light-valuation-rp.png` | 风险溢价（股债·比值）模式 + 差值/比值切换 |
+| `qt-light-roe.png` | ROE 单图（5 档背景带；均值/70日均线默认关；无额外标注） |
+| `qt-light-performance.png` | 指数业绩（今年 / 净值走势；区间收益 + 最大回撤） |
+| `qt-light-info.png` | 估值信息 6 行表 |
+| `qt-light-stage.png` | 阶段涨幅（默认 6 行 + 展开全部 12 条） |
+| `qt-light-constituents.png` | 成分股行业穿透（申万环图 + 50 只成分表 + 关联基金占位 + 导出按钮） |
+| `qt-dark-valuation.png` | 深色主题估值走势 |
+| `qt-light-valuation-fullscreen.png` | 估值走势放大窗口（保留快照/图例/说明/叠加开关；1500×920 窗口，日期/纵轴刻度自适应） |
+| `qt-dark-roe-fullscreen.png` | 深色主题 ROE 放大窗口（保留快照/图例/说明/均值与 70 日开关） |
+
+已随 2.46 提交（未 push）；待用户实机验收。

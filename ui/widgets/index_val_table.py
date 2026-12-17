@@ -126,6 +126,13 @@ def row_tooltip(row: dict | None, key: str) -> str:
             lines.append(f"数据不足十年，起始于 {start}")
         if row.get("stale") and row.get("update_time"):
             lines.append(f"数据陈旧：更新于 {row.get('update_time')}")
+        src = row.get("pct_source")
+        if isinstance(src, dict) and src:
+            main = main_metric(row)
+            if src.get(main) == "snapshot_fallback":
+                lines.append("本地历史重算与快照分位差超限（>5pp），已回退快照分位")
+            elif src.get(main) == "snapshot":
+                lines.append("本地暂无可用历史，分位使用快照值")
     return "\n".join(lines)
 
 

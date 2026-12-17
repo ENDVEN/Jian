@@ -32,7 +32,7 @@ verified: 2026-12-16
 | [`2.30-etf-flow-ui/`](2.30-etf-flow-ui/) | 国家队跟踪界面重设计（浅/深色 token · 仪表 · 满宽榜 · 专业明细表） | ✅ 已按样式稿实现并提交 2.35（待实机验收） | 用户 2026-12-16 确认 6 项取舍；配色「松烟·墨青」、signal_v4 两层模型、历史批量回补/方案 B（见本目录 README §六–§八）；全局深色 S2-3 见 `docs/plans/active/THEME-DARK.md` |
 | [`2.36-etf-flow-m2/`](2.36-etf-flow-m2/) | 国家队跟踪 M2 样式样例 v2（② 资金走势 / ③ 资金结构 20 日全景） | ✅ v2 已落 Qt（工作区，待实机验收） | ② 保留（归一化份额 + 可编辑分组构成）；③ 单独开页签（v2 强化对比度/数据引导/对齐）；④ 估值量价、⑤ 历史研究整体移除；打开 `m2-sample.html` 查看 |
 | [`2.43-index-valuation/`](2.43-index-valuation/) | 交易系统子分类「指数估值」主列表（8 分类含组合 · 9 列 · 动态分位着色 · 热力/角标/星号/陈旧/缺值/口径弹窗 · 详情占位） | ✅ 样式稿已评审并通过；Qt 主列表 2.43 已提交（2026-12-17） | 对应 `docs/plans/active/INDEX-VALUATION.md`；打开 `index.html`（`?theme=dark`、`?cat=hy&sort=pb_pct/zuhe/zx/cl`、`?modal=1`）；实机对照 `qt-*.png` 与 README |
-| [`2.45-index-valuation-detail/`](2.45-index-valuation-detail/) | 指数详情样式稿（6 标签：估值走势 / ROE / 指数业绩 / 估值信息 / 阶段涨幅 / 成分股行业穿透（仅申万，关联基金占位）；000811.CSI 真实样例数据） | ✅ 样式稿已评审拍板（11条）并同步修订；待落 Qt（2026-12-17） | 拍板结果与 Qt 落地规格见 `docs/plans/active/INDEX-VALUATION.md` §3.6 与本目录 README；打开 `index.html`（`?theme=dark`、`?tab=...`、`?metric=pb|xilv|rp&rpmode=ratio`）；截图 `light-*.png`/`dark-valuation.png` |
+| [`2.45-index-valuation-detail/`](2.45-index-valuation-detail/) | 指数详情样式稿（6 标签：估值走势 / ROE / 指数业绩 / 估值信息 / 阶段涨幅 / 成分股行业穿透（仅申万，关联基金占位）；000811.CSI 真实样例数据） | ✅ 样式稿已评审拍板（11条）；Qt 详情页已提交 2.46（含放大窗口优化，待实机验收） | 拍板结果与 Qt 落地规格见 `docs/plans/active/INDEX-VALUATION.md` §3.6 与本目录 README；打开 `index.html`（`?theme=dark`、`?tab=...`、`?metric=pb|xilv|rp&rpmode=ratio`）；样式稿截图 `light-*.png`/`dark-valuation.png`，Qt 对照截图 `qt-*.png`（含全屏放大 `qt-light-valuation-fullscreen.png` / `qt-dark-roe-fullscreen.png`） |
 
 ## 未完成的设计相关事项
 

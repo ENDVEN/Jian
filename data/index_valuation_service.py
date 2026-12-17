@@ -17,6 +17,7 @@ import tempfile
 from datetime import date, datetime, timedelta
 
 from core.index_valuation import as_float, compute_ytd_return, weighted_ytd
+from core.index_valuation_detail import align_row_percentiles
 from data import index_registry
 from data.index_valuation_feed import (
     IndexValuationFetchError, ProviderChain, ReferenceIndexValuationProvider,
@@ -24,7 +25,8 @@ from data.index_valuation_feed import (
     snapshot_frame,
 )
 from data.index_valuation_history import (
-    HISTORY_METRICS, append_snapshot_history, backfill_history, history_summary,
+    HISTORY_METRICS, ZONE_INDEX_VALUATION_HISTORY, append_snapshot_history,
+    backfill_history, history_summary, load_history,
 )
 from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore
@@ -161,6 +163,7 @@ class IndexValuationService:
             self._provider = ProviderChain([ReferenceIndexValuationProvider()])
         self._now_fn = now_fn
         self._ytd_cache: dict[tuple[str, str, float], float | None] = {}
+        self._hist_cache: dict[str, tuple[float, object]] = {}
 
     def _now(self, now: datetime | None = None) -> datetime:
         if now is not None:
@@ -372,8 +375,59 @@ class IndexValuationService:
         snap = snapshot if isinstance(snapshot, dict) else self.load_snapshot()
         if not snap.get("ok"):
             return []
-        return [dict(row) for row in snap.get("rows") or []
+        rows = [dict(row) for row in snap.get("rows") or []
                 if key in (row.get("category_keys") or ())]
+        return self._align_percentiles(rows)
+
+    # ---------------- 主列表分位对齐（★2.46 / 与详情头卡同 helper） ----------------
+    def _history_for_alignment(self, code: str):
+        code = str(code or "").strip()
+        if not code:
+            return None
+        lake = self._lake_obj()
+        try:
+            mtime = float(lake.file_mtime(ZONE_INDEX_VALUATION_HISTORY, code))
+        except Exception:  # noqa: BLE001
+            mtime = 0.0
+        hit = self._hist_cache.get(code)
+        if hit is not None and hit[0] == mtime:
+            return hit[1]
+        if mtime > 0:
+            try:
+                hist = load_history(lake, code)
+            except Exception:  # noqa: BLE001
+                hist = None
+        else:
+            hist = None
+        self._hist_cache[code] = (mtime, hist)
+        if len(self._hist_cache) > 512:
+            self._hist_cache.clear()
+            self._hist_cache[code] = (mtime, hist)
+        return hist
+
+    def _align_percentiles(self, rows: list[dict]) -> list[dict]:
+        """本地历史重算 PE/PB/股息率分位；缺失/超差回退快照（pct_source 可追溯）。"""
+        out = []
+        for row in rows:
+            if (str(row.get("kind") or "index") != "index"
+                    or row.get("not_applicable")):
+                row = dict(row)
+                row.setdefault("pct_source", {})
+                row.setdefault("pct_source_main", "")
+                row.setdefault("pct_recalc", {})
+                out.append(row)
+                continue
+            hist = self._history_for_alignment(str(row.get("code") or ""))
+            if hist is None or len(hist) == 0:
+                row = dict(row)
+                row["pct_source"] = {"pe": "snapshot", "pb": "snapshot",
+                                     "xilv": "snapshot"}
+                row["pct_source_main"] = "snapshot"
+                row["pct_recalc"] = {}
+                out.append(row)
+                continue
+            out.append(align_row_percentiles(row, hist))
+        return out
 
     def category_counts(self, snapshot: dict | None = None) -> dict[str, int]:
         """8 个分类的页签数量：指数用快照（未更新时用注册表静态数），自选/组合实时统计。"""

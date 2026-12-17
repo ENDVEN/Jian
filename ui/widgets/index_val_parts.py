@@ -449,6 +449,9 @@ class IndexHelpDialog(QDialog):
         add_para("<b>主指标与角标</b>：列表与详情的估值等级、状态说明统一按「主指标」判定——"
                  "带「荐PB」角标用 PB 分位，带「荐股息」角标用股息率分位，其余用 PE 分位；"
                  "角标沿用参考站的经验归属。PE 指市盈率（TTM），PB 指市净率（LF）。")
+        add_para("<b>分位口径</b>：主列表与详情头卡默认近 10 年分位按<b>本地历史重算</b>；"
+                 "若与快照接口分位相差超过 5 个百分点，或本地历史缺失/样本不足/滞后于快照，"
+                 "则回退使用快照分位（行悬停可见来源提示）。详情切换 3 / 5 年区间按对应历史窗口重算。")
         add_para("<b>星号 *</b>：指数成立不足 10 年，分位与均值按全部历史计算（悬停可见起始日）。"
                  "陈旧数据行内标注「更新于 YYYY-MM-DD」；无数据或不适用的指标显示「—」或"
                  "「估值不适用」，不填 0。涨跌沿用本软件约定（绿涨红跌）。")
@@ -509,6 +512,10 @@ class IndexPlaceholderPage(QWidget):
         tag = {"portfolio": "自建组合", "watch": "自选"}.get(kind, "指数")
         self.lbl_title.setText(f"{name} · 详情页后续建设")
         self.lbl_name.setText(f"{tag} · {code}（当前仅占位窗口，返回列表可继续浏览）")
+        if kind in ("portfolio", "watch"):
+            self.lbl_body.setText(
+                "按用户拍板：自选与组合当前仅展示列表与今年收益，估值接口与个股 PE/PB 本地自算"
+                "作为后续独立任务建设；指数行点击可进入完整指数详情页。")
         self.lbl_body.setVisible(True)
 
     def apply_theme(self) -> None:

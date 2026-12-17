@@ -124,6 +124,11 @@ def append_snapshot_history(lake, rows, fetched_at: str | None = None) -> dict:
             existing = old[old["date"] == rec["date"]]
             if len(existing):
                 prev = existing.iloc[-1]
+                # 快照行不带 close：同日期已有历史底稿 close 时不得把它抹成空
+                if rec.get("close") is None:
+                    prev_close = as_float(prev.get("close"))
+                    if prev_close is not None:
+                        rec["close"] = prev_close
                 same = all(_same_val(prev.get(k), rec.get(k))
                            for k in (*HISTORY_METRICS, "close"))
                 if same:

@@ -101,6 +101,16 @@ class ReferenceIndexValuationProvider:
                 f"历史接口返回为空（{code}/{metric}）")
         return series
 
+    def fetch_constituents(self, code: str) -> dict:
+        """参考站成分股接口：返回 gp.list（成分股/权重/行情）与 hy.sw_category（申万分布）。"""
+        code = str(code or "").strip()
+        if not code:
+            raise IndexValuationFetchError("缺少指数代码（无法获取成分股）")
+        payload = self._get("/index-valuation/constituents", {"code": code})
+        if not isinstance(payload, dict) or not payload:
+            raise IndexValuationFetchError(f"成分股接口返回为空（{code}）")
+        return payload
+
 
 class ProviderChain:
     """多源 Provider 链（阶段 A 框架）：按优先级依次尝试，全部失败才抛错。
@@ -151,6 +161,20 @@ class ProviderChain:
                 errors.append(f"{name}: {str(exc)[:120]}")
         detail = "；".join(errors) if errors else "Provider 未实现 fetch_history"
         raise IndexValuationFetchError(f"历史回填失败（{code}/{metric}）：{detail}")
+
+    def fetch_constituents(self, code: str) -> dict:
+        errors = []
+        for provider in self.providers:
+            fn = getattr(provider, "fetch_constituents", None)
+            if not callable(fn):
+                continue
+            name = str(getattr(provider, "source_name", "") or type(provider).__name__)
+            try:
+                return fn(code)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{name}: {str(exc)[:120]}")
+        detail = "；".join(errors) if errors else "Provider 未实现 fetch_constituents"
+        raise IndexValuationFetchError(f"成分股获取失败（{code}）：{detail}")
 
 
 def _as_text(v) -> str:

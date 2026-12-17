@@ -9,7 +9,7 @@ verified: 2026-12-17
 # 指数股指大模块 · 指数估值（交易系统子分类）
 
 > **状态（2026-12-17 已拍板并进入落地）**：验收顺序 = **先样式稿 → 二次修正 → 主列表（详情页先留空占位窗口）→ 主列表拍板后再单独开详情页内容**。
-> **进度（2026-12-17）**：2.43 已提交（主列表 Qt + 数据层/服务 + 自选 ETF 适配 + 页签版式修复）；2.44 已提交（阶段 A 数据底座，待验收）；**S2 详情页样式稿已评审拍板（11 条，记录在 §3.6）并同步修订**（`design/2.45-index-valuation-detail/`），**2.45 已提交（样式稿 + 拍板记录）**；**下一会话直接实现详情页 Qt（详情页目前仍只占位窗口）**。
+> **进度（2026-12-17）**：2.43 已提交（主列表 Qt + 数据层/服务 + 自选 ETF 适配 + 页签版式修复）；2.44 已提交（阶段 A 数据底座，待验收）；S2 详情页样式稿与 11 条拍板已提交 2.45；**2.46 已提交：S2 详情页 Qt（6 标签 + 导出 PNG + 主列表/详情分位对齐 + 放大窗口整卡/自适应优化），待用户实机验收**，对照截图见 `design/2.45-index-valuation-detail/qt-*.png`。
 > 执行层面的数据源验证/排期由开发者自由裁决；本文件保留实测依据、细化拆解表、组合/自选接口设计与分期。
 > **定位**：侧边栏一级「交易系统」下与「国家队跟踪」同级的子分类 **「指数估值」**，默认排第 2，可拖拽/管理排序。
 > **原则**：只借鉴参考站（韭圈投研工作台）的信息架构、层级与交互，不抄外观/文案/数据接口；不承诺投资建议；数据源由独立 provider 层隔离，缺失写「— / 估值不适用 / 数据不足」，不填 0。
@@ -310,7 +310,17 @@ Row = {
    - 关联基金后续接入后的双击弹窗（见第 1 条）同样只做加自选 + 跳转市场行情。
 12. **样式稿当前状态**：`design/2.45-index-valuation-detail/index.html` 已同步 1~11 条修订；截图：`light-valuation.png`（默认无叠加）、`light-valuation-rp.png`（风险溢价比值切换）、`light-roe.png`（无多余标注）、`light-performance.png`、`light-info.png`、`light-stage.png`、`light-constituents.png`（仅申万 + 关联基金「后续接入」占位 + 导出按钮）、`dark-valuation.png`。
 
-**S2 Qt 落地建议顺序（下一次照此开工）**：
+**S2 Qt 落地进度（2.46 已提交，待用户实机验收）**：
+- **纯计算** `core/index_valuation_detail.py`（662 非空行）：`align_percentile` / `align_row_percentiles` / `header_payload`（主列表与详情头卡共用；`PERCENTILE_DIFF_LIMIT=5.0`、`MIN_HISTORY_POINTS=20`、`pct_source = history | snapshot_fallback | snapshot | missing`，历史滞后/缺失/样本不足/超差回退快照）；估值走势/ROE 统计与 70MA；风险溢价差值/比值；行情、指数业绩（净值/回撤）、阶段/月/季/年涨幅与涨跌天数、估值信息 6 行。
+- **数据服务** `data/index_valuation_detail.py`（378 非空行）：`IndexValuationDetailService` 读本地历史 + 10Y 国债收益率缓存（`macro_eco/cn_bond_10y`，akshare `bond_zh_us_rate` 懒导入按需刷新）；成分股/申万分布缓存 `~/.jian_data/index_detail/constituents/<code>.json`（原子写、TTL 24h、同步读缓存绝不联网）；`refresh_detail` 后台按缺失补历史底稿（回填 4 指标）/10Y/成分股，单项失败不阻断、15 分钟失败冷却；`data/index_valuation_feed.py` 新增 `fetch_constituents`（Provider 链）；`data/index_valuation_history.py` 快照追加同日期保留历史底稿 `close`；`ui/workers_index.py` 新增 `IndexValuationDetailWorker`（经 `ui/workers.py` 门面）。
+- **主列表分位对齐**：`data/index_valuation_service.py::list_category` 为指数行接入 `align_row_percentiles`（按历史文件 mtime 缓存），行模型多 `pct_source`/`pct_source_main`/`pct_recalc`，`row_tooltip` 提示回退/快照来源；口径说明弹窗与主表脚注同步说明。
+- **UI**：`ui/views/index_detail.py` + `ui/widgets/index_detail_{charts,parts,tables,metric_panes,data_panes}.py`；接入 `IndexValuationView` 的 `QStackedWidget`（指数行进详情页；自选/组合仍占位并说明后续接入）；6 标签默认主指标/近10年/叠加全关、差值比值切换、ROE 无额外标注、阶段 6+展开 12、仅申万环图+成分表+关联基金「后续接入」占位、图表全屏；返回保留列表分类/搜索/排序状态；导出 PNG（`QFileDialog`，默认名 `指数名_代码_日期.png`，仅当前激活标签页面、不提供 CSV/Excel）；浅/深主题 token 跟随（`theme_runtime` 切换验证）。
+- **图表放大优化（2026-12-18 用户反馈后补）**：`ChartFullscreenDialog` 改为放大整张图卡（保留快照行/图例/底部说明/叠加开关/关闭按钮，对齐样式稿 `card.is-fullscreen` 语义），窗口带最大化/可拖拽边框、初始尺寸按当前屏幕可用区 90%×88% 自适应并居中；图表 `set_expandable(True)` 解除固定高度随窗口宽高实时重绘，日期刻度数量（按宽度自适应，最多 10 个）、纵轴网格段数与字号随尺寸自适应；放大窗口内的叠加开关与主卡片双向同步（点击即更新主卡片复选框、图例、说明与悬停数据）；`IndexPerformanceChart` 同步支持缩放。
+- **验证**：unit **357/0**（新增 17 条：分位正常/超差/缺失/3-5年窗口/风险溢价/业绩/阶段/信息/头卡/数据服务刷新与失败/主列表对齐/close 保留）；integration **3/0**；ui_smoke **82/0**（新增 6 条：头卡行情默认值、指标/风险溢价/区间/叠加/ROE、业绩/信息/阶段/成分股、导出 PNG + 深浅色、列表返回状态、后台补全成功/失败与 auto_fetch；放大窗口断言扩充：内容保留/最大化标志/窗口放大后图表宽高增大/开关双向同步/标题）；旧冒烟 chart **1080/0**、overlay **1291/2**（既有本机数据水位 `000004` + `param_sweep.py` 402 行基线，非本轮引入）；`scripts/check_docs.py` 全过。
+- **截图对照**：`design/2.45-index-valuation-detail/qt-{light-valuation,light-valuation-rp,light-roe,light-performance,light-info,light-stage,light-constituents,dark-valuation,light-valuation-fullscreen,dark-roe-fullscreen}.png`（按样式稿真实样例 000811.CSI 渲染）。
+- **状态**：**2.46 已提交，待用户实机验收**（未 push）。
+
+**S2 Qt 落地建议顺序（已按此实施，保留作记录）**：
 1. 详情数据服务/纯计算（新增模块，放 `data/index_valuation_detail.py` + `core/index_valuation_detail.py` 或扩展现有但保持行数）：读取本地历史（PE/PB/股息率/ROE/close）+ 风险溢价（差值/比值，10Y 国债收益率来源需缓存/本地数据湖或按需取 akshare 并缓存）+ 阶段/月度/季度/年度收益与涨跌天数 + 估值信息统计 + 分位对齐 helper；成分股/行业/基金接口封装（首期只申万+成分股，基金暂不请求）；缓存/离线策略与数据来源字段。
 2. 详情页 Qt UI（推荐拆 `ui/widgets/index_detail_parts.py` 画图表/头卡/表格 + `ui/views/index_detail.py` 页面；沿用 `theme_tokens`、自绘/绘图组件风格），接到现有 `IndexValuationView` 的 `QStackedWidget` 详情占位位置；保留返回状态。
 3. 导出图片按钮（PNG）；关联基金占位卡片。
@@ -446,7 +456,7 @@ Row = {
 | **S0 样式稿** | 主列表页样式稿（浅/深色、交易系统子页签示意、8分类含组合、9列/热力/角标/星号/陈旧/缺值/算法说明弹窗/组合行示例/自选空态）；含拆解表与设计说明 | `design/2.43-index-valuation/index.html` + light/dark PNG + README；仅样式稿不动 app 运行 UI；用户二次修正并拍板 | **样式稿已评审通过并二次修订**（动态着色/自选组合后置，见 §0） |
 | **S1 数据层 + 主列表（MVP，详情先占位）** | ① P0 provider 验证与 `index_registry` 种子 190 只；② `index_valuation` 分区/服务/core 计算；③ 交易系统注册「指数估值」；主列表 8 分类、排序/热力/星号/荐PB/荐股息/中性说明/算法弹窗/状态 chips/刷新；④ 详情页仅占位窗口（返回+标题）；⑤ 组合/自选当前只展示列表 + 今年收益（统一行接口）；⑥ 自选 ETF 适配（已提前完成，见 §6）；⑦ **动态分位着色跟随排序列** | 交易系统出现两子分类可排序；主表数据与参考站基线核对；组合/自选行 `—` 不填0；浅/深色实机；unit + ui_smoke；用户验收主列表 | **2.43 已提交**：registry 190 只 + provider/service/core + 页面/组件/worker + 交易系统注册 + 自选 ETF + 页签版式修复；Qt 截图已与样式稿逐项比对 |
 | **阶段 A（数据底座加固，已确认）** | 打开即用+后台自动日更（启动/收盘后检查、失败有限重试）；快照 meta 状态（ok/stale/failed/missing）；`index_valuation_history` 每日追加 + 历史回填脚本；Provider 链框架；UI 状态 chip/非阻塞状态条；离线包新增快照+历史资产 | 打开先展示缓存；自动/手动失败均不弹模态框、沿用缓存并显示状态；历史落盘/可导出；测试全绿 | ✅ **2.44 已提交（待验收）**（见 §4.5.4） |
-| **S2 详情页内容** | 页内 `QStackedWidget` 切详情；头卡（中性描述）；日线行情卡/日线走势；估值走势（PE/PB/股息率/风险溢价、区间、分位色带、默认不叠加；风险溢价差值/比值切换）；估值信息；指数业绩（区间+净值/回撤）；阶段涨幅（12 条够用）；ROE（无额外标注）；成分股行业穿透（仅申万+环图+成分表；关联基金占位「后续接入」）；导出 PNG 图片 | 各模块与 core 计算一致；数据来源/更新日/缺项处理；详情页逐项验收；主列表+详情分位对齐（超差回退快照） | **样式稿评审通过并拍板（2026-12-17 第二轮，详见 §3.6）**：样式稿已按 11 条拍板同步修订（`design/2.45-index-valuation-detail/` + 重出截图）；**Qt 仍未开始（仅占位窗口），下一会话直接按 §3.6 落地** |
+| **S2 详情页内容** | 页内 `QStackedWidget` 切详情；头卡（中性描述）；日线行情卡/日线走势；估值走势（PE/PB/股息率/风险溢价、区间、分位色带、默认不叠加；风险溢价差值/比值切换）；估值信息；指数业绩（区间+净值/回撤）；阶段涨幅（12 条够用）；ROE（无额外标注）；成分股行业穿透（仅申万+环图+成分表；关联基金占位「后续接入」）；导出 PNG 图片 | 各模块与 core 计算一致；数据来源/更新日/缺项处理；详情页逐项验收；主列表+详情分位对齐（超差回退快照） | **2.46 已提交（2026-12-17，待实机验收）**：6 标签 + 导出 PNG + 主列表分位对齐 + 放大窗口整卡/自适应优化 + unit 357/ui_smoke 82 全绿；对照截图 `design/2.45-index-valuation-detail/qt-*.png`（10 张）；详见 §3.6 落地进度 |
 | **S3 收口/扩展** | 本地个股 PE/PB 自算 + 自选/组合估值接口（§3.5，阶段 B）；国内校验/备源接入与自算主源切换（阶段 C，连续 20 交易日+人工确认）；关联基金、多行业体系、境外多源备选、文档与全量 smoke | 各项单测/ui_smoke；文档回写；用户验收后移入 done | 待 S2 后按优先级实施 |
 
 > 执行自由裁决记录：数据源验证、字段映射、参考站接口适配器已先于主列表完成；严禁在主列表未拍板前把详情页内容先做成大块 UI。
@@ -506,5 +516,5 @@ Row = {
 1. **阶段 A 实机验收**：打开指数估值应直接显示缓存（无需先点更新），过期/缺失时后台自动刷新并更新 `来源` chip；可断网/断源测试失败状态条是否“沿用缓存”且不弹框。
 2. **历史回填执行**：阶段 A 只提供回填脚本与机制，未自动全量跑 190 只（约 20 分钟）；需要时手动分批运行 `scripts/backfill_index_valuation_history.py --limit 20`，或等阶段 B 自算/离线包方案确定。
 3. **主列表实机验收**：样式还原度（`qt-*.png` 对比 `light-*.png`/`dark-main.png`）、行高/字号/列宽/间距与动态着色体验；若需微调请指出。
-3. **S2 详情页 Qt 落地**：样式稿与 11 条拍板已记录在 §3.6，下一会话直接实现 Qt 详情页（无需重新确认）；详见 §3.6 建议顺序。
+3. **S2 详情页 Qt 实机验收**：2.46 已提交（6 标签 + 导出 PNG + 放大窗口优化）；请实机验收详情页各项（含 000811.CSI 真实数据与本地历史补全），有问题按反馈修改；详见 §3.6。
 4. **后续独立任务优先级**：本地个股 PE/PB 自算（§3.5）与自选/组合估值接口、离线数据包、关联基金、多行业体系，可在 S2 后排序。

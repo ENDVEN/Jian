@@ -6120,7 +6120,7 @@ _OUR_KEYS = ("desk_ui", "scan_ui", "breadth_ui", "review_ui", "download_prefs", 
 for _name in ("annotations.json", "formula_library.json", "watchlist.json",
               "backtest_strategies.json", "preferences.json", "trade_calendar.json",
               "scan_strategies.json", "industry_map.json", "backtest_results",
-              "index_regimes.json", "sweep_results"):
+              "index_regimes.json", "sweep_results", "index_detail"):
     _path = os.path.join(settings.USER_DATA_DIR, _name)
     _untouched = (not os.path.exists(_path)) or os.path.getmtime(_path) < RUN_STARTED_AT
     if not _untouched and _name in _AFTER_LIB:
