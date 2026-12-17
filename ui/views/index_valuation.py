@@ -430,11 +430,33 @@ class IndexValuationView(QWidget):
         self.model.set_query(text)
         self._sync_toolbar()
 
+    def _open_portfolio_detail(self, row: dict) -> bool:
+        """组合行 → 直接切到「组合」页并选中对应组合详情。"""
+        win = self.main_win or self.window()
+        switch = getattr(win, "switch_to", None)
+        if not callable(switch):
+            return False
+        pid = str((row or {}).get("portfolio_id") or "")
+        name = str((row or {}).get("name") or "")
+        try:
+            page = getattr(win, "page_portfolio", None)
+            fn = getattr(page, "open_portfolio", None)
+            ok = bool(fn(portfolio_id=pid, name=name)) if callable(fn) else False
+            if ok:
+                switch("portfolio")
+            return ok
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("跳转组合详情失败 [%s]: %s", name, exc)
+            return False
+
     def _on_row_clicked(self, row: dict) -> None:
         row = row or {}
-        if str(row.get("kind") or "index") == "index":
+        kind = str(row.get("kind") or "index")
+        if kind == "index":
             self.detail.show_row(row)
             self.stack.setCurrentWidget(self.detail)
+            return
+        if kind == "portfolio" and self._open_portfolio_detail(row):
             return
         self.placeholder.show_item(row)
         self.stack.setCurrentWidget(self.placeholder)

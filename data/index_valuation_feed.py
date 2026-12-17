@@ -111,6 +111,16 @@ class ReferenceIndexValuationProvider:
             raise IndexValuationFetchError(f"成分股接口返回为空（{code}）")
         return payload
 
+    def fetch_funds(self, code: str) -> dict:
+        """参考站关联基金接口：返回 hot/all/etf/cw_fund 四组（含 main_code 合并标识）。"""
+        code = str(code or "").strip()
+        if not code:
+            raise IndexValuationFetchError("缺少指数代码（无法获取关联基金）")
+        payload = self._get("/index-valuation/funds", {"code": code})
+        if not isinstance(payload, dict) or not payload:
+            raise IndexValuationFetchError(f"关联基金接口返回为空（{code}）")
+        return payload
+
 
 class ProviderChain:
     """多源 Provider 链（阶段 A 框架）：按优先级依次尝试，全部失败才抛错。
@@ -175,6 +185,20 @@ class ProviderChain:
                 errors.append(f"{name}: {str(exc)[:120]}")
         detail = "；".join(errors) if errors else "Provider 未实现 fetch_constituents"
         raise IndexValuationFetchError(f"成分股获取失败（{code}）：{detail}")
+
+    def fetch_funds(self, code: str) -> dict:
+        errors = []
+        for provider in self.providers:
+            fn = getattr(provider, "fetch_funds", None)
+            if not callable(fn):
+                continue
+            name = str(getattr(provider, "source_name", "") or type(provider).__name__)
+            try:
+                return fn(code)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{name}: {str(exc)[:120]}")
+        detail = "；".join(errors) if errors else "Provider 未实现 fetch_funds"
+        raise IndexValuationFetchError(f"关联基金获取失败（{code}）：{detail}")
 
 
 def _as_text(v) -> str:

@@ -17,7 +17,7 @@ from ui.widgets.etf_flow_parts import to_qcolor
 from ui.widgets.index_detail_parts import band_pill_style
 from ui.widgets.styles import ui_font
 
-__all__ = ["IndexInfoTable", "IndexStageTable", "IndexStockTable"]
+__all__ = ["IndexInfoTable", "IndexStageTable", "IndexStockTable", "IndexFundTable"]
 
 _LEFT = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 _RIGHT = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -235,3 +235,56 @@ class IndexStockTable(_BaseTable):
             self.setItem(r, 5, self._item(
                 str(stock.get("scale") or "—"), "right", t.text_secondary))
         self._finish_height(self.ROW_HEIGHT, cap=455)
+
+
+class IndexFundTable(_BaseTable):
+    """关联基金表：基金名称/代码、近1月收益率、规模（热门=合并规模，其余=基金规模）。"""
+
+    RATIOS = (0.56, 0.20, 0.24)
+    MIN_WIDTH = 420
+    ROW_HEIGHT = 44
+
+    def __init__(self, parent=None):
+        super().__init__(
+            [("基金名称", "left"), ("近1月收益率", "right"),
+             ("基金规模", "right")], parent)
+        self._data: list[dict] = []
+
+    def data(self) -> list[dict]:
+        return list(self._data)
+
+    def set_scale_label(self, label: str) -> None:
+        item = self.horizontalHeaderItem(2)
+        if item is not None:
+            item.setText(str(label or "基金规模"))
+
+    def set_rows(self, rows: list[dict] | None, *, scale_label: str = "基金规模") -> None:
+        t = theme_tokens()
+        items = [dict(x) for x in (rows or []) if isinstance(x, dict)]
+        self._data = items
+        self.set_scale_label(scale_label)
+        self.clearContents()
+        self.setRowCount(len(items))
+        for r, item in enumerate(items):
+            self.setRowHeight(r, self.ROW_HEIGHT)
+            cell = self._cell_widget()
+            lay = QVBoxLayout(cell)
+            lay.setContentsMargins(10, 4, 10, 4)
+            lay.setSpacing(0)
+            name = QLabel(str(item.get("fund_name") or "—"))
+            name.setObjectName("IdxStockName")
+            code = str(item.get("fund_code") or "")
+            sub = QLabel(code + (" · 场内" if item.get("exchange") else " · 场外"))
+            sub.setObjectName("IdxStockCode")
+            lay.addWidget(name)
+            lay.addWidget(sub)
+            cell.setToolTip("双击：加入自选 / 查看K线图" if item.get("exchange")
+                            else "场外基金不提供双击加自选/看K线操作")
+            self.setCellWidget(r, 0, cell)
+            zf = item.get("zf")
+            tone = tone_of(zf)
+            color = {"positive": t.positive, "negative": t.negative}.get(tone, t.muted)
+            self.setItem(r, 1, self._item(fmt_signed(zf), "right", color, bold=True))
+            self.setItem(r, 2, self._item(
+                str(item.get("scale_text") or "—"), "right", t.text_secondary))
+        self._finish_height(self.ROW_HEIGHT, cap=360)

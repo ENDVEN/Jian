@@ -82,12 +82,21 @@ def _seed_detail():
              "scale": f"{3000 - i * 100}亿"}
             for i in range(10)
         ]},
-        "hy": {"sw_category": {"series": [
-            {"name": "有色金属", "data": 82.5, "data1": "82.50%"},
-            {"name": "钢铁", "data": 10.0, "data1": "10.00%"},
-            {"name": "国防军工", "data": 4.5, "data1": "4.50%"},
-            {"name": "基础化工", "data": 3.0, "data1": "3.00%"},
-        ]}},
+        "hy": {
+            "sw_category": {"series": [
+                {"name": "有色金属", "data": 82.5, "data1": "82.50%"},
+                {"name": "钢铁", "data": 10.0, "data1": "10.00%"},
+                {"name": "国防军工", "data": 4.5, "data1": "4.50%"},
+                {"name": "基础化工", "data": 3.0, "data1": "3.00%"},
+            ]},
+            "zz_category": {"series": [
+                {"name": "原材料", "data": 70.0, "data1": "70.00%"},
+                {"name": "工业", "data": 30.0, "data1": "30.00%"},
+            ]},
+            "wind_category": {"series": [
+                {"name": "材料", "data": 100.0, "data1": "100.00%"},
+            ]},
+        },
     }
     svc = IndexValuationDetailService(lake=lake)
     cdata = normalize_constituents(raw, code=CODE,
@@ -414,21 +423,190 @@ class TestIndexDetailUI(unittest.TestCase):
         tabs["constituents"].click()
         app.processEvents()
         cons = detail.constituents_pane
-        self.assertEqual(cons.seg_ind.count(), 1)
-        self.assertEqual(cons.seg_ind.labels(), ["申万行业"])
+        self.assertEqual(cons.seg_ind.count(), 3)
+        self.assertEqual(cons.seg_ind.labels(), ["申万行业", "中证行业", "Wind行业"])
+        self.assertEqual(cons.current_industry_system(), "sw")
         self.assertEqual(len(cons.donut.items()), 4)
         self.assertEqual(len(cons.legend_rows()), 4)
+        # 切换多行业体系：中证 / Wind 各自数据显示（来源参考站 hy.zz_category / wind_category）
+        cons.seg_ind.set_current("zz", emit=True)
+        app.processEvents()
+        self.assertEqual(cons.current_industry_system(), "zz")
+        self.assertEqual(len(cons.donut.items()), 2)
+        self.assertEqual(cons.legend_rows()[0]["name"], "原材料")
+        cons.seg_ind.set_current("wind", emit=True)
+        app.processEvents()
+        self.assertEqual(len(cons.donut.items()), 1)
+        self.assertEqual(cons.legend_rows()[0]["name"], "材料")
+        cons.seg_ind.set_current("sw", emit=True)
+        app.processEvents()
+        self.assertEqual(len(cons.donut.items()), 4)
         self.assertEqual(cons.table.rowCount(), 10)
         self.assertIn("共 10 只", cons.lbl_count.text())
         self.assertIn("2026-12-17", cons.lbl_asof.text())
         fund_texts = [w.text() for w in cons.funds_card.findChildren(QLabel)]
-        self.assertTrue(any("后续接入" in x for x in fund_texts))
-        self.assertTrue(any("申万行业" in x for x in fund_texts))
+        self.assertTrue(any("关联基金" in x for x in fund_texts))
+        self.assertEqual(cons.funds_card.current_tab(), "hot")
+        self.assertTrue(any("动态数据" in x for x in fund_texts))
+        self.assertTrue(any("场外基金" in x for x in fund_texts))
         all_btn_texts = " ".join(b.text() for b in detail.findChildren(QPushButton))
-        self.assertNotIn("中证行业", all_btn_texts)
-        self.assertNotIn("Wind", all_btn_texts)
         self.assertNotIn("盈利预测", all_btn_texts)
         self.assertNotIn("相关性分析", [k for k, _ in DETAIL_TABS])
+
+    def test_constituent_double_click_watch_and_kline(self):
+        from data.watchlist_store import WatchlistStore
+        from ui.dialogs.security_actions import SecurityActionDialog
+
+        detail = self._open()
+        detail.show_tab("constituents")
+        app.processEvents()
+        cons = detail.constituents_pane
+        first = cons.table.data()[0]
+        code = str(first.get("code") or "")
+        self.assertTrue(code)
+
+        # 对话框本身：两种选择 + 已在自选禁用
+        dlg = SecurityActionDialog(None, "样本股", "600100", in_watchlist=False)
+        dlg.btn_kline.click()
+        self.assertEqual(dlg.choice, "kline")
+        dlg2 = SecurityActionDialog(None, "样本股", "600100", in_watchlist=True)
+        self.assertFalse(dlg2.btn_watch.isEnabled())
+        self.assertEqual(dlg2.btn_watch.text(), "已在自选")
+        dlg2.close()
+
+        # 双击 → 加入自选（成分代码 600100.SH 规范成 6 位代码入库）
+        six_code = str(code).split(".")[0]
+        with mock.patch("ui.views.index_detail.ask_security_action",
+                        return_value="watch") as ask:
+            cons.table.cellDoubleClicked.emit(0, 0)
+            app.processEvents()
+        self.assertEqual(ask.call_args[0][1:3], (first["name"], six_code))
+        wl = WatchlistStore()
+        self.assertTrue(wl.contains(six_code))
+        self.assertIn("已加入自选", detail.lbl_status.text())
+
+        # 双击 → 查看 K 线（走主窗口行情页）
+        class _Market:
+            def __init__(self):
+                self.loaded = []
+
+            def load_symbol(self, symbol, name=""):
+                self.loaded.append((symbol, name))
+                return True
+
+        class _Win:
+            def __init__(self):
+                self.page_market = _Market()
+                self.switched = []
+
+            def switch_to(self, key):
+                self.switched.append(key)
+
+            def page_if_built(self, key):
+                return None
+
+        win = _Win()
+        self.view.main_win = win
+        with mock.patch("ui.views.index_detail.ask_security_action",
+                        return_value="kline"):
+            cons.table.cellDoubleClicked.emit(1, 0)
+            app.processEvents()
+        # 第一行（600100）已在自选，第二次双击第二行（601001）走K线
+        second = cons.table.data()[1]
+        self.assertEqual(win.page_market.loaded,
+                         [(str(second["code"]).split(".")[0], second["name"])])
+        self.assertEqual(win.switched, ["market"])
+
+    def test_associated_funds_tabs_and_double_click(self):
+        from data.index_valuation_detail import _atomic_write_json, normalize_funds
+        from data.watchlist_store import WatchlistStore
+
+        detail = self._open()
+        raw = {
+            "sum": 3,
+            "hot": {"list": [
+                {"fund_code": "516650", "fund_name": "华夏细分有色ETF",
+                 "gm": "87.61亿", "main_code": "516650", "zf": -0.49},
+            ]},
+            "all": {"list": [
+                {"fund_code": "516650", "fund_name": "华夏细分有色ETF",
+                 "gm": "87.61亿", "main_code": "516650", "zf": -0.49},
+                {"fund_code": "016707", "fund_name": "华夏联接A",
+                 "gm": "11.58亿", "main_code": "016707", "zf": -0.45},
+            ]},
+            "etf": {"list": [
+                {"fund_code": "516650", "fund_name": "华夏细分有色ETF",
+                 "gm": "87.61亿", "main_code": "516650", "zf": -0.49},
+            ]},
+            "cw_fund": {"list": [
+                {"fund_code": "016707", "fund_name": "华夏联接A",
+                 "gm": "11.58亿", "main_code": "016707", "zf": -0.45},
+            ]},
+        }
+        payload = normalize_funds(raw, code=CODE, fetched_at="2026-12-17 18:00:00")
+        _atomic_write_json(detail._service._funds_path(CODE), payload)
+        detail._reload_cache()
+        detail._render_all()
+        detail.show_tab("constituents")
+        app.processEvents()
+        card = detail.constituents_pane.funds_card
+        self.assertEqual(card.current_tab(), "hot")
+        self.assertEqual(card.table.rowCount(), 1)
+        self.assertIn("共 3 只", card.lbl_count.text())
+        self.assertTrue(card.table.data()[0]["exchange"])
+        self.assertEqual(card.table.data()[0]["fund_code"], "516650")
+
+        # 双击场内 ETF → 加入自选
+        with mock.patch("ui.views.index_detail.ask_security_action",
+                        return_value="watch") as ask:
+            card.table.cellDoubleClicked.emit(0, 0)
+            app.processEvents()
+        self.assertEqual(ask.call_args.kwargs.get("kind"), "fund")
+        self.assertTrue(WatchlistStore().contains("516650"))
+        self.assertIn("已加入自选", detail.lbl_status.text())
+
+        # 双击场内 ETF → 查看 K 线（主窗口行情页）
+        class _Market:
+            def __init__(self):
+                self.loaded = []
+
+            def load_symbol(self, symbol, name=""):
+                self.loaded.append((symbol, name))
+                return True
+
+        class _Win:
+            def __init__(self):
+                self.page_market = _Market()
+                self.switched = []
+
+            def switch_to(self, key):
+                self.switched.append(key)
+
+            def page_if_built(self, key):
+                return None
+
+        win = _Win()
+        self.view.main_win = win
+        buttons = {b.property("segment_key"): b for b in card.seg.buttons()}
+        buttons["etf"].click()
+        app.processEvents()
+        with mock.patch("ui.views.index_detail.ask_security_action",
+                        return_value="kline"):
+            card.table.cellDoubleClicked.emit(0, 0)
+            app.processEvents()
+        self.assertEqual(win.page_market.loaded,
+                         [("516650", "华夏细分有色ETF")])
+        self.assertEqual(win.switched, ["market"])
+
+        # 场外基金：双击不弹确认窗、不加自选、不跳转
+        buttons["cw_fund"].click()
+        app.processEvents()
+        self.assertEqual(card.current_tab(), "cw_fund")
+        self.assertFalse(card.table.data()[0]["exchange"])
+        with mock.patch("ui.views.index_detail.ask_security_action") as ask2:
+            card.table.cellDoubleClicked.emit(0, 0)
+            app.processEvents()
+        ask2.assert_not_called()
 
     def test_export_png_and_theme(self):
         detail = self._open()

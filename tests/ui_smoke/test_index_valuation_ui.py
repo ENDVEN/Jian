@@ -301,6 +301,62 @@ class TestIndexValuationUI(unittest.TestCase):
         self.view.placeholder.btn_back.click()
         self.assertIs(self.view.stack.currentWidget(), self.view._list_page)
 
+    def test_portfolio_row_jumps_to_portfolio_detail(self):
+        class _FakePortfolioPage:
+            def __init__(self):
+                self.calls = []
+
+            def open_portfolio(self, portfolio_id="", name=""):
+                self.calls.append((portfolio_id, name))
+                return True
+
+        class _FakeWin:
+            def __init__(self):
+                self.page_portfolio = _FakePortfolioPage()
+                self.switched = []
+
+            def switch_to(self, key):
+                self.switched.append(key)
+
+            def page_if_built(self, key):
+                return None
+
+        win = _FakeWin()
+        self.view.main_win = win
+        self.view._on_category_clicked("zuhe")
+        app.processEvents()
+        rows = self.view.model.data_rows()
+        self.assertEqual(len(rows), 1)
+        p = rows[0]
+        self.assertTrue(p.get("portfolio_id"))
+        self.view._on_row_clicked(p)
+        self.assertEqual(win.page_portfolio.calls,
+                         [(p["portfolio_id"], p["name"])])
+        self.assertEqual(win.switched, ["portfolio"])
+        # 组合不再走空白占位页
+        self.assertIsNot(self.view.stack.currentWidget(), self.view.placeholder)
+        # 自选股仍保留空白占位页（不跳行情）
+        self.view._on_row_clicked({"kind": "watch", "code": "600519",
+                                   "name": "贵州茅台"})
+        self.assertIs(self.view.stack.currentWidget(), self.view.placeholder)
+        self.assertIn("价值投资 F10", self.view.placeholder.lbl_title.text())
+        self.assertIn("F10", self.view.placeholder.lbl_body.text())
+
+    def test_portfolio_view_open_portfolio_selects_detail(self):
+        from ui.views.portfolio_view import PortfolioView
+        p = PortfolioStore().list()[0]
+        pv = PortfolioView(None)
+        try:
+            self.assertTrue(pv.open_portfolio(portfolio_id=p["id"]))
+            self.assertEqual(pv._current, p["id"])
+            self.assertFalse(pv.detail.isHidden())
+            self.assertTrue(pv.open_portfolio(name=p["name"]))
+            self.assertEqual(pv._current, p["id"])
+            self.assertFalse(pv.open_portfolio(name="不存在的组合"))
+        finally:
+            pv.close()
+            pv.deleteLater()
+
     def test_help_and_ingest_into_trading_system(self):
         self.view.open_help()
         self.assertIsNotNone(self.view._help_dialog)

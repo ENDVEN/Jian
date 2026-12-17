@@ -25,7 +25,8 @@ from dataclasses import dataclass
 
 __all__ = ['ZoneSchema', 'SCHEMA', 'DAILY', 'ETF_DAILY', 'FUTURES_DAILY',
            'ETF_SHARE_DAILY', 'INDEX_VALUATION', 'INDEX_VALUATION_HISTORY',
-           'STOCK_VALUATION_SELF', 'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
+           'STOCK_VALUATION_SELF', 'INDEX_VALUATION_SELF', 'KNOWN_UNSUPPORTED',
+           'schema_for', 'split_columns']
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,16 @@ STOCK_VALUATION_SELF = ZoneSchema(
               'report_date', 'announce_date', 'source', 'fetched_at'),
 )
 
+# ★2.49 / INDEX-VALUATION 阶段 C：国内指数本地自算历史（per-index parquet，按日幂等追加）
+INDEX_VALUATION_SELF = ZoneSchema(
+    zone='index_valuation_self',
+    required=('date',),
+    optional=('pe', 'pb', 'xilv', 'roe', 'constituent_count', 'stock_count',
+              'pe_count', 'pb_count', 'roe_count', 'xilv_count',
+              'pe_weight_pct', 'pb_weight_pct', 'roe_weight_pct',
+              'xilv_weight_pct', 'covered_weight_pct', 'source', 'fetched_at'),
+)
+
 SCHEMA = {
     'kline_daily': DAILY,
     'etf_daily': ETF_DAILY,
@@ -101,6 +112,7 @@ SCHEMA = {
     'index_valuation': INDEX_VALUATION,
     'index_valuation_history': INDEX_VALUATION_HISTORY,
     'stock_valuation_self': STOCK_VALUATION_SELF,
+    'index_valuation_self': INDEX_VALUATION_SELF,
     # 指数日线：无 `amount`（实测 29 个文件都没有）⇒ 显式登记为 optional，不许当 required
     'index_daily': ZoneSchema('index_daily', DAILY.required, ('amount',)),
     # 分钟线：实测"只有 6 列、无 symbol" ⇒ 这两样在合约里都是 optional（require 就会砍坏数据）

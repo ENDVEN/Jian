@@ -301,6 +301,16 @@ class IndexValuationService:
             }
             save_meta(lake, meta)
             self._ytd_cache.clear()
+            # ★2.49 阶段 C 试点：仅在后台刷新成功后顺手记录试点指数当日自算快照
+            # （无成分缓存/无本地底稿时自动跳过；不阻断主刷新、不改变外部主源）
+            try:
+                from data.index_valuation_self import IndexValuationSelfService  # noqa: PLC0415
+                pilot_res = IndexValuationSelfService(
+                    lake=lake, now_fn=self._now_fn).record_pilot_snapshots()
+                if pilot_res:
+                    logger.info("阶段 C 试点自算记录：%s", pilot_res)
+            except Exception as exc:  # noqa: BLE001 —— 试点失败不影响外部快照刷新
+                logger.warning("阶段 C 试点自算记录失败（忽略）：%s", exc)
             return self.load_snapshot(now=attempt_dt)
         except Exception as exc:
             meta = dict(prev) if prev else {}
@@ -575,6 +585,7 @@ class IndexValuationService:
             ytd = weighted_ytd(pairs) if pairs else None
             row = {
                 "kind": "portfolio", "code": "自建组合",
+                "portfolio_id": str(p.get("id") or ""),
                 "name": str(p.get("name") or "未命名组合"),
                 "category_keys": ("zuhe",), "recommand": "",
                 "pe": None, "pe_pct": None, "pb": None, "pb_pct": None,

@@ -1,0 +1,246 @@
+"""国内指数自算与逐日对账（阶段 C 试点）纯计算 / 服务单测（★2.49）。"""
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from datetime import datetime
+
+import pandas as pd
+
+from config import settings
+from core.index_valuation_self import (
+    INDEX_SELF_COLUMNS, aggregate_index_valuation, compare_index_snapshot,
+    constituent_six_code, summarize_index_audit, switch_decision,
+)
+from data.index_valuation_detail import _atomic_write_json
+from data.index_valuation_history import (
+    HISTORY_COLUMNS, ZONE_INDEX_VALUATION_HISTORY,
+)
+from data.index_valuation_self import (
+    SELF_HISTORY_COLUMNS, ZONE_INDEX_VALUATION_SELF, IndexValuationSelfService,
+)
+from data.lake_schema import SCHEMA
+from data.market_db import get_lake
+from data.pack_registry import KNOWN_EXCLUDED
+
+
+def _reports(symbol="600519", eps_last=1.8, bps=8.0, roe=12.5):
+    return [
+        {"symbol": symbol, "report_date": "2025-09-30", "announce_date": "2025-10-25",
+         "eps": 1.0, "net_assets_ps": bps - 1.0, "roe": 10.0},
+        {"symbol": symbol, "report_date": "2025-12-31", "announce_date": "2026-03-20",
+         "eps": 2.0, "net_assets_ps": bps, "roe": roe},
+        {"symbol": symbol, "report_date": "2026-03-31", "announce_date": "2026-04-25",
+         "eps": 0.6, "net_assets_ps": bps, "roe": 3.0},
+        {"symbol": symbol, "report_date": "2026-06-30", "announce_date": "2026-08-20",
+         "eps": 1.2, "net_assets_ps": bps, "roe": 6.0},
+        {"symbol": symbol, "report_date": "2026-09-30", "announce_date": "2026-10-25",
+         "eps": eps_last, "net_assets_ps": bps, "roe": roe},
+    ]
+
+
+class TestIndexValuationSelfCore(unittest.TestCase):
+    def test_constituent_six_code(self):
+        self.assertEqual(constituent_six_code("601899.SH"), "601899")
+        self.assertEqual(constituent_six_code("000001.sz"), "000001")
+        self.assertEqual(constituent_six_code("sh600000"), "600000")
+        self.assertEqual(constituent_six_code("600519"), "600519")
+        self.assertEqual(constituent_six_code("000811.CSI"), "")
+        self.assertEqual(constituent_six_code(""), "")
+
+    def test_aggregate_weighted_harmonic_coverage_and_loss(self):
+        consts = [
+            {"code": "600519.SH", "name": "样本A", "weight_pct": 60.0},
+            {"code": "000001.SZ", "name": "样本B", "weight_pct": 40.0},
+            {"code": "600000.SH", "name": "样本C", "weight_pct": 0.0},
+        ]
+        results = {
+            "600519": {"pe": 10.0, "pb": 2.0, "roe": 0.12, "xilv": 2.0},
+            "000001": {"pe": None, "pb": 4.0, "roe": 0.20, "xilv": None},
+        }
+        agg = aggregate_index_valuation(consts, results, date="2026-12-17")
+        # PE: 亏损成分剔除（仅 A 纳入）；PB: 加权调和（A/B 均纳入）
+        self.assertAlmostEqual(agg["pe"], 10.0)
+        self.assertAlmostEqual(agg["pb"], 1.0 / ((0.6 / 2.0) + (0.4 / 4.0)))
+        self.assertAlmostEqual(agg["roe"], 0.12 * 0.6 + 0.20 * 0.4)
+        self.assertAlmostEqual(agg["xilv"], 2.0)
+        self.assertEqual(agg["stock_count"], 2)
+        self.assertEqual(agg["pe_count"], 1)
+        self.assertEqual(agg["pb_count"], 2)
+        self.assertAlmostEqual(agg["pe_weight_pct"], 60.0)
+        self.assertAlmostEqual(agg["pb_weight_pct"], 100.0)
+        self.assertEqual(agg["source"], "self_calc")
+        self.assertEqual(set(INDEX_SELF_COLUMNS), set(SELF_HISTORY_COLUMNS))
+        # 全部无权重 / 无结果 ⇒ 全 None，不填 0
+        empty = aggregate_index_valuation(
+            [{"code": "600519", "weight_pct": None}], {"600519": {"pe": 10.0}})
+        self.assertIsNone(empty["pe"])
+        self.assertIn("权重", empty["reason"])
+        no_data = aggregate_index_valuation(
+            [{"code": "600519", "weight_pct": 100.0}], {})
+        self.assertIsNone(no_data["pb"])
+        self.assertEqual(no_data["stock_count"], 1)
+        self.assertIn("600519", no_data["missing_symbols"])
+
+    def test_compare_index_snapshot_statuses(self):
+        calc = {"date": "2026-12-17", "pe": 10.0, "pb": 2.0, "roe": 0.12,
+                "xilv": 2.0, "pe_weight_pct": 100.0, "pb_weight_pct": 100.0,
+                "roe_weight_pct": 100.0, "covered_weight_pct": 100.0}
+        ref = {"pe": 10.2, "pb": 2.02, "roe": 0.121, "xilv": 2.05}
+        ok = compare_index_snapshot(calc, ref)
+        self.assertEqual(ok["status"], "validated")
+        self.assertAlmostEqual(ok["pe_rel"], 0.2 / 10.2, places=6)
+        self.assertAlmostEqual(ok["roe_diff_pp"], 0.1, places=6)
+        # mismatch
+        bad = compare_index_snapshot(dict(calc, pe=20.0), ref)
+        self.assertEqual(bad["status"], "mismatch")
+        # 核心指标缺失 ⇒ pending
+        miss = compare_index_snapshot(dict(calc, pe=None), ref)
+        self.assertEqual(miss["status"], "pending")
+        self.assertIn("pe", miss["missing_metrics"])
+        # 成分数据覆盖不足 ⇒ pending（不拿少量成分冒充全指数）；指标有效权重低不直接阻断
+        low_cov = compare_index_snapshot(dict(calc, covered_weight_pct=80.0), ref)
+        self.assertEqual(low_cov["status"], "pending")
+        loss_excluded = compare_index_snapshot(dict(calc, pe_weight_pct=85.0), ref)
+        self.assertEqual(loss_excluded["status"], "validated")
+        # 股息率自算缺失 ⇒ warning 但不阻断核心已验证（当前无分红底稿的诚实标注）
+        no_div = compare_index_snapshot(dict(calc, xilv=None), ref)
+        self.assertEqual(no_div["status"], "validated")
+        self.assertIn("xilv_missing", no_div["warnings"])
+        self.assertIsNone(no_div["xilv_diff_pp"])
+
+    def test_summarize_switch_gate_and_decision(self):
+        recs = [{"date": f"2026-11-{i + 1:02d}", "status": "validated",
+                 "pe_rel": 0.01, "pb_rel": 0.01, "roe_diff_pp": 0.2}
+                for i in range(20)]
+        summary = summarize_index_audit(recs)
+        self.assertEqual(summary["counts"]["validated"], 20)
+        self.assertEqual(summary["trailing_validated_days"], 20)
+        self.assertTrue(summary["switch_ready"])
+        self.assertTrue(summary["manual_confirmation_required"])
+        self.assertTrue(switch_decision(summary)["ready"])
+        self.assertEqual(switch_decision(summary)["recommended_primary_source"], "self_calc")
+        # 少一天 ⇒ 未达标
+        s19 = summarize_index_audit(recs[:19])
+        self.assertFalse(s19["switch_ready"])
+        self.assertEqual(switch_decision(s19)["recommended_primary_source"], "external")
+        # 出现 mismatch ⇒ 不达标
+        bad = recs[:-1] + [dict(recs[-1], status="mismatch", pe_rel=0.5)]
+        sbad = summarize_index_audit(bad)
+        self.assertEqual(sbad["counts"]["mismatch"], 1)
+        self.assertFalse(sbad["switch_ready"])
+        # 中位误差超目标（3%）⇒ 不达标
+        high = [dict(r, pe_rel=0.04, pb_rel=0.04) for r in recs]
+        self.assertFalse(summarize_index_audit(high)["switch_ready"])
+
+
+class TestIndexValuationSelfService(unittest.TestCase):
+    def setUp(self):
+        self._old_dir = settings.USER_DATA_DIR
+        self._tmp = tempfile.TemporaryDirectory(prefix="jian_idx_self_")
+        settings.USER_DATA_DIR = self._tmp.name
+        self.lake = get_lake()
+        self.now = datetime(2026, 12, 18, 10, 0, 0)
+        # 财报：两只成分股（各 5 季度）
+        rows = []
+        for sym, eps_last, bps, roe in (
+                ("600519", 1.8, 8.0, 12.5), ("000001", 1.4, 5.0, 9.0)):
+            for r in _reports(sym, eps_last=eps_last, bps=bps, roe=roe):
+                rows.append({**r, "name": sym, "revenue": None, "net_profit": None,
+                             "source": "test", "fetched_at": "2026-10-25 10:00:00"})
+        for rd in ("2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"):
+            df = pd.DataFrame([r for r in rows if r["report_date"] == rd])
+            self.assertTrue(self.lake.save_data("fin_report", rd, df))
+        # 不复权日线：两天
+        for sym, closes in (("600519", [28.0, 30.0]), ("000001", [12.0, 13.0])):
+            raw = pd.DataFrame({
+                "date": ["2026-12-16", "2026-12-17"],
+                "open": closes, "high": closes, "low": closes, "close": closes,
+                "volume": [1000.0, 1200.0],
+            })
+            self.assertTrue(self.lake.save_data("kline_daily_raw", sym, raw))
+        # 成分股缓存（代码带后缀，验证规范化）
+        cache = os.path.join(settings.USER_DATA_DIR, "index_detail", "constituents",
+                             "000811.CSI.json")
+        _atomic_write_json(cache, {
+            "ok": True, "code": "000811.CSI",
+            "fetched_at": "2026-12-17 18:00:00",
+            "stocks": [
+                {"code": "600519.SH", "name": "贵州茅台", "weight_pct": 60.0},
+                {"code": "000001.SZ", "name": "平安银行", "weight_pct": 40.0},
+            ],
+            "industries": [],
+        })
+        self.svc = IndexValuationSelfService(lake=self.lake, now_fn=lambda: self.now)
+
+    def tearDown(self):
+        settings.USER_DATA_DIR = self._old_dir
+        self._tmp.cleanup()
+
+    def test_compute_record_idempotent_and_audit_actual_vs_diagnostic(self):
+        self.assertIn(ZONE_INDEX_VALUATION_SELF, SCHEMA)
+        self.assertIn("index/valuation_self", KNOWN_EXCLUDED)
+        snap = self.svc.compute_snapshot("000811.CSI", "2026-12-17")
+        self.assertEqual(snap["date"], "2026-12-17")
+        self.assertIsNotNone(snap["pe"])
+        self.assertIsNotNone(snap["pb"])
+        self.assertIsNotNone(snap["roe"])
+        # 指数 ROE 采用个股 TTM ROE = EPS_TTM ÷ BPS（加权平均）
+        self.assertAlmostEqual(snap["roe"], 2.8 / 8.0 * 0.6 + (2.0 + 1.4 - 1.0) / 5.0 * 0.4,
+                               places=6)
+        self.assertAlmostEqual(snap["pe_weight_pct"], 100.0)
+        self.assertEqual(snap["stock_count"], 2)
+
+        # 写入实际自算历史：首次 added / 重复 skipped
+        r1 = self.svc.record_snapshot("000811.CSI", "2026-12-17", snap)
+        self.assertEqual(r1["status"], "added")
+        r2 = self.svc.record_snapshot("000811.CSI", "2026-12-17", snap)
+        self.assertEqual(r2["status"], "skipped")
+        hist = self.svc.load_history("000811.CSI")
+        self.assertEqual(len(hist), 1)
+
+        # 外部历史底稿：两日，与自算略有误差
+        ext_rows = []
+        for day, pe, pb in (("2026-12-16", 10.2, 3.6), ("2026-12-17", snap["pe"] * 1.01,
+                                                          snap["pb"] * 1.01)):
+            ext_rows.append({
+                "date": day, "pe": pe, "pb": pb, "xilv": 2.0,
+                "roe": snap["roe"], "close": 6000.0,
+                "source": "参考站历史接口", "fetched_at": "2026-12-18 10:00:00",
+            })
+        ext = pd.DataFrame(ext_rows)[HISTORY_COLUMNS]
+        self.assertTrue(self.lake.save_data(ZONE_INDEX_VALUATION_HISTORY,
+                                            "000811.CSI", ext))
+
+        # 实际审计（仅 1 天积累 ⇒ pending 且未达 20 日门槛）
+        rep = self.svc.audit("000811.CSI", asof="2026-12-17", record=False)
+        self.assertFalse(rep["diagnostic"])
+        self.assertEqual(rep["record_count"], 1)
+        self.assertEqual(rep["records"][0]["status"], "validated")
+        self.assertFalse(rep["summary"]["switch_ready"])
+        self.assertEqual(rep["switch_decision"]["recommended_primary_source"], "external")
+
+        # 诊断回溯（2 日，静态当前权重）：不计入切换门槛、不写自算历史
+        before = len(self.svc.load_history("000811.CSI"))
+        diag = self.svc.audit("000811.CSI", lookback_days=2, record=False)
+        self.assertTrue(diag["diagnostic"])
+        self.assertEqual(diag["record_count"], 2)
+        self.assertTrue(all(r["diagnostic"] for r in diag["records"]))
+        self.assertFalse(diag["summary"]["switch_ready"])
+        self.assertFalse(diag["switch_decision"]["ready"])
+        self.assertEqual(len(self.svc.load_history("000811.CSI")), before)
+        # 诊断中 2026-12-16 的 PB 参考 3.6 vs 自算约 3.5 ⇒ pending 也可接受；但必须不含混源
+        self.assertTrue(all(r["source"] == "self_calc" for r in diag["records"]))
+        # 股息率自算缺失在诊断/实际中都要显式标注
+        self.assertTrue(any("xilv_missing" in (r.get("warnings") or [])
+                            for r in diag["records"]))
+        # 试点每日记录入口：有成分缓存时幂等；无缓存指数跳过不报错
+        out = self.svc.record_pilot_snapshots(codes=["000811.CSI", "HSTECH.HI"],
+                                              asof="2026-12-17")
+        self.assertEqual(out["000811.CSI"], "skipped")
+        self.assertEqual(out["HSTECH.HI"], "no_constituents")
+
+
+if __name__ == "__main__":
+    unittest.main()

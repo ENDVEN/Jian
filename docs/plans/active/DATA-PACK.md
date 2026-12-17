@@ -231,3 +231,11 @@ pack.jianpack (zip)
 3. 把包条目（`pack_id/pack_version/pack_type/released_at/data_cutoff/min_app_version/asset_name/url/sha256/bytes`）补进 `data/packs/index.json`；
 4. 用户按 `docs/reference/SETUP.md` §7 的「离线数据包」步骤导入使用。
 
+**2026-12-18 2.49 本地正式包已构建（待人工上传）**：
+- 命令：`py scripts/build_data_pack.py --assets all --pack-type full --pack-id jian-market --pack-version 2026Q4 --out ~/.jian_data/exports/jian-market-2026Q4.jianpack --force`
+  （显式 `--assets all` 才包含 `review` 级 `index_valuation` 与 `index_valuation_history`；默认导出集合按策略不含 review 资产）；
+- 资产 14 个 / 文件 11,128 个 / 454.39 MB（字节数 **478,306,730**）· 数据截至 **2026-12-17**；
+- SHA256：`2f0c72565ea7f550b50facdf74875298dab54e57c84cfa2c8382620e6f02a7b5`；
+- `verify_pack`：通过（0 error / 0 warning）；
+- 本地产物：`C:\Users\Administrator\.jian_data\exports\jian-market-2026Q4.jianpack`（未入仓库；GitHub Releases 上传与 `data/packs/index.json` 条目需人工完成后再填 URL）。
+

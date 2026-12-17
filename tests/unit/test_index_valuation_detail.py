@@ -18,8 +18,9 @@ from core.index_valuation_detail import (
     quote_payload, slice_by_range, stage_payload, tone_of, valuation_band_for_pct,
 )
 from data.index_valuation_detail import (
-    BOND_10Y_NAME, BOND_COLUMNS, ZONE_MACRO_ECO, IndexValuationDetailService,
-    normalize_bond_yield, normalize_constituents,
+    BOND_10Y_NAME, BOND_COLUMNS, FUNDS_GROUPS, ZONE_MACRO_ECO,
+    IndexValuationDetailService, normalize_bond_yield, normalize_constituents,
+    normalize_funds,
 )
 from data.index_valuation_feed import normalize_snapshot_rows, snapshot_frame
 from data.index_valuation_history import (
@@ -370,6 +371,51 @@ class _FakeProvider:
         return _raw_constituents()
 
 
+class _FundsProvider(_FakeProvider):
+    def __init__(self, fail_funds=False, **kw):
+        super().__init__(**kw)
+        self.fail_funds = fail_funds
+        self.funds_calls = 0
+
+    def fetch_funds(self, code):
+        self.funds_calls += 1
+        if self.fail_funds:
+            raise RuntimeError("funds down")
+        return _raw_funds()
+
+
+def _raw_funds():
+    return {
+        "sum": 4,
+        "hot": {"titles": [], "list": [
+            {"fund_code": "516650", "fund_name": "华夏细分有色ETF",
+             "gm": "87.61亿", "main_code": "516650", "zf": -0.49},
+            {"fund_code": "016707", "fund_name": "华夏联接A",
+             "gm": "11.58亿", "main_code": "016707", "zf": -0.45},
+        ]},
+        "all": {"titles": [], "list": [
+            {"fund_code": "016708", "fund_name": "华夏联接C",
+             "gm": "48.46亿", "main_code": "016707", "zf": -0.45},
+            {"fund_code": "516650", "fund_name": "华夏细分有色ETF",
+             "gm": "87.61亿", "main_code": "516650", "zf": -0.49},
+            {"fund_code": "159652", "fund_name": "汇添富有色ETF",
+             "gm": "25.62亿", "main_code": "159652", "zf": "--"},
+        ]},
+        "etf": {"titles": [], "list": [
+            {"fund_code": "516650", "fund_name": "华夏细分有色ETF",
+             "gm": "87.61亿", "main_code": "516650", "zf": -0.49},
+            {"fund_code": "159652", "fund_name": "汇添富有色ETF",
+             "gm": "25.62亿", "main_code": "159652", "zf": "--"},
+        ]},
+        "cw_fund": {"titles": [], "list": [
+            {"fund_code": "016708", "fund_name": "华夏联接C",
+             "gm": "48.46亿", "main_code": "016707", "zf": -0.45},
+            {"fund_code": "016707", "fund_name": "华夏联接A",
+             "gm": "11.58亿", "main_code": "016707", "zf": -0.45},
+        ]},
+    }
+
+
 def _raw_constituents():
     return {
         "code": "000811.CSI", "has_data": True,
@@ -417,6 +463,11 @@ class TestDetailDataLayer(unittest.TestCase):
         self.assertAlmostEqual(data["stocks"][0]["weight_pct"], 18.19)
         self.assertAlmostEqual(data["stocks"][1]["change_pct"], -0.57)
         self.assertEqual(data["industries"][0]["name"], "有色金属")
+        # 多行业体系：申万/中证/Wind 分别保留；旧数据缺省时只回落到 sw
+        self.assertEqual(set(data["industries_by_system"]), {"sw", "zz", "wind"})
+        self.assertEqual(data["industries_by_system"]["sw"], data["industries"])
+        self.assertEqual(data["industries_by_system"]["zz"], [])
+        self.assertEqual(data["industries_by_system"]["wind"], [])
         self.assertAlmostEqual(data["industries"][0]["weight_pct"], 97.38)
         # 行业序列缺失时按成分股权重聚合
         raw2 = _raw_constituents()
@@ -502,6 +553,51 @@ class TestDetailDataLayer(unittest.TestCase):
         res2 = svc.refresh_detail("000811.CSI")
         self.assertEqual(len(provider.history_calls), n_calls)
         self.assertFalse(res2["constituents_fetched"])
+
+    def test_normalize_funds_and_cache_fetch(self):
+        data = normalize_funds(_raw_funds(), code="000811.CSI",
+                               fetched_at="2026-12-17 18:00:00")
+        self.assertTrue(data["ok"])
+        self.assertEqual(set(data["groups"]), set(FUNDS_GROUPS))
+        self.assertEqual(data["count"], 4)
+        # 排序按近1月收益率降序（缺值放最后）
+        self.assertEqual([r["fund_code"] for r in data["groups"]["all"]],
+                         ["016708", "516650", "159652"])
+        self.assertIsNone(data["groups"]["all"][-1]["zf"])
+        # 场内判定：etf 组为场内；hot/all 中命中 etf 代码为场内；场外组不提供双击操作
+        by_code = {r["fund_code"]: r for r in data["groups"]["all"]}
+        self.assertTrue(by_code["516650"]["exchange"])
+        self.assertFalse(by_code["016708"]["exchange"])
+        self.assertEqual(by_code["016708"]["main_code"], "016707")
+        self.assertTrue(all(not r["exchange"] for r in data["groups"]["cw_fund"]))
+        self.assertFalse(data["groups"]["cw_fund"][0]["exchange"])
+        # 缓存读写 + 后台按需抓取（同步读不联网）
+        provider = _FundsProvider()
+        svc = IndexValuationDetailService(lake=self.lake, provider=provider,
+                                          bond_fetcher=self._bond_fetcher,
+                                          now_fn=lambda: self.now)
+        empty = svc.load_funds("000811.CSI")
+        self.assertFalse(empty["ok"])
+        self.assertEqual(provider.funds_calls, 0)
+        self.assertTrue(svc.needs_refresh("000811.CSI")["funds"])
+        res = svc.refresh_detail("000811.CSI")
+        self.assertTrue(res["funds_fetched"])
+        self.assertEqual(res["errors"], [])
+        self.assertEqual(provider.funds_calls, 1)
+        self.assertTrue(os.path.exists(svc._funds_path("000811.CSI")))
+        cached = svc.load_funds("000811.CSI")
+        self.assertTrue(cached["ok"])
+        self.assertEqual(cached["count"], 4)
+        self.assertEqual(provider.funds_calls, 1)
+        # 缓存有效期内不重复抓取
+        res2 = svc.refresh_detail("000811.CSI")
+        self.assertFalse(res2["funds_fetched"])
+        self.assertEqual(provider.funds_calls, 1)
+        # 不支持关联基金的 provider：needs_refresh.funds=False，且刷新不报错
+        svc2 = IndexValuationDetailService(lake=self.lake, provider=_FakeProvider(),
+                                           bond_fetcher=self._bond_fetcher,
+                                           now_fn=lambda: self.now)
+        self.assertFalse(svc2.needs_refresh("000811.CSI")["funds"])
 
     def test_service_load_history_merges_bond(self):
         provider = _FakeProvider()

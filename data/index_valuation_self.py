@@ -1,0 +1,304 @@
+"""国内指数自算与逐日对账（★2.49 / INDEX-VALUATION 阶段 C 试点）。
+
+【职责】
+  · 只读本地成分股缓存（`~/.jian_data/index_detail/constituents/<code>.json`）与本地个股
+    数据（`fin_report` + `kline_daily_raw`，经 `StockValuationService`）；
+  · 按成分权重聚合指数 PE/PB/ROE（可选股息率），把当日快照幂等写入
+    `index_valuation_self` 分区（从启用日按日积累，同步调用不联网）；
+  · 与外部历史底稿（`index_valuation_history`）逐日对账，输出误差与切换门槛；
+  · 提供 `diagnostic` 模式（静态当前权重回溯最近 N 个交易日，仅用于试点校验公式/覆盖，
+    **不计入**连续 20 交易日主源切换积累，也不写入产品自算历史）。
+【纪律】不自动切主源；主源切换必须“连续 ≥20 个交易日 validated + 人工确认”，
+  外部历史底稿继续作为校验与回退基准；所有缺失写 None，不填 0。
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+
+import pandas as pd
+
+from core.index_valuation import as_float
+from core.index_valuation_self import (
+    INDEX_SELF_COLUMNS, MIN_SWITCH_DAYS, SELF_INDEX_SOURCE,
+    aggregate_index_valuation, compare_index_snapshot, constituent_six_code,
+    summarize_index_audit, switch_decision,
+)
+from data.index_valuation_detail import IndexValuationDetailService
+from data.index_valuation_history import load_history as load_external_history
+from data.market_db import get_lake
+from data.stock_valuation_service import StockValuationService
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "ZONE_INDEX_VALUATION_SELF", "SELF_INDEX_COLUMNS", "SELF_HISTORY_COLUMNS",
+    "PILOT_CODES", "IndexValuationSelfService",
+]
+
+ZONE_INDEX_VALUATION_SELF = "index_valuation_self"
+SELF_HISTORY_COLUMNS = list(INDEX_SELF_COLUMNS)
+SELF_INDEX_COLUMNS = tuple(INDEX_SELF_COLUMNS)
+# 阶段 C 试点先只落有本地成分缓存+底稿的代表指数；验证通过/补齐底稿后再扩表。
+PILOT_CODES = ("000811.CSI",)
+
+
+def _clean_date(value) -> str:
+    return str(value or "").strip()[:10]
+
+
+class IndexValuationSelfService:
+    def __init__(self, lake=None, now_fn=None, *, stock_service=None,
+                 detail_service=None):
+        self._lake = lake
+        self._now_fn = now_fn
+        self._stock = stock_service or StockValuationService(
+            lake=self._lake, now_fn=now_fn)
+        self._detail = detail_service or IndexValuationDetailService(lake=self._lake)
+
+    def _lake_obj(self):
+        return self._lake if self._lake is not None else get_lake()
+
+    def _now_str(self) -> str:
+        try:
+            now = self._now_fn() if callable(self._now_fn) else datetime.now()
+        except Exception:  # noqa: BLE001
+            now = datetime.now()
+        return now.strftime("%Y-%m-%d %H:%M:%S")
+
+    # ---------------- 成分 / 自算历史 ----------------
+    def load_constituents(self, code: str) -> list[dict]:
+        payload = self._detail.load_constituents(str(code or "").strip(), refresh=False)
+        return list((payload or {}).get("stocks") or [])
+
+    def load_history(self, code: str) -> pd.DataFrame:
+        code = str(code or "").strip()
+        if not code:
+            return pd.DataFrame(columns=SELF_HISTORY_COLUMNS)
+        try:
+            df = self._lake_obj().load_data(ZONE_INDEX_VALUATION_SELF, code)
+        except Exception:  # noqa: BLE001
+            df = None
+        if df is None or df.empty or "date" not in df.columns:
+            return pd.DataFrame(columns=SELF_HISTORY_COLUMNS)
+        out = df.copy()
+        out["date"] = out["date"].astype(str).str.slice(0, 10)
+        for col in SELF_HISTORY_COLUMNS:
+            if col not in out.columns:
+                out[col] = None
+        out = out[SELF_HISTORY_COLUMNS]
+        out = out[out["date"].str.len() == 10]
+        out = out.drop_duplicates("date", keep="last").sort_values("date")
+        return out.reset_index(drop=True)
+
+    # ---------------- 单日自算 ----------------
+    def _resolve_asof(self, constituents: list[dict], asof=None) -> str:
+        day = _clean_date(asof)
+        if day:
+            return day
+        latest = ""
+        for c in constituents or []:
+            code = constituent_six_code(c.get("code") or c.get("symbol"))
+            if not code:
+                continue
+            try:
+                pdate, _close = self._stock.price_on(code, None)
+            except Exception:  # noqa: BLE001
+                continue
+            if pdate and pdate > latest:
+                latest = pdate
+        return latest or datetime.now().strftime("%Y-%m-%d")
+
+    def compute_snapshot(self, code: str, asof=None, *,
+                         constituents: list[dict] | None = None) -> dict:
+        code = str(code or "").strip()
+        rows = constituents if constituents is not None else self.load_constituents(code)
+        if not rows:
+            out = aggregate_index_valuation([], {}, date=_clean_date(asof),
+                                            fetched_at=self._now_str())
+            out["code"] = code
+            out["reason"] = "成分股缓存缺失（需先补全成分股）"
+            return out
+        day = self._resolve_asof(rows, asof)
+        results: dict[str, dict] = {}
+        reports = self._stock._report_index()
+        for c in rows:
+            sym = constituent_six_code(c.get("code") or c.get("symbol"))
+            if not sym:
+                continue
+            try:
+                res = self._stock.calc_symbol(
+                    sym, day, reports=reports.get(sym, []), record=False)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("指数自算：个股 %s 失败: %s", sym, exc)
+                res = None
+            if isinstance(res, dict):
+                # 指数 ROE 口径：用个股 TTM ROE = EPS_TTM ÷ 最新每股净资产（整体法近似），
+                # 与参考站指数 ROE 对齐；分母 <=0 或缺失时回落个股最新报告期 ROE。
+                eps_ttm = as_float(res.get("eps_ttm"))
+                bps = as_float(res.get("net_assets_ps"))
+                if eps_ttm is not None and bps is not None and bps > 0:
+                    res = dict(res)
+                    res["roe"] = eps_ttm / bps
+                results[sym] = res
+        out = aggregate_index_valuation(rows, results, date=day,
+                                        fetched_at=self._now_str())
+        out["code"] = code
+        return out
+
+    # ---------------- 自算历史写入（幂等） ----------------
+    @staticmethod
+    def _row_payload(snap: dict) -> dict:
+        rec = {c: snap.get(c) for c in SELF_HISTORY_COLUMNS}
+        rec["date"] = _clean_date(snap.get("date"))
+        rec["source"] = SELF_INDEX_SOURCE
+        if not rec.get("fetched_at"):
+            rec["fetched_at"] = ""
+        return rec
+
+    @staticmethod
+    def _same_row(prev: pd.Series, rec: dict) -> bool:
+        check = ("pe", "pb", "xilv", "roe", "constituent_count", "stock_count",
+                 "pe_count", "pb_count", "roe_count", "xilv_count",
+                 "pe_weight_pct", "pb_weight_pct", "roe_weight_pct",
+                 "xilv_weight_pct", "covered_weight_pct")
+        for col in check:
+            a, b = as_float(prev.get(col)), as_float(rec.get(col))
+            if a is None and b is None:
+                continue
+            if a is None or b is None:
+                return False
+            if abs(a - b) > 1e-6:
+                return False
+        return True
+
+    def record_snapshot(self, code: str, asof=None, snapshot: dict | None = None) -> dict:
+        code = str(code or "").strip()
+        snap = dict(snapshot or self.compute_snapshot(code, asof))
+        day = _clean_date(snap.get("date"))
+        if not code or len(day) != 10:
+            return {"status": "empty", "row": snap, "reason": "缺少代码或日期"}
+        if not any(snap.get(k) is not None for k in ("pe", "pb", "roe", "xilv")):
+            return {"status": "empty", "row": snap,
+                    "reason": str(snap.get("reason") or "无可用自算指标")}
+        rec = self._row_payload(snap)
+        old = self.load_history(code)
+        status = "added"
+        if len(old):
+            same = old[old["date"] == day]
+            if len(same):
+                if self._same_row(same.iloc[-1], rec):
+                    return {"status": "skipped", "row": rec}
+                status = "updated"
+                old = old[old["date"] != day]
+        new = pd.DataFrame([rec], columns=SELF_HISTORY_COLUMNS)
+        merged = pd.concat([old, new], ignore_index=True) if len(old) else new.copy()
+        merged = merged[SELF_HISTORY_COLUMNS].sort_values("date").reset_index(drop=True)
+        try:
+            ok = self._lake_obj().save_data(ZONE_INDEX_VALUATION_SELF, code, merged)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("写入指数自算历史失败 [%s]: %s", code, exc)
+            return {"status": "error", "row": rec, "reason": str(exc)}
+        return {"status": status if ok else "error", "row": rec}
+
+    def record_pilot_snapshots(self, codes=None, asof=None) -> dict:
+        """每日刷新后为试点指数幂等记录当日自算快照（无成分缓存/无数据则跳过，不报错）。"""
+        out: dict[str, str] = {}
+        for code in (codes if codes is not None else PILOT_CODES):
+            code = str(code or "").strip()
+            if not code:
+                continue
+            try:
+                if not self.load_constituents(code):
+                    out[code] = "no_constituents"
+                    continue
+                res = self.record_snapshot(code, asof=asof)
+                out[code] = str(res.get("status") or "empty")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("试点指数自算记录失败 [%s]: %s", code, exc)
+                out[code] = "error"
+        return out
+
+    # ---------------- 对账（实际积累 / 诊断回溯） ----------------
+    def _external_by_date(self, code: str) -> dict[str, dict]:
+        try:
+            df = load_external_history(self._lake_obj(), code)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("读取外部指数历史失败 [%s]: %s", code, exc)
+            df = None
+        out: dict[str, dict] = {}
+        if df is None or df.empty or "date" not in df.columns:
+            return out
+        for rec in df.to_dict("records"):
+            day = _clean_date(rec.get("date"))
+            if len(day) == 10:
+                out[day] = dict(rec)
+        return out
+
+    def _compare_rows(self, calc_rows: pd.DataFrame | list[dict],
+                      ref_by_date: dict[str, dict], *,
+                      diagnostic: bool = False) -> list[dict]:
+        records = []
+        rows = (calc_rows.to_dict("records") if isinstance(calc_rows, pd.DataFrame)
+                else list(calc_rows or []))
+        for calc in rows:
+            day = _clean_date(calc.get("date"))
+            ref = ref_by_date.get(day)
+            if not ref:
+                continue
+            cmp = compare_index_snapshot(calc, ref)
+            cmp["diagnostic"] = bool(diagnostic)
+            records.append(cmp)
+        records.sort(key=lambda r: str(r.get("date") or ""))
+        return records
+
+    def audit(self, code: str, *, asof=None, lookback_days: int = 0,
+              record: bool = True, min_days: int = MIN_SWITCH_DAYS) -> dict:
+        """对账。
+
+        - `lookback_days=0`：读取/记录实际每日自算历史并与外部底稿逐日对账（可计入切换门槛）；
+        - `lookback_days>0`：用**当前成分权重**回溯最近 N 个交易日做诊断校验（不计入门槛、
+          不写入产品自算历史；明确标注 `diagnostic=True`）。
+        """
+        code = str(code or "").strip()
+        ref_by_date = self._external_by_date(code)
+        diagnostic = int(lookback_days or 0) > 0
+        record_result = None
+        if diagnostic:
+            n = max(1, int(lookback_days))
+            end = _clean_date(asof) or (max(ref_by_date) if ref_by_date else "")
+            dates = sorted(d for d in ref_by_date if (not end or d <= end))[-n:]
+            constituents = self.load_constituents(code)
+            calc_rows = []
+            for day in dates:
+                snap = self.compute_snapshot(code, day, constituents=constituents)
+                calc_rows.append(snap)
+            records = self._compare_rows(calc_rows, ref_by_date, diagnostic=True)
+        else:
+            if record:
+                record_result = self.record_snapshot(code, asof)
+            hist = self.load_history(code)
+            records = self._compare_rows(hist, ref_by_date, diagnostic=False)
+        summary = summarize_index_audit(records, min_days=min_days)
+        if diagnostic:
+            summary["switch_ready"] = False
+            summary["manual_confirmation_required"] = True
+            summary.setdefault("warnings", []).append(
+                "diagnostic_static_weights：静态当前权重回溯仅用于试点校验，不计入连续交易日门槛")
+        decision = switch_decision(summary)
+        if diagnostic:
+            decision["ready"] = False
+            decision["recommended_primary_source"] = "external"
+            decision["reason"] = "诊断回溯不计入主源切换门槛；保持外部源为主，等待实际每日积累"
+        return {
+            "code": code,
+            "asof": _clean_date(asof),
+            "diagnostic": diagnostic,
+            "lookback_days": int(lookback_days or 0),
+            "record_result": record_result,
+            "external_days": len(ref_by_date),
+            "record_count": len(records),
+            "records": records,
+            "summary": summary,
+            "switch_decision": decision,
+        }

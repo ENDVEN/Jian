@@ -5,7 +5,9 @@
 - 头卡（主指标等级/分位/中性说明/数据日期/来源/主指标 chip）；
 - 指数行情卡（4 格：最新收盘/当日涨跌/当日涨跌幅/数据日期 + 日线收盘走势 近1/3/10年）；
 - 6 标签：估值走势 / ROE / 指数业绩 / 估值信息 / 阶段涨幅 / 成分股行业穿透；
-- 首期仅申万行业 + 成分股表 + 关联基金「后续接入」占位；不做盈利预测/相关性/分时。
+- 成分股行业穿透：申万/中证/Wind 三套行业 + 环图 + 成分股表（双击加自选/看K线）；
+  关联基金：热门/全部/场内（ETF/LOF）/场外（12h 动态缓存；场内双击同确认窗，场外不提供操作）；
+  不做盈利预测/相关性/分时。
 数据：打开先读本地缓存/历史（`data.index_valuation_detail` 门面）；缺失时后台按需补全
 （历史底稿 / 10Y 国债收益率 / 成分股），单项失败不阻断、不弹框、不填 0。
 """
@@ -24,7 +26,10 @@ from core.index_valuation_detail import (
     QUOTE_RANGES, fmt_num, fmt_signed, header_payload, quote_payload,
     tone_of,
 )
+from data.asset_codes import normalize_code
 from data.index_valuation_detail import IndexValuationDetailService
+from data.watchlist_store import WatchlistStore
+from ui.dialogs.security_actions import ask_security_action
 from ui.widgets.custom_widgets import SegmentedControl
 from ui.widgets.index_detail_charts import IndexQuoteChart
 from ui.widgets.index_detail_data_panes import (
@@ -103,6 +108,7 @@ class IndexDetailPage(QWidget):
         self._row: dict = {}
         self._history = None
         self._constituents: dict = {}
+        self._funds: dict = {}
         self._quote_payload: dict = {}
         self._quote_range = "1y"
         self._tab = "valuation"
@@ -226,6 +232,9 @@ class IndexDetailPage(QWidget):
         self.info_pane = IndexInfoPane()
         self.stage_pane = IndexStagePane()
         self.constituents_pane = IndexConstituentsPane()
+        self.constituents_pane.security_activated.connect(
+            self._on_constituent_activated)
+        self.constituents_pane.fund_activated.connect(self._on_fund_activated)
         self._panes = {
             "valuation": self.valuation_pane, "roe": self.roe_pane,
             "performance": self.performance_pane, "info": self.info_pane,
@@ -276,6 +285,7 @@ class IndexDetailPage(QWidget):
         self.seg_quote_range.set_current("1y")
         self._history = None
         self._constituents = {}
+        self._funds = {}
         self._last_fetch_result = {}
         self._set_status("")
         self._reload_cache()
@@ -307,6 +317,11 @@ class IndexDetailPage(QWidget):
         except Exception as exc:  # noqa: BLE001
             logger.warning("读取指数成分股缓存失败 [%s]: %s", code, exc)
             self._constituents = {}
+        try:
+            self._funds = self._service.load_funds(code, refresh=False)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("读取关联基金缓存失败 [%s]: %s", code, exc)
+            self._funds = {}
 
     def _needs_refresh_keys(self) -> list[str]:
         if not self._code():
@@ -322,6 +337,8 @@ class IndexDetailPage(QWidget):
             labels.append("10 年国债收益率")
         if needs.get("constituents"):
             labels.append("成分股")
+        if needs.get("funds"):
+            labels.append("关联基金")
         return labels
 
     def _maybe_start_fetch(self) -> bool:
@@ -336,9 +353,11 @@ class IndexDetailPage(QWidget):
         if not self._code():
             return False
         self._fetching = True
-        what = "、".join(keys) if keys else "历史底稿 / 10年国债收益率 / 成分股"
+        what = "、".join(keys) if keys else "历史底稿 / 10年国债收益率 / 成分股 / 关联基金"
         self._set_status(f"正在补全详情数据（{what}）…（先展示本地缓存，可继续浏览）", "info")
         self.constituents_pane.set_data(self._constituents, loading=True)
+        if keys is None or "关联基金" in keys or not self._funds:
+            self.constituents_pane.set_funds(self._funds, loading=True)
         worker = IndexValuationDetailWorker(self._service, self._code(), force=force,
                                             parent=self)
         worker.finished.connect(self._on_fetch_done)
@@ -360,7 +379,8 @@ class IndexDetailPage(QWidget):
         self._refresh_views()
         errors = [str(x) for x in (res.get("errors") or []) if str(x).strip()]
         fetched = any(bool(res.get(k)) for k in
-                      ("history_fetched", "bond_fetched", "constituents_fetched"))
+                      ("history_fetched", "bond_fetched", "constituents_fetched",
+                       "funds_fetched"))
         if errors:
             self._set_status("部分数据获取失败：" + "；".join(errors[:3])
                              + "；当前展示本地缓存（更晚可重试）。", "warn")
@@ -372,6 +392,8 @@ class IndexDetailPage(QWidget):
                 parts.append("10 年国债收益率")
             if res.get("constituents_fetched"):
                 parts.append("成分股")
+            if res.get("funds_fetched"):
+                parts.append("关联基金")
             self._set_status("已补全详情数据（" + " / ".join(parts) + "）。", "info")
         else:
             self._set_status("")
@@ -404,6 +426,7 @@ class IndexDetailPage(QWidget):
             pane = self._panes[key]
             if key == "constituents":
                 pane.set_data(self._constituents, loading=self._fetching)
+                pane.set_funds(self._funds, loading=self._fetching)
             else:
                 pane.set_context(row, hist)
         self._render_foot()
@@ -419,6 +442,7 @@ class IndexDetailPage(QWidget):
             pane = self._panes[key]
             if key == "constituents":
                 pane.set_data(self._constituents, loading=self._fetching)
+                pane.set_funds(self._funds, loading=self._fetching)
             else:
                 fn = getattr(pane, "refresh_context", None)
                 if callable(fn):
@@ -428,9 +452,114 @@ class IndexDetailPage(QWidget):
 
     def _render_foot(self) -> None:
         self.lbl_foot.setText(
-            "数据来源：参考站公开接口（估值历史 / 成分股；关联基金后续接入）+ 中国 10 年期国债收益率"
-            "（akshare，用于风险溢价）。本页仅作研究参考，不构成任何投资建议；估值等级统一按主指标"
-            "（荐PB→PB、荐股息→股息率、否则 PE）；涨跌色沿用本软件约定（绿涨红跌）。")
+            "数据来源：参考站公开接口（估值历史 / 成分股 / 关联基金动态缓存）+ 中国 10 年期国债收益率"
+            "（akshare，用于风险溢价）。成分股双击可加入自选或查看K线图；关联基金场内 ETF/LOF "
+            "双击可加入自选或查看K线图；本页仅作研究参考，不构成任何投资建议；估值等级统一按"
+            "主指标（荐PB→PB、荐股息→股息率、否则 PE）；涨跌色沿用本软件约定（绿涨红跌）。")
+
+    # ---------------- 成分股双击：加入自选 / 查看K线图 ----------------
+    def _main_window_ref(self):
+        p = self.parentWidget()
+        while p is not None:
+            mw = getattr(p, "main_win", None)
+            if mw is not None:
+                return mw
+            if callable(getattr(p, "switch_to", None)) and hasattr(p, "page_market"):
+                return p
+            p = p.parentWidget()
+        return None
+
+    def _sync_market_watchlist(self) -> None:
+        mw = self._main_window_ref()
+        if mw is None:
+            return
+        try:
+            peek = getattr(mw, "page_if_built", None)
+            page = peek("market") if callable(peek) else None
+            if page is None:
+                return
+            wl = getattr(page, "watchlist", None)
+            if wl is not None and callable(getattr(wl, "load", None)):
+                wl.load()
+            refresh = getattr(page, "_refresh_watchlist", None)
+            if callable(refresh):
+                refresh()
+        except Exception as exc:  # noqa: BLE001 —— 刷新失败不阻断本次加入
+            logger.debug("同步行情页自选失败：%s", exc)
+
+    def jump_to_kline(self, code: str, name: str = "") -> bool:
+        """跳转到行情工作台并载入标的 K 线；无主窗口/失败返回 False（不弹框）。"""
+        mw = self._main_window_ref()
+        if mw is None:
+            return False
+        try:
+            page = getattr(mw, "page_market", None)
+            loader = getattr(page, "load_symbol", None)
+            if not callable(loader):
+                return False
+            loader(code, name)
+            switch = getattr(mw, "switch_to", None)
+            if callable(switch):
+                switch("market")
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("跳转K线图失败 [%s]: %s", code, exc)
+            return False
+
+    @staticmethod
+    def _security_six_code(raw: str) -> str:
+        text = str(raw or "").strip().upper()
+        if "." in text:
+            base, _sep, suffix = text.partition(".")
+            if suffix in ("SH", "SZ", "BJ") and len(base) == 6 and base.isdigit():
+                return base
+        return normalize_code(text) or text
+
+    def _handle_security_action(self, code: str, name: str, kind: str = "stock") -> None:
+        code = str(code or "").strip()
+        name = str(name or "").strip() or code
+        if not code:
+            return
+        try:
+            store = WatchlistStore()
+            in_watch = store.contains(code)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("读取自选股失败：%s", exc)
+            store = None
+            in_watch = False
+        action = ask_security_action(self.window(), name, code,
+                                     in_watchlist=in_watch, kind=kind)
+        if action == "watch":
+            if store is None:
+                self._set_status("加入自选失败：自选股存储不可用", "error")
+                return
+            try:
+                added = store.add(code, name)
+            except Exception as exc:  # noqa: BLE001
+                self._set_status(f"加入自选失败：{exc}", "error")
+                return
+            self._sync_market_watchlist()
+            self._set_status(f"已加入自选：{name}（{code}）" if added
+                             else f"已在自选：{name}（{code}）", "info")
+        elif action == "kline":
+            if not self.jump_to_kline(code, name):
+                self._set_status("未找到主窗口，无法跳转K线图", "warn")
+
+    def _on_constituent_activated(self, stock: dict) -> None:
+        stock = dict(stock or {})
+        raw_code = str(stock.get("code") or "").strip()
+        code = self._security_six_code(raw_code)
+        name = str(stock.get("name") or "").strip() or code
+        self._handle_security_action(code, name, kind="stock")
+
+    def _on_fund_activated(self, fund: dict) -> None:
+        fund = dict(fund or {})
+        if not fund.get("exchange"):
+            return
+        raw_code = str(fund.get("fund_code") or "").strip()
+        code = normalize_code(raw_code) or self._security_six_code(raw_code)
+        name = str(fund.get("fund_name") or "").strip() or code
+        self._handle_security_action(code, name, kind="fund")
 
     def render_quote(self) -> None:
         payload = quote_payload(self._history, self._quote_range)

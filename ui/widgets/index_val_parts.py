@@ -456,8 +456,9 @@ class IndexHelpDialog(QDialog):
                  "陈旧数据行内标注「更新于 YYYY-MM-DD」；无数据或不适用的指标显示「—」或"
                  "「估值不适用」，不填 0。涨跌沿用本软件约定（绿涨红跌）。")
         add_para("<b>自选 / 组合</b>：自选复用现有自选股列表，组合复用用户自建组合；"
-                 "两者估值都需要个股 PE/PB 本地自算与分位，作为后续独立任务建设。"
-                 "当前仅展示列表与今年收益，其余估值列显示「—」。")
+                 "PE/PB/ROE 来自本地个股自算（分位自启用日积累，≥20 个交易日后展示）。"
+                 "自选股当前保留空白占位页（后续接入价值投资 F10 详情页）；"
+                 "组合双击/点击直接跳转到「组合」页对应组合详情。")
         add_para("重要提示：估值数据仅供内部研究参考，不构成任何投资建议。"
                  "投资有风险，决策需独立判断。", risk=True)
         lay.addStretch(1)
@@ -510,12 +511,26 @@ class IndexPlaceholderPage(QWidget):
         code = str(row.get("code") or "")
         kind = str(row.get("kind") or "index")
         tag = {"portfolio": "自建组合", "watch": "自选"}.get(kind, "指数")
-        self.lbl_title.setText(f"{name} · 详情页后续建设")
-        self.lbl_name.setText(f"{tag} · {code}（当前仅占位窗口，返回列表可继续浏览）")
-        if kind in ("portfolio", "watch"):
+        if kind == "watch":
+            self.lbl_title.setText(f"{name} · 自选股详情（价值投资 F10 后续建设）")
+            self.lbl_name.setText(
+                f"{tag} · {code}（当前保留空白占位页，不跳转行情页）")
             self.lbl_body.setText(
-                "按用户拍板：自选与组合当前仅展示列表与今年收益，估值接口与个股 PE/PB 本地自算"
-                "作为后续独立任务建设；指数行点击可进入完整指数详情页。")
+                "自选股后续将统一接入「价值投资 F10 详情页」；按用户拍板，当前"
+                "保留空白占位页、不跳转行情工作台，待 F10 详情页开发完成后"
+                "直接从这里跳转到对应标的 F10。返回列表可继续浏览。")
+        elif kind == "portfolio":
+            self.lbl_title.setText(f"{name} · 组合详情")
+            self.lbl_name.setText(
+                f"{tag} · 未找到主窗口，无法跳转到「组合」页对应详情")
+            self.lbl_body.setText(
+                "组合应直接跳转到「组合」页对应组合详情；当前未找到主窗口"
+                "（或跳转失败），返回列表可继续浏览。")
+        else:
+            self.lbl_title.setText(f"{name} · 详情页后续建设")
+            self.lbl_name.setText(f"{tag} · {code}（当前仅占位窗口，返回列表可继续浏览）")
+            self.lbl_body.setText(
+                "指数行点击可进入完整指数详情页；返回列表可继续浏览。")
         self.lbl_body.setVisible(True)
 
     def apply_theme(self) -> None:

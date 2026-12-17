@@ -2,12 +2,13 @@
 
 - `IndexInfoPane`：估值信息 6 行表；
 - `IndexStagePane`：阶段涨幅（阶段/月度/季度/年度；默认 6 行 + 展开全部）；
-- `IndexConstituentsPane`：成分股行业穿透（首期仅申万行业环图 + 成分股表 +
-  关联基金「后续接入」占位，不抓取基金列表）。
+- `IndexConstituentsPane`：成分股行业穿透（申万/中证/Wind 三套行业环图 + 成分股表，
+  双击可加自选/看K线）+ `IndexFundsCard` 关联基金（热门/全部/场内/场外，动态缓存；
+  场内 ETF/LOF 双击加自选/看K线，场外不提供操作）。
 """
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
                              QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -20,11 +21,11 @@ from ui.widgets.etf_flow_parts import qss_color
 from ui.widgets.index_detail_charts import IndexDonutChart, detail_palette
 from ui.widgets.index_detail_parts import FundPlaceholderCard
 from ui.widgets.index_detail_tables import (
-    IndexInfoTable, IndexStageTable, IndexStockTable,
+    IndexFundTable, IndexInfoTable, IndexStageTable, IndexStockTable,
 )
 from ui.widgets.index_val_parts import Swatch
 
-__all__ = ["IndexInfoPane", "IndexStagePane", "IndexConstituentsPane"]
+__all__ = ["IndexInfoPane", "IndexStagePane", "IndexConstituentsPane", "IndexFundsCard"]
 
 
 def _fix_seg(seg: SegmentedControl) -> SegmentedControl:
@@ -172,7 +173,103 @@ class IndexStagePane(QWidget):
             self.render()
 
 
+class IndexFundsCard(QFrame):
+    """关联基金卡：热门/全部/场内(ETF/LOF)/场外 + 双击场内基金（加自选/看K线）。"""
+
+    fund_activated = pyqtSignal(dict)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("IdxDetailCard")
+        self._data: dict = {}
+        self._loading = False
+        self._tab = "hot"
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 13, 14, 12)
+        lay.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title = QLabel("关联基金")
+        title.setObjectName("IdxCardTitle")
+        head.addWidget(title)
+        self.lbl_count = QLabel("共 — 只")
+        self.lbl_count.setObjectName("IdxHint")
+        head.addWidget(self.lbl_count)
+        head.addStretch(1)
+        self.seg = _fix_seg(SegmentedControl(
+            [("hot", "热门基金"), ("all", "全部"), ("etf", "场内（ETF/LOF）"),
+             ("cw_fund", "场外基金")], current="hot"))
+        self.seg.sigChanged.connect(self._on_tab_changed)
+        head.addWidget(self.seg)
+        lay.addLayout(head)
+        self.table = IndexFundTable()
+        self.table.cellDoubleClicked.connect(self._on_cell_double_clicked)
+        lay.addWidget(self.table)
+        self.lbl_empty = QLabel("暂无关联基金数据")
+        self.lbl_empty.setObjectName("IdxHint")
+        self.lbl_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_empty.setContentsMargins(0, 16, 0, 18)
+        lay.addWidget(self.lbl_empty)
+        note = QLabel(
+            "关联基金为动态数据（缓存 12 小时，打开详情自动刷新，不依赖离线静态包）；"
+            "双击场内 ETF/LOF 可加入自选或查看 K 线，场外基金不提供这些操作。")
+        note.setObjectName("IdxChartNote")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        self._render()
+
+    def current_tab(self) -> str:
+        return self._tab
+
+    def set_funds(self, data: dict | None, loading: bool = False) -> None:
+        self._data = dict(data or {})
+        self._loading = bool(loading)
+        self._render()
+
+    def _on_tab_changed(self, key: str) -> None:
+        self._tab = str(key or "hot")
+        self._render()
+
+    def _on_cell_double_clicked(self, row: int, _col: int = 0) -> None:
+        rows = self.table.data()
+        if not (0 <= int(row) < len(rows)):
+            return
+        item = dict(rows[int(row)])
+        if item.get("exchange"):
+            self.fund_activated.emit(item)
+
+    def _render(self) -> None:
+        data = self._data or {}
+        groups = data.get("groups") if isinstance(data.get("groups"), dict) else {}
+        rows = groups.get(self._tab) or []
+        count = int(data.get("count") or 0)
+        fetched = str(data.get("fetched_at") or "")
+        date = fetched[:10] if fetched else "—"
+        self.lbl_count.setText(f"共 {count} 只 · 更新 {date}" if data.get("ok")
+                               else "共 — 只")
+        scale_label = "合并规模" if self._tab == "hot" else "基金规模"
+        self.table.set_rows(rows, scale_label=scale_label)
+        has_rows = bool(rows)
+        self.table.setVisible(has_rows)
+        self.lbl_empty.setVisible(not has_rows)
+        if not has_rows:
+            if self._loading:
+                self.lbl_empty.setText("正在加载关联基金…")
+            elif data.get("ok"):
+                self.lbl_empty.setText("该分组暂无关联基金")
+            else:
+                self.lbl_empty.setText("暂无关联基金数据（可等待后台刷新或检查网络）")
+        self.table.setToolTip("双击场内 ETF/LOF：加入自选或查看K线图；场外基金不提供这些操作")
+
+    def refresh_theme(self) -> None:
+        self._render()
+        self.update()
+
+
 class IndexConstituentsPane(QWidget):
+    security_activated = pyqtSignal(dict)
+    fund_activated = pyqtSignal(dict)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._data: dict = {}
@@ -182,7 +279,9 @@ class IndexConstituentsPane(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
         head = QHBoxLayout()
-        self.seg_ind = _fix_seg(SegmentedControl([("sw", "申万行业")], current="sw"))
+        self.seg_ind = _fix_seg(SegmentedControl(
+            [("sw", "申万行业"), ("zz", "中证行业"), ("wind", "Wind行业")], current="sw"))
+        self.seg_ind.sigChanged.connect(self._on_industry_changed)
         head.addWidget(self.seg_ind)
         head.addStretch(1)
         self.lbl_asof = QLabel("成分与权重来自参考站公开接口 · 数据截至 —")
@@ -204,9 +303,9 @@ class IndexConstituentsPane(QWidget):
         dt.setObjectName("IdxCardTitle")
         dhead.addWidget(dt)
         dhead.addStretch(1)
-        dh = QLabel("申万一级")
-        dh.setObjectName("IdxHint")
-        dhead.addWidget(dh)
+        self.lbl_ind_hint = QLabel("申万一级")
+        self.lbl_ind_hint.setObjectName("IdxHint")
+        dhead.addWidget(self.lbl_ind_hint)
         dlay.addLayout(dhead)
         drow = QHBoxLayout()
         drow.addStretch(1)
@@ -251,6 +350,8 @@ class IndexConstituentsPane(QWidget):
         thead.addWidget(self.lbl_count)
         tlay.addLayout(thead)
         self.table = IndexStockTable()
+        self.table.setToolTip("双击成分股：加入自选或查看K线图")
+        self.table.cellDoubleClicked.connect(self._on_cell_double_clicked)
         tlay.addWidget(self.table)
         self.lbl_empty = QLabel("暂无成分股数据（可等待后台刷新）")
         self.lbl_empty.setObjectName("IdxHint")
@@ -261,14 +362,24 @@ class IndexConstituentsPane(QWidget):
         grid.addWidget(table_card, 1)
         root.addLayout(grid)
 
-        self.funds_card = FundPlaceholderCard()
+        self.funds_card = IndexFundsCard()
+        self.funds_card.fund_activated.connect(self.fund_activated.emit)
         root.addWidget(self.funds_card)
         root.addStretch(1)
+
+    def set_funds(self, data: dict | None, loading: bool = False) -> None:
+        self.funds_card.set_funds(data, loading=loading)
 
     def set_data(self, data: dict | None, loading: bool = False) -> None:
         self._data = dict(data or {})
         self._loading = bool(loading)
         self._render()
+
+    def current_industry_system(self) -> str:
+        return str(self.seg_ind.current_key() or "sw")
+
+    def _on_industry_changed(self, key: str) -> None:
+        self._render_industries(theme_tokens())
 
     def legend_rows(self) -> list[dict]:
         return list(self._legend_rows)
@@ -280,20 +391,44 @@ class IndexConstituentsPane(QWidget):
         date = fetched[:10] if fetched else "—"
         self.lbl_asof.setText(
             f"成分与权重来自参考站公开接口 · 数据截至 {date}")
-        industries = data.get("industries") or []
         stocks = data.get("stocks") or []
-        self.donut.set_data(industries)
-        self.lbl_donut_empty.setVisible(not bool(self.donut.items()))
-        self.legend_scroll.setVisible(bool(self.donut.items()))
-        self._rebuild_legend(industries, t)
+        self._render_industries(t)
         self.table.set_rows(stocks)
         self.lbl_count.setText(
-            f"共 {len(stocks)} 只 · 按占比降序 · 支持滚动查看" if stocks else "暂无成分股数据")
+            f"共 {len(stocks)} 只 · 按占比降序 · 双击可加自选/看K线"
+            if stocks else "暂无成分股数据")
         self.table.setVisible(bool(stocks))
         self.lbl_empty.setVisible(not bool(stocks))
         if not stocks:
             self.lbl_empty.setText("正在加载成分股…" if self._loading
                                    else "暂无成分股数据（可等待后台刷新或检查网络）")
+
+    def _industries_for(self, key: str) -> list[dict]:
+        data = self._data or {}
+        by_sys = data.get("industries_by_system")
+        if isinstance(by_sys, dict):
+            return list(by_sys.get(key) or [])
+        if key == "sw":
+            return list(data.get("industries") or [])
+        return []
+
+    def _render_industries(self, tokens) -> None:
+        key = self.current_industry_system()
+        industries = self._industries_for(key)
+        hints = {"sw": "申万一级", "zz": "中证行业", "wind": "Wind行业"}
+        empties = {"sw": "暂无申万行业分布数据", "zz": "暂无中证行业分布数据",
+                   "wind": "暂无Wind行业分布数据"}
+        self.lbl_ind_hint.setText(hints.get(key, "行业"))
+        self.donut.set_data(industries)
+        self.lbl_donut_empty.setText(empties.get(key, "暂无行业分布数据"))
+        self.lbl_donut_empty.setVisible(not bool(self.donut.items()))
+        self.legend_scroll.setVisible(bool(self.donut.items()))
+        self._rebuild_legend(industries, tokens)
+
+    def _on_cell_double_clicked(self, row: int, _col: int = 0) -> None:
+        rows = self.table.data()
+        if 0 <= int(row) < len(rows):
+            self.security_activated.emit(dict(rows[int(row)]))
 
     def _rebuild_legend(self, industries: list[dict], tokens) -> None:
         while self.legend_lay.count():

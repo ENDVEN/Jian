@@ -850,6 +850,32 @@ class PortfolioView(QWidget):
             self._flush_ui()
         super().hideEvent(event)
 
+    def open_portfolio(self, portfolio_id: str = "", name: str = "") -> bool:
+        """外部入口：刷新并选中指定组合（优先 id，其次名称）⇒ 直接展示其详情。"""
+        self.refresh()
+        target = str(portfolio_id or "").strip()
+        if target and not self._store.exists(target):
+            target = ""
+        if not target and str(name or "").strip():
+            want = str(name).strip()
+            for p in self._store.list():
+                if str(p.get("name") or "") == want:
+                    target = str(p.get("id") or "")
+                    break
+        if not target:
+            return False
+        for i in range(self.lst.count()):
+            it = self.lst.item(i)
+            if str(it.data(Qt.ItemDataRole.UserRole) or "") == target:
+                self.lst.setCurrentRow(i)
+                self._on_select(self.lst.currentItem(), None)
+                try:
+                    self._flush_ui()
+                except Exception:  # noqa: BLE001
+                    pass
+                return True
+        return False
+
     def refresh(self) -> None:
         """重读存储 + 重建列表（选中项尽量保持）。"""
         self._loaded = True
