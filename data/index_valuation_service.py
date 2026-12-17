@@ -18,7 +18,9 @@ from datetime import date, datetime, timedelta
 
 from core.index_valuation import as_float, compute_ytd_return, weighted_ytd
 from core.index_valuation_detail import align_row_percentiles
+from core.stock_valuation import SELF_CALC_SOURCE
 from data import index_registry
+from data.asset_codes import normalize_code
 from data.index_valuation_feed import (
     IndexValuationFetchError, ProviderChain, ReferenceIndexValuationProvider,
     SOURCE_NAME, normalize_snapshot_rows, rows_from_frame, snapshot_data_date,
@@ -30,6 +32,7 @@ from data.index_valuation_history import (
 )
 from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore
+from data.stock_valuation_service import StockValuationService
 from data.watchlist_store import WatchlistStore
 
 logger = logging.getLogger(__name__)
@@ -164,6 +167,7 @@ class IndexValuationService:
         self._now_fn = now_fn
         self._ytd_cache: dict[tuple[str, str, float], float | None] = {}
         self._hist_cache: dict[str, tuple[float, object]] = {}
+        self._stock_val: StockValuationService | None = None
 
     def _now(self, now: datetime | None = None) -> datetime:
         if now is not None:
@@ -476,18 +480,53 @@ class IndexValuationService:
             logger.debug("计算 %s 今年收益失败：%s", sym, exc)
             return None
 
+    def _stock_valuation_service(self) -> StockValuationService:
+        if self._stock_val is None:
+            self._stock_val = StockValuationService(lake=self._lake_obj())
+        return self._stock_val
+
+    @staticmethod
+    def _apply_self_calc_row(row: dict, res: dict | None) -> dict:
+        """把个股自算结果填入行模型；无任何有效指标时保持占位不变。"""
+        if not isinstance(res, dict):
+            return row
+        if not any(res.get(k) is not None for k in ("pe", "pb", "roe", "xilv")):
+            return row
+        for key in ("pe", "pe_pct", "pb", "pb_pct", "xilv", "xilv_pct", "roe"):
+            row[key] = res.get(key)
+        row["not_applicable"] = False
+        row["valuation_source"] = SELF_CALC_SOURCE
+        row["source"] = SELF_CALC_SOURCE
+        row["update_time"] = str(res.get("date") or res.get("price_date") or "")
+        row["stale"] = False
+        row["valuation_detail"] = {
+            "price": res.get("price"), "report_date": res.get("report_date"),
+            "history_n": int(res.get("history_n") or 0),
+            "reason": str(res.get("reason") or ""),
+        }
+        return row
+
     def _watch_rows(self) -> list[dict]:
         try:
             entries = WatchlistStore().entries_all()
         except Exception as exc:  # noqa: BLE001
             logger.warning("读取自选股失败：%s", exc)
             return []
+        symbols = [str(e.get("symbol") or "").strip() for e in entries]
+        vals: dict[str, dict] = {}
+        if symbols:
+            try:
+                vals = self._stock_valuation_service().latest_valuations(
+                    symbols, record=True)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("自选股自算估值失败：%s", exc)
+                vals = {}
         rows = []
         for entry in entries:
             sym = str(entry.get("symbol") or "").strip()
             if not sym:
                 continue
-            rows.append({
+            row = {
                 "kind": "watch", "code": sym,
                 "name": str(entry.get("name") or "").strip() or sym,
                 "category_keys": ("zx",), "recommand": "",
@@ -497,7 +536,9 @@ class IndexValuationService:
                 "insufficient": False, "start_date": "", "stale": False,
                 "update_time": "", "not_applicable": True, "desc": "自选",
                 "source": "watchlist", "fetched_at": "",
-            })
+            }
+            key = normalize_code(sym) or sym
+            rows.append(self._apply_self_calc_row(row, vals.get(key) or vals.get(sym)))
         return rows
 
     def _portfolio_rows(self) -> list[dict]:
@@ -506,6 +547,19 @@ class IndexValuationService:
         except Exception as exc:  # noqa: BLE001
             logger.warning("读取组合失败：%s", exc)
             return []
+        all_syms: list[str] = []
+        for p in items:
+            for m in (p.get("members") or []):
+                if isinstance(m, dict):
+                    all_syms.append(str(m.get("symbol") or "").strip())
+        vals: dict[str, dict] = {}
+        if all_syms:
+            try:
+                vals = self._stock_valuation_service().latest_valuations(
+                    all_syms, record=True)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("组合成分自算估值失败：%s", exc)
+                vals = {}
         rows = []
         for p in items:
             members = [m for m in (p.get("members") or []) if isinstance(m, dict)]
@@ -519,7 +573,7 @@ class IndexValuationService:
             if pairs and cash > 0:
                 pairs.append((cash, 0.0))      # 现金权重贡献 0 收益，但计入总权重
             ytd = weighted_ytd(pairs) if pairs else None
-            rows.append({
+            row = {
                 "kind": "portfolio", "code": "自建组合",
                 "name": str(p.get("name") or "未命名组合"),
                 "category_keys": ("zuhe",), "recommand": "",
@@ -530,5 +584,28 @@ class IndexValuationService:
                 "update_time": "", "not_applicable": True, "desc": "组合",
                 "members": len(members),
                 "source": "portfolio", "fetched_at": "",
-            })
+            }
+            agg = self._stock_valuation_service().aggregate_components(vals, members)
+            if any(agg.get(k) is not None for k in ("pe", "pb", "roe", "xilv")):
+                for key in ("pe", "pb", "xilv", "roe"):
+                    row[key] = agg.get(key)
+                used_dates = []
+                for m in members:
+                    sym = str(m.get("symbol") or "").strip()
+                    r = vals.get(normalize_code(sym) or sym) or {}
+                    if r.get("date"):
+                        used_dates.append(str(r["date"]))
+                row["not_applicable"] = False
+                row["valuation_source"] = SELF_CALC_SOURCE
+                row["source"] = SELF_CALC_SOURCE
+                row["update_time"] = max(used_dates) if used_dates else ""
+                row["stale"] = False
+                row["valuation_detail"] = {
+                    "components": int(agg.get("components") or 0),
+                    "pe_count": int(agg.get("pe_count") or 0),
+                    "pb_count": int(agg.get("pb_count") or 0),
+                    "roe_count": int(agg.get("roe_count") or 0),
+                    "reason": "组合自算：亏损/净资产为负成员在对应指标剔除并重新归一权重",
+                }
+            rows.append(row)
         return rows

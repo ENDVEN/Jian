@@ -220,7 +220,7 @@ class TestIndexValuationUI(unittest.TestCase):
         self.assertAlmostEqual(combos[0]["ytd"], 0.0, places=4)  # 等权 510300(+10%)/600519(-10%)
         self.assertEqual(model.index(0, 1).data(), "—")
         self.assertEqual(model.index(0, 8).data(), "0.00%")
-        self.assertIn("后续", self.view.lbl_foot_note.text())
+        self.assertIn("自算", self.view.lbl_foot_note.text())
 
         # 自选：复用自选列表，仅列表 + 今年收益
         self.view._on_category_clicked("zx")
@@ -231,6 +231,57 @@ class TestIndexValuationUI(unittest.TestCase):
         names = [r["name"] for r in watch]
         self.assertEqual(names, ["沪深300ETF", "贵州茅台"])
         self.assertEqual(model.index(0, 1).data(), "—")
+
+    def test_watch_and_portfolio_self_calc_ui(self):
+        """补齐不复权日线 + 季度财报后：自选/组合行显示本地自算 PE/PB/ROE。"""
+        lake = get_lake()
+        self.now_raw = datetime(2026, 12, 18, 10, 0, 0)
+        reports = [
+            ("2025-09-30", 1.0, 8.0), ("2025-12-31", 2.0, 9.0),
+            ("2026-03-31", 0.6, 9.0), ("2026-06-30", 1.2, 9.0),
+            ("2026-09-30", 1.8, 9.0),
+        ]
+        for rd, eps, bps in reports:
+            df = pd.DataFrame([{
+                "symbol": "600519", "name": "贵州茅台", "report_date": rd,
+                "announce_date": rd, "eps": eps, "net_assets_ps": bps, "roe": 12.5,
+                "source": "test", "fetched_at": "2026-10-25",
+            }])
+            self.assertTrue(lake.save_data("fin_report", rd, df))
+        raw = pd.DataFrame({
+            "date": ["2026-12-17"], "open": [29.5], "high": [30.5],
+            "low": [29.0], "close": [30.0], "volume": [1000.0],
+        })
+        self.assertTrue(lake.save_data("kline_daily_raw", "600519", raw))
+        self.view.refresh_page()
+        # 自选：600519 展示自算值；ETF 510300 保持「—」
+        self.view._on_category_clicked("zx")
+        app.processEvents()
+        model = self.view.table.model()
+        rows = {r["code"]: r for r in model.data_rows()}
+        row = rows["600519"]
+        self.assertEqual(row["valuation_source"], "self_calc")
+        self.assertFalse(row["not_applicable"])
+        self.assertAlmostEqual(row["pe"], 30.0 / 2.8)
+        self.assertAlmostEqual(row["pb"], 30.0 / 9.0)
+        idx = next(i for i, r in enumerate(model.data_rows()) if r["code"] == "600519")
+        self.assertNotEqual(model.index(idx, 1).data(), "—")
+        self.assertEqual(model.index(idx, 1).data(), f"{30.0 / 2.8:.2f}")
+        self.assertEqual(rows["510300"]["pe"], None)
+        # 组合：仅 600519 有效（510300 剔除）→ 组合估值=600519 自算值
+        self.view._on_category_clicked("zuhe")
+        app.processEvents()
+        combos = model.data_rows()
+        self.assertEqual(len(combos), 1)
+        c1 = combos[0]
+        self.assertEqual(c1["valuation_source"], "self_calc")
+        self.assertAlmostEqual(c1["pe"], 30.0 / 2.8, places=6)
+        self.assertAlmostEqual(c1["pb"], 30.0 / 9.0, places=6)
+        self.assertIn("自算", self.view.lbl_foot_note.text())
+        # 悬浮提示说明自算口径
+        from ui.widgets.index_val_table import row_tooltip
+        tip = row_tooltip(c1, "name")
+        self.assertIn("本地个股自算", tip)
 
     def test_row_click_detail_and_back(self):
         model = self.view.table.model()

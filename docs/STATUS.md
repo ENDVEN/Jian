@@ -3,7 +3,7 @@ status: active
 topic: 项目当前状态（版本 / 在途 / 下一步 / 已知债）
 read_when: 每次开工的第一读；回答"现在什么状态、下一步做什么"
 skip_if: 已经在做具体某个文件的改动（那时只需本文件的"在途任务"一条）
-verified: 2026-12-17
+verified: 2026-12-18
 ---
 
 # STATUS · 当前状态（唯一状态源）
@@ -17,10 +17,10 @@ verified: 2026-12-17
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.46**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.46 指数估值详情 Qt 详情页 放大优化` |
+| 版本 | **2.47**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.47 指数估值 阶段B 个股估值自算` |
 | 推送 | ⬜ 本版已提交、待推送 |
-| 工作区 | ✅ 无未提交改动（**2.46 已提交：S2 指数详情页 Qt + 放大窗口优化**）—— 新增 `core/index_valuation_detail.py`、`data/index_valuation_detail.py`、`ui/views/index_detail.py`、`ui/widgets/index_detail_*.py`、`ui/workers_index.py`（DetailWorker 经 workers 门面）；主列表+详情头卡分位本地历史重算（超 5pp 回退快照）；6 标签 + 导出 PNG + 关联基金占位；**图表放大改为整卡窗口：保留快照/图例/说明/叠加开关，按屏幕自适应初始尺寸并可最大化，图表随窗口缩放实时重绘（日期/纵轴刻度/字号自适应），开关注入主卡片双向同步**；对照截图 `design/2.45-index-valuation-detail/qt-*.png`（含 2 张放大对照）；unit 357 / integration 3 / ui_smoke 82 全绿；待用户实机验收 |
+| 工作区 | ✅ 无未提交改动（**2.47 已提交：阶段 B 本地个股 PE/PB/ROE 自算 + 对账 + 自选/组合接入，未 push；待用户实机验收**）—— 新增 `core/stock_valuation.py`、`data/stock_valuation_service.py`、`scripts/backfill_stock_valuation.py`、`tests/unit/test_stock_valuation.py`；新增数据湖分区 `stock_valuation_self`（自算历史从启用日按日幂等积累）；`IndexValuationService._watch_rows/_portfolio_rows` 填入自算/组合聚合值并更新 UI 提示；真实自选+组合池已补 6 季财报（2025-06-30~2026-09-30）+ 9 只不复权日线并完成 2026-11-26 对账（PB 相对误差中位 0.10% / P90 0.38%、9/9 validated；外部 `valuation` 快照 PE 为东财动态 PE 非 TTM，PE 仅参考不参与判定）；unit 367 / integration 3 / ui_smoke 83 全绿；2.46/2.47 已提交未 push |
 | 最近三版 | `2.41` 主题系统 深色主题 设置切换 · `2.40` 离线数据包 导出界面 构建取消 · `2.39` 离线数据包 导入校验 覆盖回滚 |
 
 ---
@@ -42,6 +42,8 @@ verified: 2026-12-17
 
 > 2026-12-17 2.46 已提交（S2 详情页 Qt，待实机验收）：unit **357 / 0**（+17 详情纯计算/服务/分位对齐）、integration **3 / 0**、ui_smoke **82 / 0**（+6 详情页；放大窗口断言已扩充）；旧冒烟 chart **1080 / 0**、overlay **1291 / 2**（既有本机数据水位 `000004` + `param_sweep.py` 402 行基线，非本轮引入）；`scripts/check_docs.py` 全过；对照截图 `design/2.45-index-valuation-detail/qt-*.png`（10 张，按样式稿样例 000811.CSI 渲染，含放大窗口 2 张）。
 
+> 2026-12-18 2.47 已提交（阶段 B 个股估值自算，待实机验收/未 push）：unit **367 / 0**（+10 个股自算纯计算/服务/对账/自选组合接入）、integration **3 / 0**、ui_smoke **83 / 0**（+1 自选/组合自算 UI 展示）；旧冒烟 chart **1080 / 0**、overlay **1291 / 2**（同为既有本机数据水位 + `param_sweep.py` 基线）；真实自选+组合 9 只已补齐 6 季财报与不复权日线并落自算历史；对账 2026-11-26：PB 中位相对误差 0.10% / P90 0.38%（9/9 validated），外部快照 PE 为东财动态 PE（非 TTM）仅作参考。
+
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/done/TEST-HARNESS.md` §4；连跑 10/10 通过。
 > ✅ **退出挂死已复现并收口**（2026-11-03 / 2.22）：退出时仍有 **2 个 `ScanWorker`**；`os._exit` 卡在 `ExitProcess`、主线程持 GIL（watchdog 也跑不起来）⇒ 冒烟改 `TerminateProcess` 硬退出；2 个 `ScanWorker` 来源已定位并修复（数据管理页切区覆盖旧线程），overlay/chart 退出均 QThread 0 个。
@@ -58,7 +60,7 @@ verified: 2026-12-17
 | [`active/DATA-PACK.md`](plans/active/DATA-PACK.md) | **DP0–DP2 已提交 2.39；导出 UI 已提交 2.40（待验收）· DP3 待上传 Releases** | 登记表+适配器扩展架构（`pack_registry`/`pack_adapters`/`pack_build`/`pack_verify`/`pack_plan`/`pack_import`/`pack_state`/`data_pack`）；`scripts/build_data_pack.py`；数据管理页「📦 离线数据包」弹窗（预览/合并/覆盖/备份回滚/校验完整性/状态）；首次启动空湖二选一（`JIAN_PACK_PROMPT=0` 可关）；DP0 真机实测：275.07MB / 6410 文件，构建 6s、校验 1.92s、导入 15.96s；unit 8 条 + ui_smoke 7 条；导出界面（`ui/dialogs/offline_pack_export.py` + `DataPackBuildWorker`）已补齐，full/test 抽样/可取消/回执 SHA256 | 人工：用界面或 CLI 产出正式包 → 上传 GitHub Releases → 补 `data/packs/index.json`；DP4 待定（分卷/增量包/外部盘挂载/行级合并） |
 | [`active/THEME-DARK.md`](plans/active/THEME-DARK.md) | **T0–T4 已提交 2.41（2026-12-17，用户初步实机测试无具体问题）** | `ui/theme.py` token+`ThemeSpec` 注册表+旧配色翻译表；`ui/theme_runtime.py` QSS/富文本钩子+调色板+pyqtgraph 即时换肤；设置页 `appearance.theme`（浅色/深色/跟随系统/自定义主题）；30+ 文件自绘/图表/弹窗颜色迁移；unit 7 + ui_smoke 4 条测试 | 实机逐页视觉走查（可选）；S2-3 续项：强调色/涨跌配色/字体/密度（可选） |
 | [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 + P1.5 + P2 已完成（2.42 已提交，待实机验收）** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持；P1.5：量额闸门放宽+少数行保留、质量失败 `data_quality` 不重试不熔断、ETF 恢复 `skip_fresh`、基金自动分流、53/55 代码段补齐、东财冷却只降档东财任务、粘贴纯基金直走 `etf_daily`；P2：回测/参数研究/池化统一 `load_daily`、`etf_benchmarks` 人工核对基准表接入回测指数门控与组合基准推荐 | 实机验收后移入 `done/`；ETF 仍不进 A 股扫描/广度；基准表可选人工扩充 |
-| [`active/INDEX-VALUATION.md`](plans/active/INDEX-VALUATION.md) | **已拍板 · 2.43 主列表 · 2.44 阶段 A · 2.45 样式稿与拍板 · 2.46 S2 详情页 Qt 已提交（待实机验收）** | 交易系统子分类「指数估值」（与国家队跟踪同级、默认第2、可排序）；8 分类=参考站前 7 类（190只指数/201分类项）+「组合」；主列表 Qt（动态分位着色跟随排序列、荐PB/星号/热力/陈旧/不适用、口径弹窗、搜索）；自选/组合仅列表+今年收益（估值接口后置）；阶段 A：快照 meta/失败沿用缓存、自动更新到期与有限重试（打开即用）、本地历史每日追加+10年回填脚本、ProviderChain、状态 chip/非阻塞状态条、离线包新增快照+历史资产；S2 详情页 Qt：6 标签 + 导出 PNG + 分位本地历史重算（超差回退快照）+ 后台按需补全（历史底稿/10Y 国债/成分股）+ 放大窗口优化 | 实机验收 S2 详情页；之后按批准口径实施阶段 B 个股 PE/PB 自算（外部底稿+自算从启用日积累）→ C 国内连续 20 交易日校验+人工确认切换主源（境外保持外部+缓存+多源）；关联基金/多行业/境外多源按 S3 排序 |
+| [`active/INDEX-VALUATION.md`](plans/active/INDEX-VALUATION.md) | **已拍板 · 2.43 主列表 · 2.44 阶段 A · 2.45 样式稿与拍板 · 2.46 S2 详情页 Qt · 2.47 阶段 B 个股估值自算已提交（待实机验收，未 push）** | 交易系统子分类「指数估值」（与国家队跟踪同级、默认第2、可排序）；8 分类=参考站前 7 类（190只指数/201分类项）+「组合」；主列表 Qt（动态分位着色跟随排序列、荐PB/星号/热力/陈旧/不适用、口径弹窗、搜索）；阶段 A：快照 meta/失败沿用缓存、自动更新到期与有限重试（打开即用）、本地历史每日追加+10年回填脚本、ProviderChain、状态 chip/非阻塞状态条、离线包新增快照+历史资产；S2 详情页 Qt：6 标签 + 导出 PNG + 分位本地历史重算（超差回退快照）+ 后台按需补全 + 放大窗口优化；阶段 B：`core/stock_valuation.py` + `data/stock_valuation_service.py` 本地个股 PE(TTM)/PB(LF)/ROE 自算、`stock_valuation_self` 历史、对账（PB 中位误差 0.10%）、自选/组合行接入（分位待积累）；补齐脚本 `scripts/backfill_stock_valuation.py` | 实机验收 S2 详情页与阶段 B 自选/组合自算；之后按批准口径实施阶段 C（国内连续 20 交易日校验+人工确认切换主源；境外保持外部+缓存+多源）与 S3 其余项（关联基金/多行业/境外多源） |
 | [`active/DATA-PLATFORM.md`](plans/active/DATA-PLATFORM.md) | **主体完成，余项暂缓/待演练** | P1/P2/P3；P4-1 ETF、P4-2 财报估值、P4-4 期货；P5 质量体检 / 修复工作流 / 快照压实 / 只读审计 | P3-5 planner 启动灰度（用户拍板暂缓）；P4-3 港股（暂缓）；P4-5 分钟线（口径已定、待定保留期限/复权/范围）；P5 冷热分层（不做）；受控实机修复演练（等真实自动候选） |
 | [`active/ARCH-PERF.md`](plans/active/ARCH-PERF.md) | **P0/P1/P2 测试分层完成** | 启动优化（2.03/2.16）；测试分层 225 / 3 / 23+8 与 CI 四 job（2.21） | P2-3 目录归置（`models/`→`core/models/`、`samples/` 迁移、`widgets/` 按页分组）；P3 全市场扫描耗时（先计时再动） |
 ### 3.2 已完成（done · 8 份）
@@ -100,7 +102,7 @@ verified: 2026-12-17
 6. **分钟线 P4-5**：只做 5/15/30/60 分钟（不做 1 分钟）；只允许自选/指定范围按需下载；等保留期限/复权口径/下载范围讨论清楚再排期。
 7. **受控实机修复演练**：等真实自动候选出现后做一次单文件修复演练（当前真实数据未写盘）。
 8. **设置页剩余**：S2-6 快捷键（只读列出，未动工）；S2-3 已并入 `THEME-DARK.md`（排在 DATA-PACK 之后）。
-9. **指数估值大模块（交易系统子分类，2026-12-17 已拍板）**：2.43 主列表已提交；2.44 阶段 A 数据底座已提交（待验收：打开即用+自动更新+本地历史/meta 状态+状态条+离线包资产）；2.45 样式稿与拍板记录已提交；**2.46 S2 详情页 Qt 已提交（待实机验收：6 标签 + 导出 PNG + 分位本地历史重算超差回退 + 后台按需补全 + 放大窗口整卡/自适应优化）**；用户已确认后续口径：自算历史先外部底稿/自算从启用日积累、国内主源切换门槛=连续 20 交易日校验+人工确认、境外保持外部+缓存+多源；后续按 S3 实施阶段 B/C（本地个股 PE/PB 自算 + 自选/组合估值接口）；详见 `plans/active/INDEX-VALUATION.md`。
+9. **指数估值大模块（交易系统子分类，2026-12-17 已拍板）**：2.43 主列表已提交；2.44 阶段 A 数据底座已提交（待验收）；2.45 样式稿与拍板记录已提交；2.46 S2 详情页 Qt 已提交（待实机验收）；**2.47 阶段 B 本地个股 PE/PB/ROE 自算 + 对账 + 自选/组合接入已提交（待实机验收，未 push）**：口径按用户拍板（TTM=上年报+本期累计−去年同期；PB=不复权收盘÷最新报告期每股净资产；亏损/负净资产显示「—」并在组合聚合时剔除）；真实 9 只自选+组合已补 6 季财报/不复权日线并对账（PB 中位误差 0.10%、9/9 validated；外部快照 PE 为动态PE非TTM仅参考）；后续阶段 C（国内 20 交易日校验+人工确认切换）与关联基金/多行业/境外多源按 S3 排序；详见 `plans/active/INDEX-VALUATION.md`。
 
 > ✅ **用户已验收**：函数库导出/导入（2.23 / 2.24）、V8 启动崩溃修复（2.25）、参数研究 UX 与区间详情重构（2.26 / 2.28，已移入 `plans/done/`）。
 

@@ -221,6 +221,7 @@ KNOWN_EXCLUDED = {
     "etf_flow_pool.json": "private：用户可编辑 ETF 池",
     "etf_flow_trend_groups.json": "private：用户可编辑趋势分组",
     "etf_flow_quotes.json": "derived：最新行情快照",
+    "fundamentals/self_valuation": "derived：本地个股自算估值历史（从启用日积累）",
     "etf_flow_sources.json": "derived：来源回执",
     "preferences.json": "private：用户偏好",
     "portfolios.json": "private：用户组合",

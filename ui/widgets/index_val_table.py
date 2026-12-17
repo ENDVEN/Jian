@@ -19,8 +19,8 @@ from PyQt6.QtWidgets import (QAbstractItemView, QHeaderView, QStyle,
 
 from core.index_valuation import (
     BAND_LABELS, color_anchor_for_sort, default_sort_dir, filter_rows, fmt_dividend,
-    fmt_num, fmt_pct, fmt_roe, fmt_ytd, is_not_applicable, main_metric,
-    metric_cell_band, sort_rows, valuation_band,
+    fmt_num, fmt_pct, fmt_roe, fmt_ytd, is_not_applicable, is_self_calc_row,
+    main_metric, metric_cell_band, sort_rows, valuation_band,
 )
 from ui.theme import theme_tokens
 from ui.widgets.etf_flow_parts import to_qcolor
@@ -104,9 +104,27 @@ def row_tooltip(row: dict | None, key: str) -> str:
     lines = []
     kind = str(row.get("kind") or "index")
     if kind == "portfolio":
-        lines.append("用户自建组合：估值接口后续单独建设，当前仅展示今年收益")
+        if is_self_calc_row(row):
+            detail = row.get("valuation_detail") or {}
+            lines.append("组合估值：本地个股自算聚合（PE/PB 加权调和平均，ROE 加权平均；"
+                         "亏损/净资产为负成员在对应指标剔除并重新归一权重）")
+            lines.append(f"PE 有效 {detail.get('pe_count', 0)} 只 · "
+                         f"PB 有效 {detail.get('pb_count', 0)} 只 · "
+                         f"截至 {row.get('update_time') or '—'}")
+            lines.append("自算分位需从启用日按日积累（≥20 个交易日后展示），不与外部指数分位混排")
+        else:
+            lines.append("用户自建组合：暂无本地自算估值数据（需补不复权日线与季度财报）")
     elif kind == "watch":
-        lines.append("来自现有自选股列表：估值接口后续单独建设，当前仅展示今年收益")
+        if is_self_calc_row(row):
+            detail = row.get("valuation_detail") or {}
+            lines.append("自选估值：本地个股自算（PE TTM / PB LF / ROE 最新报告期）")
+            lines.append(f"估值日 {row.get('update_time') or '—'} · "
+                         f"报告期 {detail.get('report_date') or '—'} · "
+                         f"自算历史 {int(detail.get('history_n') or 0)} 日")
+            if detail.get("reason"):
+                lines.append(str(detail.get("reason")))
+        else:
+            lines.append("来自现有自选股列表：暂无本地自算估值数据（需补不复权日线与季度财报）")
     else:
         band = valuation_band(row)
         m = {"pe": "PE", "pb": "PB", "xilv": "股息率"}[main_metric(row)]
@@ -365,9 +383,18 @@ class IndexValDelegate(QStyledItemDelegate):
             note = f"更新于 {row.get('update_time')}"
             note_color = t.warning
         elif kind == "portfolio":
-            note = f"{int(row.get('members') or 0)} 只成分 · 估值接口后续接入"
+            if is_self_calc_row(row):
+                detail = row.get("valuation_detail") or {}
+                pct_n = int(detail.get("pe_count") or 0)
+                note = f"{int(row.get('members') or 0)} 只成分 · 自算估值（PE {pct_n} 只有效）"
+            else:
+                note = f"{int(row.get('members') or 0)} 只成分 · 自算数据未齐"
         elif kind == "watch":
-            note = "估值接口后续接入"
+            if is_self_calc_row(row):
+                note = "本地自算估值" + (f" · {row.get('update_time')}"
+                                       if row.get("update_time") else "")
+            else:
+                note = "自算数据未齐（需不复权日线+财报）"
         if note:
             nx = x0 + tag_w + 5.0
             nw = max(1.0, content.right() - nx)

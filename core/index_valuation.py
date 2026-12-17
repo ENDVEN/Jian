@@ -77,9 +77,16 @@ def is_lazy_kind(row: dict | None) -> bool:
     return str((row or {}).get("kind") or "index") in _LAZY_KINDS
 
 
+def is_self_calc_row(row: dict | None) -> bool:
+    row = row or {}
+    return str(row.get("valuation_source") or "") == "self_calc"
+
+
 def is_not_applicable(row: dict | None) -> bool:
     row = row or {}
-    return bool(row.get("not_applicable")) or is_lazy_kind(row)
+    if row.get("not_applicable"):
+        return True
+    return is_lazy_kind(row) and not is_self_calc_row(row)
 
 
 def main_metric(row: dict | None) -> str:
@@ -192,7 +199,7 @@ def sort_value(row: dict | None, key: str) -> float | str | None:
             return None
         return v
     if key.endswith("_pct"):
-        if row.get("not_applicable") or is_lazy_kind(row):
+        if row.get("not_applicable") or (is_lazy_kind(row) and not is_self_calc_row(row)):
             return None
         return as_float(row.get(key))
     # ytd：自选/组合/不适用的行都可能只有今年收益
