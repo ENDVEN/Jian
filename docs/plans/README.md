@@ -3,7 +3,7 @@ status: active
 topic: 计划总表（哪份方案书是"在途"、哪份已经完成）
 read_when: 找"现在有哪几件事在办"或"某份方案书还算不算数"
 skip_if: 只想改一个具体文件（直接看 CODEMAP / MODULE_INDEX）
-verified: 2026-12-16
+verified: 2026-12-19
 ---
 
 # 计划总表（唯一清单）
@@ -18,11 +18,12 @@ verified: 2026-12-16
 
 ---
 
-## 一、在途（active · 七件，2026-12-17 核对）
+## 一、在途（active · 八件，2026-12-19 核对）
 
 | 计划 | 一句话 | 状态 / 已完成 | 剩余 / 待做 |
 |---|---|---|---|
 | [`active/ETF-FLOW-TOPIC.md`](active/ETF-FLOW-TOPIC.md) | 宽基 ETF 份额专题：内部使用 · 布局重构 · 可扩展地基 · 国家队跟踪（交易系统子分类） | **M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 已提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（2026-12-16 工作区，待实机验收）** | 交易系统一级导航 + 可排序子分类；国家队跟踪（概览 / 资金走势 / 资金结构 / 成分明细 / 数据来源）；QTableView+model+delegate；v2 高对比松烟·墨青浅/深 token；**signal_v4 两层模型**；**历史回看 + 批量回补**（§16/§20）；**M2 资金结构 20 日全景 + 资金走势（归一化分组折线、分组可编辑持久化）**（§21）；④ 估值量价、⑤ 历史研究整体移除；数据源 §12、实施 §14–§21 |
+| [`active/ETF-COST-TRACKING.md`](active/ETF-COST-TRACKING.md) | 国家队跟踪 · 成本跟踪（全池统一波次轮次 · 测算持仓成本 · 出金行为） | **样式稿已评审通过（2026-12-19 用户确认无需改版）；方案+样式稿提交 2.53（未 push）；P0 长历史原型校准/初步开发中** | 已拍板：页签排在资金走势后/资金结构前且只读；全池统一波次轮次；自动分段+置信度+页面可手动拉边界；NAV/VWAP 双口径 + 核心/宽区间双轨；成员只读来自池/成分明细；不做个人仓位止盈、改国家队历史出金获利区间；回流比例=本轮净流入/上一轮净流出；常规路径完整/同花顺可选。默认阈值先用 2018+ 长历史原型数据校准后给建议。样式稿 `design/2.53-etf-cost-tracking/` 已评审通过作为 UI 验收标准；按 P0 原型 → P1 纯计算+单测 → P2 服务/覆盖配置 → P3 UI/边界弹窗 → P4 实机验收推进 |
 | [`active/DATA-PACK.md`](active/DATA-PACK.md) | 离线数据包 / 数据底座（SD卡 · 换电式预置数据）：预置历史数据包 + 导入/校验/隔离 | **DP0–DP2 已提交 2.39；导出 UI 已提交 2.40（待验收）· 2.49 本地 full 包已构建并 verify 通过（待人工上传 Releases）** | 登记表+存储适配器架构；`build/verify/plan/import/rollback/installed_status/verify_installed`；CLI `scripts/build_data_pack.py`；数据管理页「📦 离线数据包」+「📤 导出数据包」弹窗；首次启动空湖二选一；**2026-12-18 2.49 产物**：`~/.jian_data/exports/jian-market-2026Q4.jianpack`（14 资产/454.39MB/SHA256 `2f0c7256…a7b5`，含 `index_valuation`+`index_valuation_history` 190 只历史），待人工上传 GitHub Releases + 填 `data/packs/index.json`；详见 §8.4 |
 | [`active/THEME-DARK.md`](active/THEME-DARK.md) | 全局深色主题 / S2-3 外观与个性化（设计令牌化） | **T0–T4 已提交 2.41（2026-12-17，用户初步实机测试无具体问题）** | `ui/theme.py` 可扩展主题注册表（`ThemeSpec`/`register_theme()`）+ 旧配色角色表/翻译；`ui/theme_runtime.py` QSS/富文本/调色板/自绘/图表全局即时换肤；设置页 `appearance.theme`（浅/深/跟随系统/自定义主题）；30+ 文件颜色迁移；unit 7 + ui_smoke 4 条；余逐页视觉走查（可选）与 S2-3 续项（强调色/涨跌配色/字体/密度） |
 | [`active/ETF-LOF.md`](active/ETF-LOF.md) | 场内 ETF/LOF 接入：`etf_daily` 独立分区 · 基金代码路由 · 名册分表 · 本地等比前复权补跳空 · 不进 A 股扫描/广度 | **P1-1~P1-8 全部落地（2.13）；P1.5 下载可靠性 + P2 回测/参数研究/基准映射已完成落工作区（2.42，待实机验收）** | 待用户实机验收后移入 `done/`；可选扩表（基准映射新增条目需人工核对）；ETF 仍不进 A 股扫描/广度 |

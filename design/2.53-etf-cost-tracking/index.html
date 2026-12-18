@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>国家队跟踪 · 成本跟踪（测算持仓成本）· 样式稿 2.53</title>
+<style>
+/* ============================================================
+   Design Tokens · Light / Dark（沿用 2.30 国家队跟踪 / ui/theme.py）
+   本文件是独立 HTML 样式稿，不参与 app 运行；所有颜色走语义 token。
+   ============================================================ */
+:root{
+  --bg:#F4F6FA;
+  --surface:#FFFFFF;
+  --surface-2:#F8FAFD;
+  --surface-3:#EEF3FA;
+  --border:#E2E8F1;
+  --border-strong:#CBD5E3;
+  --text:#172033;
+  --text-2:#445066;
+  --muted:#5E6B7E;
+  --faint:#647185;
+  --accent:#2457D6;
+  --accent-hover:#1D48B8;
+  --accent-soft:#EAF1FF;
+  --accent-border:#C8D8FB;
+  --positive:#167A5B;
+  --positive-soft:#E8F5EF;
+  --positive-border:#B9E0D0;
+  --negative:#C0392B;
+  --negative-soft:#FCECEA;
+  --negative-border:#F2C4BF;
+  --warning:#965A00;
+  --warning-soft:#FFF5E0;
+  --warning-border:#F0D7A6;
+  --heat:#E8590C;
+  --heat-text:#B8420A;
+  --heat-soft:#FFF1E8;
+  --heat-border:#F6CDB6;
+  --track:#EDF1F7;
+  --table-head:#F7F9FC;
+  --row-hover:#F4F8FF;
+  --row-selected:#ECF3FF;
+  --group-bg:#F1F5FB;
+  --shadow:0 8px 24px rgba(24,38,64,.06);
+  --shadow-sm:0 2px 8px rgba(24,38,64,.04);
+  --hero-grad:linear-gradient(135deg,#FFFFFF 0%,#F6F9FF 100%);
+  --modal-bg:rgba(15,23,42,.38);
+}
+[data-theme="dark"]{
+  --bg:#0D1117;
+  --surface:#151C26;
+  --surface-2:#1A2330;
+  --surface-3:#212D3E;
+  --border:#273446;
+  --border-strong:#3A4A61;
+  --text:#E8EEF7;
+  --text-2:#B9C6D8;
+  --muted:#8D9BB0;
+  --faint:#7F8EA4;
+  --accent:#6EA8FF;
+  --accent-hover:#8DBBFF;
+  --accent-soft:rgba(110,168,255,.14);
+  --accent-border:rgba(110,168,255,.36);
+  --positive:#3DDC97;
+  --positive-soft:rgba(61,220,151,.12);
+  --positive-border:rgba(61,220,151,.34);
+  --negative:#FF7A7A;
+  --negative-soft:rgba(255,122,122,.12);
+  --negative-border:rgba(255,122,122,.34);
+  --warning:#F5B942;
+  --warning-soft:rgba(245,185,66,.12);
+  --warning-border:rgba(245,185,66,.34);
+  --heat:#FF9A5C;
+  --heat-text:#FF9A5C;
+  --heat-soft:rgba(255,154,92,.14);
+  --heat-border:rgba(255,154,92,.36);
+  --track:#263345;
+  --table-head:#182230;
+  --row-hover:#1B2737;
+  --row-selected:#1D3050;
+  --group-bg:#182331;
+  --shadow:0 8px 24px rgba(0,0,0,.30);
+  --shadow-sm:0 2px 8px rgba(0,0,0,.20);
+  --hero-grad:linear-gradient(135deg,#161F2B 0%,#131B26 100%);
+  --modal-bg:rgba(0,0,0,.58);
+}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+  font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;
+  transition:background .18s ease,color .18s ease;
+}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.pos{color:var(--positive)!important}
+.neg{color:var(--negative)!important}
+.mut{color:var(--muted)}
+.dash{color:var(--faint)}
+
+/* ===== 原型预览条（不属于 Qt 页面本身） ===== */
+.proto-bar{
+  height:38px;display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:0 22px;background:var(--surface-2);border-bottom:1px solid var(--border);
+  color:var(--muted);font-size:11.5px;
+}
+.proto-bar b{color:var(--text-2);font-weight:700}
+.proto-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.proto-note{color:var(--faint)}
+.proto-btn{
+  border:1px solid var(--border);background:var(--surface);color:var(--text-2);
+  border-radius:7px;padding:4px 10px;font-size:11.5px;font-weight:600;
+}
+.proto-btn:hover{border-color:var(--accent-border);color:var(--accent)}
+
+/* ===== 页面骨架 ===== */
+.page{max-width:1420px;margin:0 auto;padding:18px 24px 30px}
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:8px}
+.title-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+h1{margin:0;font-size:22px;line-height:1.25;letter-spacing:-.02em;font-weight:750}
+.subtitle{margin:5px 0 0;color:var(--muted);font-size:12.5px;line-height:1.65;max-width:930px}
+.head-right{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.status-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pill,.chip{
+  display:inline-flex;align-items:center;gap:5px;border-radius:999px;
+  border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);
+  padding:3px 9px;font-size:11px;line-height:1.35;white-space:nowrap;
+}
+.pill.speculative{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning);font-weight:700}
+.pill.readonly{background:var(--surface-2);color:var(--muted)}
+.chip.blue{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
+.chip.green{background:var(--positive-soft);border-color:var(--positive-border);color:var(--positive)}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:var(--positive)}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;
+  padding:7px 12px;font-size:12.5px;font-weight:600;border:1px solid var(--border);
+  background:var(--surface);color:var(--text-2);transition:all .15s ease;white-space:nowrap;
+}
+.btn:hover{border-color:var(--accent-border);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+.btn.subtle{background:var(--surface-2)}
+.btn svg{width:14px;height:14px;flex:0 0 auto}
+
+/* ===== 页签 ===== */
+.tabs-row{display:flex;align-items:flex-end;gap:12px;border-bottom:1px solid var(--border);margin:2px 0 14px}
+.tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.tab{
+  border:0;background:transparent;color:var(--muted);font-size:13px;font-weight:600;
+  padding:10px 14px 11px;border-bottom:2px solid transparent;margin-bottom:-1px;line-height:1.2;
+}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.tabs-meta{margin-left:auto;padding-bottom:9px;color:var(--faint);font-size:11px;white-space:nowrap}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+/* ===== 卡片 ===== */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-sm)}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px 8px}
+.card-title{font-size:14px;font-weight:750;letter-spacing:-.01em;line-height:1.3}
+.card-sub{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.5}
+.card-meta{font-size:11px;color:var(--faint);white-space:nowrap;display:flex;align-items:center;gap:6px}
+
+/* ===== 轮次条 ===== */
+.round-card{padding:12px 15px 13px;margin-bottom:12px;background:var(--hero-grad)}
+.round-top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.round-left{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
+.round-kicker{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--faint);text-transform:uppercase}
+.round-nav{display:inline-flex;align-items:center;gap:0;border:1px solid var(--border);border-radius:9px;background:var(--surface);overflow:hidden}
+.round-arrow{width:29px;height:31px;border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.round-arrow:hover{background:var(--surface-2);color:var(--accent)}
+.round-select{
+  height:31px;border:0;border-left:1px solid var(--border);border-right:1px solid var(--border);
+  background:transparent;color:var(--text);padding:0 11px;font-size:12.5px;font-weight:700;
+  display:inline-flex;align-items:center;gap:7px;line-height:1;
+}
+.round-select:hover{background:var(--surface-2)}
+.round-status{padding:2px 6px;border-radius:5px;font-size:10.5px;font-weight:700}
+.round-status.live{background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-border)}
+.round-status.done{background:var(--surface-3);color:var(--muted);border:1px solid var(--border)}
+.round-date{font-size:11.5px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.round-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.round-actions{display:flex;align-items:center;gap:8px}
+.round-menus{position:relative}
+.round-menu{
+  position:absolute;right:0;top:36px;z-index:30;width:300px;padding:7px;
+  background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);
+  display:none;
+}
+.round-menu.open{display:block}
+.round-menu-item{
+  width:100%;text-align:left;border:0;background:transparent;border-radius:8px;padding:8px 10px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--text-2);font-size:12px;
+}
+.round-menu-item:hover{background:var(--surface-2)}
+.round-menu-item.on{background:var(--accent-soft);color:var(--accent)}
+.round-menu-item small{display:block;color:var(--faint);font-size:10.5px;margin-top:2px;font-weight:500}
+.round-menu-item b{font-size:12px;font-weight:700}
+
+.round-strip{display:flex;gap:5px;margin-top:11px;height:28px;align-items:stretch}
+.round-seg{
+  position:relative;border:1px solid var(--border);background:var(--surface-2);border-radius:7px;
+  display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;
+  color:var(--muted);font-size:10.5px;font-weight:600;padding:0 8px;white-space:nowrap;overflow:hidden;
+}
+.round-seg:hover{border-color:var(--accent-border);color:var(--accent)}
+.round-seg.on{border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent);font-weight:700}
+.round-seg.done{background:var(--surface-3);color:var(--muted)}
+.round-seg .seg-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--track);border:1px solid var(--faint)}
+.round-seg.on .seg-dot{background:var(--accent);border-color:var(--accent)}
+.round-seg .seg-name{font-weight:750}
+.round-seg .seg-range{font-weight:500;color:var(--faint);overflow:hidden;text-overflow:ellipsis}
+.round-seg.on .seg-range{color:var(--accent)}
+.round-seg .seg-conf{font-weight:600;color:var(--faint)}
+.round-strip-gap{width:8px;flex:none}
+
+/* ===== KPI 卡 ===== */
+.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.kpi{
+  display:flex;flex-direction:column;min-width:0;padding:12px 14px 11px;
+  border-top:3px solid var(--border);
+}
+.kpi.tone-positive{border-top-color:var(--positive)}
+.kpi.tone-negative{border-top-color:var(--negative)}
+.kpi.tone-accent{border-top-color:var(--accent)}
+.kpi.tone-warning{border-top-color:var(--warning)}
+.kpi-label{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--muted);font-size:11.5px;font-weight:600;line-height:1.3}
+.kpi-label .hint{color:var(--faint);font-weight:500;font-size:10.5px;white-space:nowrap}
+.kpi-value{font-size:27px;font-weight:800;line-height:1.18;letter-spacing:-.02em;margin-top:6px;min-height:34px;display:flex;align-items:baseline;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi-value small{font-size:12px;font-weight:600;color:var(--muted);letter-spacing:0}
+.kpi-value.mid{font-size:23px}
+.kpi-foot{font-size:11px;color:var(--faint);line-height:1.55;margin-top:auto;padding-top:7px}
+.kpi-foot b{color:var(--text-2);font-weight:600}
+
+/* 双口径成本卡 */
+.dual-cost{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:7px}
+.dual-cell{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:6px 8px;min-width:0}
+.dual-cell .tagline{display:flex;align-items:center;gap:4px;color:var(--faint);font-size:10px;font-weight:700;letter-spacing:.02em}
+.dual-cell .tagline i{display:inline-flex;align-items:center;justify-content:center;height:16px;min-width:30px;padding:0 4px;border-radius:4px;background:var(--accent-soft);color:var(--accent);font-size:10px;font-style:normal}
+.dual-cell .dval{font-size:19px;font-weight:800;line-height:1.2;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.dual-cell .dsub{font-size:10px;color:var(--faint);margin-top:1px;white-space:nowrap}
+
+/* 置信度微条 */
+.factor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px;margin-top:8px}
+.factor{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--faint);min-width:0}
+.factor span{white-space:nowrap}
+.factor .fbar{height:4px;border-radius:99px;background:var(--track);flex:1;min-width:18px;overflow:hidden}
+.factor .fbar i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+
+/* 回流比例条 */
+.inline-meter{height:6px;border-radius:99px;background:var(--track);margin-top:7px;overflow:hidden}
+.inline-meter i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+
+/* ===== 行为卡（历史出金 + 本轮观察） ===== */
+.behavior-grid{display:grid;grid-template-columns:1.08fr .92fr;gap:10px;margin-bottom:10px}
+.behavior-card{padding:13px 15px 12px}
+.behavior-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:9px}
+.behavior-title{font-size:13.5px;font-weight:750;line-height:1.3}
+.behavior-sub{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.5}
+.behavior-stats{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:9px}
+.bstat .lb{font-size:10.5px;color:var(--faint);font-weight:600;letter-spacing:.02em}
+.bstat .val{font-size:20px;font-weight:800;line-height:1.2;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.bstat .val small{font-size:11px;color:var(--muted);font-weight:600}
+.dist-wrap{margin:8px 0 1px}
+.dist-track{position:relative;height:26px;border-radius:7px;background:var(--surface-2);border:1px solid var(--border);overflow:hidden}
+.dist-band{position:absolute;top:0;bottom:0;background:var(--positive-soft);border-left:1px solid var(--positive-border);border-right:1px solid var(--positive-border)}
+.dist-median{position:absolute;top:0;bottom:0;width:2px;background:var(--positive)}
+.dist-current{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--accent);z-index:2}
+.dist-current::after{content:"";position:absolute;left:-4px;top:-1px;width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--surface)}
+.dist-ticks{display:flex;justify-content:space-between;margin-top:5px;color:var(--faint);font-size:10px;font-variant-numeric:tabular-nums}
+.dist-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:10.5px}
+.dist-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;font-style:normal;margin-right:4px;vertical-align:-1px}
+.dist-legend .lg-band{background:var(--positive-soft);border:1px solid var(--positive-border)}
+.dist-legend .lg-median{background:var(--positive)}
+.dist-legend .lg-current{background:var(--accent)}
+.observation-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.obs-list{display:flex;flex-direction:column;gap:7px;margin:0;padding:0;list-style:none}
+.obs-list li{display:flex;gap:7px;color:var(--text-2);font-size:12px;line-height:1.65}
+.obs-list li::before{content:"";flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:var(--accent);margin-top:6px}
+.obs-list b{font-weight:700;color:var(--text)}
+.disclaimer{margin-top:9px;padding-top:8px;border-top:1px solid var(--border);font-size:10.5px;color:var(--faint);line-height:1.6}
+
+/* ===== 表格 ===== */
+.table-card{padding-bottom:2px;overflow:hidden}
+.table-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 16px 8px}
+.table-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.tl-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.tl-swatch{display:inline-block;width:10px;height:10px;border-radius:3px}
+.table-scroll{overflow-x:auto}
+table.data-table{width:100%;border-collapse:collapse;min-width:1140px}
+.data-table th{
+  font-size:11px;font-weight:700;color:var(--faint);text-align:left;padding:9px 8px;
+  border-bottom:1px solid var(--border);white-space:nowrap;background:var(--table-head);
+  letter-spacing:.01em;vertical-align:middle;
+}
+.data-table th:first-child{padding-left:16px}
+.data-table th:last-child{padding-right:16px}
+.data-table th.num,.data-table td.num{text-align:right}
+.data-table td{
+  font-size:12.5px;padding:9px 8px;border-bottom:1px solid var(--border);
+  color:var(--text-2);vertical-align:middle;white-space:nowrap;line-height:1.35;
+}
+.data-table td:first-child{padding-left:16px}
+.data-table td:last-child{padding-right:16px}
+.data-table tbody tr:last-child td{border-bottom:0}
+.group-row{cursor:pointer;transition:background .12s ease}
+.group-row:hover{background:var(--row-hover)}
+.group-row.open{background:var(--row-selected)}
+.group-cell{display:flex;align-items:center;gap:8px;min-width:0}
+.group-toggle{
+  width:22px;height:22px;border:1px solid var(--border);border-radius:6px;background:var(--surface);
+  color:var(--muted);display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:11px;
+  padding:0;line-height:1;
+}
+.group-toggle:hover{border-color:var(--accent-border);color:var(--accent)}
+.group-row.open .group-toggle svg{transform:rotate(90deg)}
+.group-toggle svg{transition:transform .15s ease}
+.group-name{font-size:13px;font-weight:750;color:var(--text);line-height:1.25}
+.group-meta{font-size:10.5px;color:var(--faint);margin-top:2px;line-height:1.3;display:flex;align-items:center;gap:5px}
+.member-count{display:inline-flex;align-items:center;height:17px;padding:0 5px;border-radius:4px;background:var(--surface-2);border:1px solid var(--border);color:var(--muted);font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
+.member-count.full{background:var(--positive-soft);border-color:var(--positive-border);color:var(--positive)}
+.readonly-note{font-size:10px;color:var(--faint);font-weight:400}
+.num-main{font-weight:750;font-variant-numeric:tabular-nums}
+.num-main.pos{color:var(--positive)}
+.num-main.neg{color:var(--negative)}
+.cost-cell{line-height:1.45}
+.cost-main{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cost-tag{display:inline-flex;align-items:center;justify-content:center;height:17px;padding:0 4px;border-radius:4px;background:var(--accent-soft);color:var(--accent);font-size:9.5px;font-weight:750;letter-spacing:.02em}
+.cost-tag.vwap{background:var(--surface-3);color:var(--muted)}
+.cost-val{font-weight:750;font-variant-numeric:tabular-nums;color:var(--text)}
+.cost-dot{color:var(--faint);font-size:10px}
+.cost-range{font-size:10.5px;color:var(--faint);margin-top:2px;font-variant-numeric:tabular-nums}
+.reflow-cell{display:flex;align-items:center;justify-content:flex-end;gap:7px}
+.reflow-bar{width:46px;height:6px;border-radius:99px;background:var(--track);overflow:hidden;flex:none}
+.reflow-bar i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+.reflow-val{font-weight:750;font-variant-numeric:tabular-nums;min-width:44px;text-align:right;color:var(--text)}
+.reflow-val.over{color:var(--accent)}
+.conf-cell{min-width:112px}
+.conf-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.conf-score{font-weight:800;font-variant-numeric:tabular-nums;font-size:13px;color:var(--text)}
+.conf-score small{font-size:10px;color:var(--faint);font-weight:600}
+.conf-tag{display:inline-flex;align-items:center;justify-content:center;height:18px;padding:0 6px;border-radius:5px;font-size:10px;font-weight:700;border:1px solid var(--border);white-space:nowrap}
+.conf-tag.strong{background:var(--positive-soft);border-color:var(--positive-border);color:var(--positive)}
+.conf-tag.group{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
+.conf-tag.local{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning)}
+.conf-tag.low{background:var(--surface-2);border-color:var(--border);color:var(--muted)}
+.conf-bar{height:5px;border-radius:99px;background:var(--track);margin-top:5px;overflow:hidden}
+.conf-bar i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+.conf-bar i.strong{background:var(--positive)}
+.conf-bar i.local{background:var(--warning)}
+.conf-bar i.low{background:var(--faint)}
+
+/* 展开成员行 */
+.member-row{display:none}
+.member-row.open{display:table-row}
+.member-cell{background:var(--surface-2);padding:0 16px 12px!important;border-bottom:1px solid var(--border)!important}
+.member-panel{border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden}
+.member-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 11px;border-bottom:1px solid var(--border);background:var(--table-head)}
+.member-head-title{font-size:11.5px;font-weight:750;color:var(--text-2)}
+.member-head-note{font-size:10.5px;color:var(--faint);line-height:1.5}
+.member-table{width:100%;border-collapse:collapse}
+.member-table th{font-size:10.5px;font-weight:700;color:var(--faint);text-align:left;padding:7px 10px;border-bottom:1px solid var(--border);white-space:nowrap;background:var(--surface-2)}
+.member-table th.num,.member-table td.num{text-align:right}
+.member-table td{font-size:11.5px;padding:7px 10px;border-bottom:1px solid var(--border);color:var(--text-2);white-space:nowrap}
+.member-table tr:last-child td{border-bottom:0}
+.member-table td:first-child,.member-table th:first-child{padding-left:11px}
+.member-table td:last-child,.member-table th:last-child{padding-right:11px}
+.member-table .name{font-weight:700;color:var(--text);font-size:11.5px}
+.member-table .code{display:inline-flex;height:17px;align-items:center;padding:0 5px;border-radius:4px;background:var(--surface-2);border:1px solid var(--border);color:var(--muted);font-size:10px;font-weight:700;margin-left:5px;font-variant-numeric:tabular-nums}
+.member-table .state-tag{display:inline-flex;height:18px;align-items:center;padding:0 6px;border-radius:5px;font-size:10px;font-weight:700;border:1px solid var(--border);background:var(--surface-2);color:var(--muted)}
+.member-table .state-tag.strong{background:var(--positive-soft);border-color:var(--positive-border);color:var(--positive)}
+.member-table .state-tag.group{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
+.member-table .state-tag.local{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning)}
+.member-table .state-tag.low{background:var(--surface-2);color:var(--muted)}
+.member-table .muted-cell{color:var(--faint);font-size:10.5px}
+.empty-state{padding:28px 16px;text-align:center;color:var(--muted);font-size:12px;line-height:1.7}
+.foot-note{padding:10px 16px 12px;border-top:1px solid var(--border);font-size:10.5px;color:var(--faint);line-height:1.75}
+.foot-note b{color:var(--muted);font-weight:700}
+
+/* ===== 边界调整弹窗 ===== */
+.modal-backdrop{
+  position:fixed;inset:0;z-index:80;background:var(--modal-bg);
+  display:none;align-items:flex-start;justify-content:center;padding:42px 18px 28px;overflow:auto;
+}
+.modal-backdrop.open{display:flex}
+.modal-card{
+  width:min(1080px,100%);background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  box-shadow:var(--shadow);overflow:hidden;
+}
+.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:15px 18px 10px}
+.modal-title{font-size:16px;font-weight:800;letter-spacing:-.01em;line-height:1.3;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.modal-sub{font-size:11.5px;color:var(--muted);line-height:1.65;margin-top:4px;max-width:880px}
+.modal-close{width:28px;height:28px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--muted);font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.modal-close:hover{color:var(--negative);border-color:var(--negative-border)}
+.modal-body{padding:2px 18px 14px}
+.boundary-chart-card{border:1px solid var(--border);border-radius:11px;background:var(--surface-2);padding:10px 12px 9px;margin:4px 0 11px}
+.boundary-chart-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.boundary-chart-title{font-size:11.5px;font-weight:750;color:var(--text-2)}
+.boundary-chart-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:10.5px;color:var(--muted)}
+.boundary-chart-legend i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0;font-style:normal}
+.boundary-legend-r1{background:rgba(36,87,214,.14);border:1px solid rgba(36,87,214,.35)}
+.boundary-legend-selected{background:rgba(232,89,12,.16);border:1px solid rgba(232,89,12,.45)}
+.boundary-svg-wrap{width:100%;overflow:hidden}
+.boundary-svg-wrap svg{display:block;width:100%;height:auto;user-select:none;touch-action:none}
+.boundary-handle{cursor:ew-resize}
+.boundary-handle .handle-hit{fill:transparent}
+.boundary-handle .handle-line{stroke:var(--heat);stroke-width:1.5;stroke-dasharray:4 3}
+.boundary-handle .handle-knob{fill:var(--surface);stroke:var(--heat);stroke-width:2}
+.boundary-handle:hover .handle-knob{fill:var(--heat-soft);r:8}
+.boundary-readout{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:5px;font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+.boundary-readout b{color:var(--text-2);font-weight:750}
+.boundary-readout .hint{color:var(--faint)}
+.boundary-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:11px}
+.boundary-panel{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:10px 12px}
+.boundary-panel h4{margin:0 0 7px;font-size:11.5px;font-weight:750;color:var(--text-2);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.boundary-round-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);margin-bottom:6px;font-size:11.5px;color:var(--text-2)}
+.boundary-round-item:last-child{margin-bottom:0}
+.boundary-round-item.on{border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent)}
+.boundary-round-item .r-name{font-weight:750}
+.boundary-round-item .r-date{font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums;margin-top:2px}
+.boundary-round-item.on .r-date{color:var(--accent)}
+.boundary-round-item .r-badge{display:inline-flex;height:19px;align-items:center;padding:0 6px;border-radius:5px;font-size:10px;font-weight:700;border:1px solid var(--border);background:var(--surface);color:var(--muted);white-space:nowrap}
+.boundary-round-item.on .r-badge{border-color:var(--accent-border);color:var(--accent);background:var(--surface)}
+.boundary-form-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:7px 0 0}
+.boundary-field{display:flex;align-items:center;gap:6px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:11px;color:var(--muted)}
+.boundary-field b{font-weight:750;color:var(--text);font-variant-numeric:tabular-nums}
+.boundary-tips{font-size:10.5px;color:var(--faint);line-height:1.7;margin:2px 0 0}
+.boundary-note{font-size:10.5px;color:var(--faint);line-height:1.65;border-top:1px solid var(--border);padding-top:9px;margin-top:2px}
+.modal-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:11px 18px 14px;border-top:1px solid var(--border);background:var(--surface-2)}
+.modal-foot-left{font-size:10.5px;color:var(--faint);line-height:1.5}
+.modal-foot-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* ===== toast / 占位 ===== */
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);
+  background:var(--text);color:var(--surface);padding:8px 14px;border-radius:8px;font-size:12px;
+  box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;z-index:120;
+}
+.toast.show{opacity:.95;transform:translateX(-50%) translateY(0)}
+.placeholder-card{padding:28px 20px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.8}
+.placeholder-card b{color:var(--text-2)}
+@media (max-width:1050px){
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .behavior-grid{grid-template-columns:1fr}
+  .boundary-grid{grid-template-columns:1fr}
+}
+@media (max-width:720px){
+  .page{padding:14px 14px 24px}
+  .page-head{flex-direction:column;align-items:flex-start}
+  .head-right{align-items:flex-start}
+  .kpi-grid{grid-template-columns:1fr}
+  .round-top{align-items:flex-start}
+  .round-strip{flex-wrap:wrap;height:auto}
+  .round-seg{min-height:28px}
+  .tabs-row{align-items:flex-start;flex-direction:column;gap:6px}
+  .tabs-meta{margin-left:0;padding-bottom:0}
+}
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <div>设计样式稿 · 2.53 · 国家队跟踪「成本跟踪」 <span style="opacity:.5">｜</span> <b>方案参照（未开工，样例数据仅作版式/口径示意）</b></div>
+  <div class="proto-actions">
+    <span class="proto-note">参数：?theme=dark · ?dialog=boundary · ?expand=hs300</span>
+    <button class="proto-btn" id="openBoundaryTop">调整轮次弹窗</button>
+    <button class="proto-btn" id="themeBtn">切换深色</button>
+  </div>
+</div>
+
+<div class="page">
+  <header class="page-head">
+    <div>
+      <div class="title-line">
+        <h1>国家队跟踪</h1>
+        <span class="pill speculative">推测 · 非官方持仓</span>
+        <span class="pill readonly">成本页只读</span>
+      </div>
+      <p class="subtitle">以全池 ETF 份额净申购与量价异动推演「疑似国家队」的轮次成本区间与历史出金行为；成员只读来自池配置/成分明细，本页不修改任何池或成员，不构成投资建议。</p>
+    </div>
+    <div class="head-right">
+      <div class="status-row">
+        <span class="chip blue"><span class="dot"></span> 数据日 2026-12-18</span>
+        <span class="chip">池 24 只 / 11 指数组</span>
+        <span class="chip">自动分段 v1</span>
+        <span class="chip">NAV / VWAP 双口径</span>
+      </div>
+      <div class="status-row">
+        <span class="pill readonly">成员来自池配置 / 成分明细（本页不可改）</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="tabs-row">
+    <div class="tabs" role="tablist" aria-label="国家队跟踪页签">
+      <button class="tab" data-tab="other" role="tab">概览</button>
+      <button class="tab" data-tab="other" role="tab">资金走势</button>
+      <button class="tab on" data-tab="cost" role="tab" aria-selected="true">成本跟踪</button>
+      <button class="tab" data-tab="other" role="tab">资金结构</button>
+      <button class="tab" data-tab="other" role="tab">成分明细</button>
+      <button class="tab" data-tab="other" role="tab">数据来源</button>
+    </div>
+    <div class="tabs-meta">页签顺序：概览 / 资金走势 / 成本跟踪 / 资金结构 / 成分明细 / 数据来源</div>
+  </div>
+
+  <!-- ============ 成本跟踪（本样式稿主体） ============ -->
+  <section class="tab-panel active" id="panel-cost">
+
+    <!-- 轮次条 -->
+    <section class="card round-card" aria-label="轮次选择">
+      <div class="round-top">
+        <div class="round-left">
+          <span class="round-kicker">轮次</span>
+          <div class="round-nav">
+            <button class="round-arrow" id="prevRound" aria-label="上一轮">‹</button>
+            <div class="round-menus">
+              <button class="round-select" id="roundSelectBtn" aria-haspopup="listbox" aria-expanded="false">
+                <span id="roundLabel">第 2 轮</span>
+                <span class="round-status live" id="roundStatus">进行中</span>
+                <span class="round-date" id="roundDate">2026-07-01 → 2026-12-18</span>
+                <span style="color:var(--faint);font-size:10px">▾</span>
+              </button>
+              <div class="round-menu" id="roundMenu" role="listbox" aria-label="选择轮次">
+                <button class="round-menu-item" data-round="1" role="option">
+                  <span><b>第 1 轮</b><small>2025-11-17 → 2026-06-30 · 已完成 · 自动置信度 91</small></span>
+                  <span class="round-status done">已完成</span>
+                </button>
+                <button class="round-menu-item on" data-round="2" role="option">
+                  <span><b>第 2 轮</b><small>2026-07-01 → 2026-12-18 · 进行中 · 自动置信度 86</small></span>
+                  <span class="round-status live">进行中</span>
+                </button>
+              </div>
+            </div>
+            <button class="round-arrow" id="nextRound" aria-label="下一轮">›</button>
+          </div>
+          <div class="round-chips">
+            <span class="chip blue">自动分段 v1 · 置信度 86</span>
+            <span class="chip">全池统一波次</span>
+            <span class="chip">成员只读</span>
+          </div>
+        </div>
+        <div class="round-actions">
+          <button class="btn subtle" id="openBoundaryBtn" title="调整轮次边界（不修改池/成员）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+            调整轮次
+          </button>
+        </div>
+      </div>
+      <div class="round-strip" id="roundStrip" aria-label="轮次时间轴">
+        <button class="round-seg done" data-round="1" title="第 1 轮 · 已完成 · 自动置信度 91">
+          <span class="seg-dot"></span><span class="seg-name">第 1 轮</span><span class="seg-range">2025-11-17 → 2026-06-30</span><span class="seg-conf">已完成</span>
+        </button>
+        <div class="round-strip-gap"></div>
+        <button class="round-seg on" data-round="2" style="flex:1.2" title="第 2 轮 · 进行中 · 自动置信度 86">
+          <span class="seg-dot"></span><span class="seg-name">第 2 轮 · 进行中</span><span class="seg-range">2026-07-01 → 2026-12-18</span><span class="seg-conf">置信度 86</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 第一排核心 KPI -->
+    <div class="kpi-grid">
+      <div class="kpi card tone-positive">
+        <div class="kpi-label"><span>本轮累计净流入</span><span class="hint">份额净申购 · 亿元</span></div>
+        <div class="kpi-value pos" id="kpiInflow">+10,087.69 <small>亿</small></div>
+        <div class="kpi-foot"><b>24 只</b>池成员 · <b>11</b> 个指数组 · 自动分段第 2 轮</div>
+      </div>
+      <div class="kpi card">
+        <div class="kpi-label"><span>当前价值</span><span class="hint">按最新 NAV/点位估算</span></div>
+        <div class="kpi-value" id="kpiValue">9,729.23 <small>亿</small></div>
+        <div class="kpi-foot">累计净流入按最新价值计量；已完成轮次冻结在结束日</div>
+      </div>
+      <div class="kpi card tone-negative">
+        <div class="kpi-label"><span>测算浮盈亏</span><span class="hint">当前价值 − 累计净流入</span></div>
+        <div class="kpi-value neg" id="kpiPnl">-358.46 <small>亿</small></div>
+        <div class="kpi-foot">仅按份额口径推测，不代表官方持仓或真实盈亏</div>
+      </div>
+      <div class="kpi card tone-negative">
+        <div class="kpi-label"><span>成本偏离</span><span class="hint">浮盈亏 ÷ 累计净流入 · NAV 主口径</span></div>
+        <div class="kpi-value neg" id="kpiDev">-3.55%</div>
+        <div class="kpi-foot">VWAP 口径见下方双口径卡 · 指数组成本点见明细</div>
+      </div>
+    </div>
+
+    <!-- 第二排 KPI：双口径 / 置信度 / 上一轮 / 回流 -->
+    <div class="kpi-grid">
+      <div class="kpi card tone-accent">
+        <div class="kpi-label"><span>全池成本偏离 · 双口径</span><span class="hint">NAV / VWAP</span></div>
+        <div class="dual-cost">
+          <div class="dual-cell">
+            <div class="tagline"><i>NAV</i> 一级申赎</div>
+            <div class="dval neg" id="kpiNavDev">-3.55%</div>
+            <div class="dsub">成本点见每组明细</div>
+          </div>
+          <div class="dual-cell">
+            <div class="tagline"><i style="background:var(--surface-3);color:var(--muted)">VWAP</i> 二级成交</div>
+            <div class="dval neg" id="kpiVwapDev">-3.93%</div>
+            <div class="dsub">成交额 ÷ 成交量</div>
+          </div>
+        </div>
+        <div class="kpi-foot">每组成本含 <b>NAV / VWAP / 区间</b>；展开成员 ETF 可看自身均价</div>
+      </div>
+      <div class="kpi card">
+        <div class="kpi-label"><span>本轮置信度</span><span class="hint">自动分段 + 证据分层</span></div>
+        <div class="kpi-value mid">86 <small>/ 100</small></div>
+        <div class="factor-grid" aria-label="置信度分解">
+          <div class="factor"><span>局部证据 78</span><div class="fbar"><i style="width:78%"></i></div></div>
+          <div class="factor"><span>组内共振 84</span><div class="fbar"><i style="width:84%"></i></div></div>
+          <div class="factor"><span>全池广度 92</span><div class="fbar"><i style="width:92%"></i></div></div>
+          <div class="factor"><span>数据质量 96</span><div class="fbar"><i style="width:96%"></i></div></div>
+        </div>
+        <div class="kpi-foot"><b>全池确认</b> · 单只局部事件不清零，仅降低归因权重</div>
+      </div>
+      <div class="kpi card">
+        <div class="kpi-label"><span>上一轮净流出</span><span class="hint">第 1 轮出货阶段</span></div>
+        <div class="kpi-value mid neg" id="kpiPrior">-17,169.76 <small>亿</small></div>
+        <div class="kpi-foot">第 1 轮：2025-11-17 → 2026-06-30 · 已完成</div>
+      </div>
+      <div class="kpi card tone-accent">
+        <div class="kpi-label"><span>回流比例</span><span class="hint">本轮净流入 ÷ |上一轮净流出|</span></div>
+        <div class="kpi-value mid" id="kpiReflow">58.8%</div>
+        <div class="inline-meter" aria-hidden="true"><i id="kpiReflowBar" style="width:58.8%"></i></div>
+        <div class="kpi-foot">第 1 轮出货净流出为本轮回流基期；首轮显示「—」</div>
+      </div>
+    </div>
+
+    <!-- 历史出金行为 + 本轮观察 -->
+    <div class="behavior-grid">
+      <div class="card behavior-card">
+        <div class="behavior-head">
+          <div>
+            <div class="behavior-title">历史出金获利区间</div>
+            <div class="behavior-sub">对已完成轮次统计：软件研判「国家队通常在平均浮盈多少时显著减仓/出金」</div>
+          </div>
+          <span class="chip">自动出金监测 v1</span>
+        </div>
+        <div class="behavior-stats">
+          <div class="bstat"><div class="lb">历史出金中位</div><div class="val pos">+24.0%</div></div>
+          <div class="bstat"><div class="lb">P25 ~ P75 区间</div><div class="val">+18.0% <small>~</small> +34.0%</div></div>
+          <div class="bstat"><div class="lb">已完成轮次样本</div><div class="val">3 <small>轮</small></div></div>
+        </div>
+        <div class="dist-wrap">
+          <div class="dist-track" id="distTrack" aria-label="历史出金获利分布与当前浮盈位置">
+            <div class="dist-band" id="distBand"></div>
+            <div class="dist-median" id="distMedian"></div>
+            <div class="dist-current" id="distCurrent"></div>
+          </div>
+          <div class="dist-ticks">
+            <span>-10%</span><span>0%</span><span>+10%</span><span>+20%</span><span>+30%</span><span>+40%</span><span>+50%</span>
+          </div>
+          <div class="dist-legend">
+            <span><i class="lg-band"></i>历史 P25~P75</span>
+            <span><i class="lg-median"></i>中位 +24.0%</span>
+            <span><i class="lg-current"></i>当前轮浮盈 -3.55%</span>
+            <span class="mut">样本少，仅作历史行为参照</span>
+          </div>
+        </div>
+        <div class="disclaimer">出金定义（示例）：出货阶段累计净赎回 ≥ 本轮累计净申购 50% 记为完成轮次；历史样本 3 轮，样本少需谨慎。份额口径无法区分真实现金账户转出/复投。</div>
+      </div>
+
+      <div class="card behavior-card">
+        <div class="behavior-head">
+          <div>
+            <div class="behavior-title">本轮观察 · 行为参照</div>
+            <div class="behavior-sub">自动生成的客观刻度，不给用户个人买卖/仓位建议</div>
+          </div>
+          <span class="chip blue">第 2 轮 · 进行中</span>
+        </div>
+        <div class="observation-chips">
+          <span class="chip green">尚未接近历史出金区</span>
+          <span class="chip">最新点位低于成本区间</span>
+          <span class="chip blue">置信度中高 · 全池确认</span>
+        </div>
+        <ul class="obs-list">
+          <li>本轮成本区间 <b>4,008 – 4,078 点</b>（沪深300组示例），最新点位 <b>3,995.20</b>，低于核心成本约 <b>1.15%</b>。</li>
+          <li>当前浮盈 <b class="neg">-3.55%</b>，历史出金中位 <b class="pos">+24.0%</b>；距历史出金区间仍远，样本仅 3 轮。</li>
+          <li>单只 ETF 局部异动已按置信度封顶计入；组内/全池共振日权重更高，<b>share_only</b> 待量能确认仅进宽区间。</li>
+        </ul>
+        <div class="disclaimer">本页一切成本/出金行为均为公开份额与量价数据推算，不是官方披露、不保证准确；不构成任何投资建议。</div>
+      </div>
+    </div>
+
+    <!-- 指数组明细表 -->
+    <section class="card table-card">
+      <div class="card-head">
+        <div>
+          <div class="card-title" style="display:flex;align-items:center;gap:8px">指数组成本明细 <span class="pill readonly">只读 · 不可编辑成员</span></div>
+          <div class="card-sub">按当前池配置归组（核心 + 扩展 + 候选/用户）；成员只读来自池/成分明细；点击行展开成员 ETF 明细</div>
+        </div>
+        <div class="card-meta">
+          <span class="chip">排序：本轮净流入 ↓</span>
+          <span class="chip">11 组 / 24 只</span>
+        </div>
+      </div>
+      <div class="table-toolbar">
+        <div class="table-legend">
+          <span class="tl-item"><i class="tl-swatch" style="background:var(--positive)"></i>正=绿 / 负=红（本软件约定）</span>
+          <span class="tl-item">测算成本 = <b>NAV 核心 / VWAP 核心 / 宽区间</b></span>
+          <span class="tl-item">置信度：<span class="conf-tag strong" style="height:16px;padding:0 4px;font-size:9.5px">全池确认</span> / <span class="conf-tag group" style="height:16px;padding:0 4px;font-size:9.5px">组内确认</span> / <span class="conf-tag local" style="height:16px;padding:0 4px;font-size:9.5px">局部异动</span> / <span class="conf-tag low" style="height:16px;padding:0 4px;font-size:9.5px">低置信</span></span>
+        </div>
+        <div class="card-meta">成本单位为指数点 · 每只 ETF 成本为 NAV / VWAP 价格</div>
+      </div>
+      <div class="table-scroll">
+        <table class="data-table" aria-label="指数组成本明细表">
+          <thead>
+            <tr>
+              <th style="width:15%">指数组 / 成员（只读）</th>
+              <th class="num" style="width:10%">本轮净流入<br><span style="font-weight:500;color:var(--faint);font-size:10px">亿元</span></th>
+              <th class="num" style="width:8%">浮盈亏<br><span style="font-weight:500;color:var(--faint);font-size:10px">亿元</span></th>
+              <th class="num" style="width:8%">成本偏离</th>
+              <th style="width:22%">测算成本（NAV / VWAP / 区间）</th>
+              <th class="num" style="width:9%">最新点位</th>
+              <th class="num" style="width:11%">上一轮净流出<br><span style="font-weight:500;color:var(--faint);font-size:10px">亿元</span></th>
+              <th class="num" style="width:9%">回流比例</th>
+              <th style="width:12%">置信度</th>
+            </tr>
+          </thead>
+          <tbody id="groupTableBody"></tbody>
+        </table>
+      </div>
+      <div class="foot-note">
+        <b>口径：</b>本轮净流入 = Σ(Δ份额 × 净值)，缺失净值用收盘价并标 <code>close_fallback</code>；成本为份额口径的疑似资金加权推算，非官方持仓成本。NAV = 一级申赎口径；VWAP = 成交额 ÷ 成交量；核心成本取高置信日，宽区间包含疑似/局部观察日（权重更低）。拆分/折算日剔除并标低置信；回流比例 = 本轮净流入 ÷ |上一轮出货净流出|（无上一轮流出显示「—」）。<b>成员只读来自现有池配置/成分明细，本页无任何编辑入口；修改标的请到原「编辑池」。</b>历史出金获利区间仅为行为统计参照，不构成投资建议。
+      </div>
+    </section>
+  </section>
+
+  <section class="tab-panel" id="panel-other">
+    <div class="card placeholder-card">
+      本样式稿聚焦 <b>「成本跟踪」</b> 页签；概览 / 资金走势 / 资金结构 / 成分明细 / 数据来源沿用现有 Qt 页面，不在本次样板中重画。
+    </div>
+  </section>
+</div>
+
+<!-- ============ 调整轮次边界弹窗（样式参照） ============ -->
+<div class="modal-backdrop" id="boundaryModal" role="dialog" aria-modal="true" aria-labelledby="boundaryTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="boundaryTitle">调整轮次边界 <span class="chip blue">自动分段默认 v1</span> <span class="pill readonly">只改轮次，不改池/成员</span></div>
+        <div class="modal-sub">自动分段默认按全池累计净流入的滞回波段识别；可拖动边界微调轮次起止，保存后本页按手动边界重算成本/置信度。不会修改 ETF 池、成员名单或原始份额数据。</div>
+      </div>
+      <button class="modal-close" id="closeBoundaryX" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="boundary-chart-card">
+        <div class="boundary-chart-head">
+          <div class="boundary-chart-title">全池累计净流入曲线 · 拖动边界手柄微调（示意数据）</div>
+          <div class="boundary-chart-legend">
+            <span><i class="boundary-legend-r1"></i>第 1 轮（已完成）</span>
+            <span><i class="boundary-legend-selected"></i>第 2 轮（当前）</span>
+            <span><i style="background:var(--positive);width:12px;height:2px;border-radius:1px"></i>累计净流入</span>
+          </div>
+        </div>
+        <div class="boundary-svg-wrap">
+          <svg id="boundarySvg" viewBox="0 0 960 230" role="img" aria-label="累计净流入与轮次边界示意曲线"></svg>
+        </div>
+        <div class="boundary-readout">
+          <span>第 2 轮起点：<b id="bdStart">2026-07-01</b> <span class="hint">（上一轮终点）</span></span>
+          <span>第 2 轮终点：<b id="bdEnd">2026-12-18</b> <span class="hint">（数据日/当前）</span></span>
+          <span class="hint">提示：边界可拖到任意交易日；拖动时仅预览，点「保存并应用」后生效</span>
+        </div>
+      </div>
+      <div class="boundary-grid">
+        <div class="boundary-panel">
+          <h4>轮次列表 <span class="readonly-note">当前池 · 自动结果</span></h4>
+          <div class="boundary-round-item">
+            <div><div class="r-name">第 1 轮</div><div class="r-date">2025-11-17 → 2026-06-30 · 已完成</div></div>
+            <span class="r-badge">自动置信度 91</span>
+          </div>
+          <div class="boundary-round-item on">
+            <div><div class="r-name">第 2 轮</div><div class="r-date" id="modalRound2Date">2026-07-01 → 2026-12-18 · 进行中</div></div>
+            <span class="r-badge">自动置信度 86 · 手动边界</span>
+          </div>
+          <p class="boundary-tips">边界置信度由边界日流量规模、参与指数组/ETF 数（广度）、单只集中度与数据质量合成；低置信边界会在页面保留提示，不假装确定。</p>
+        </div>
+        <div class="boundary-panel">
+          <h4>边界读值 <span class="readonly-note">拖动后更新</span></h4>
+          <div class="boundary-form-row">
+            <span class="boundary-field">第 2 轮起点 <b id="fieldStart">2026-07-01</b></span>
+            <span class="boundary-field">第 2 轮终点 <b id="fieldEnd">2026-12-18</b></span>
+          </div>
+          <div class="boundary-form-row">
+            <span class="boundary-field">分段方式 <b id="fieldMode">手动边界 · 基于自动 v1</b></span>
+            <span class="boundary-field">影响范围 <b>仅成本跟踪页轮次</b></span>
+          </div>
+          <p class="boundary-tips">若拖动后边界与自动分段差异过大，保存前提示「边界置信度将降低」；可在页面再次打开恢复自动分段。正式实现会记录边界覆盖版本与保存时间。</p>
+        </div>
+      </div>
+      <div class="boundary-note">说明：本弹窗是样式参照，交互为演示用；正式实现复用参数研究区间详情的拖拽手柄样式与 as-of 截断规则，保存到本地 `<code>etf_flow_round_overrides.json</code>（原子写、可恢复自动），不改动池配置与原始份额/行情数据。</div>
+    </div>
+    <div class="modal-foot">
+      <div class="modal-foot-left">自动分段规则：全池累计净流入滞回波段（建仓启动 / 出货关闭）；阈值按规模归一化，拆分日剔除。</div>
+      <div class="modal-foot-actions">
+        <button class="btn subtle" id="resetBoundaryBtn">恢复自动分段</button>
+        <button class="btn" id="cancelBoundaryBtn">取消</button>
+        <button class="btn primary" id="saveBoundaryBtn">保存并应用</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* ============ 样式稿样例数据（非最终口径；用于评审版式/信息层级） ============ */
+  const GROUPS = [
+    {
+      key: "hs300", name: "沪深300", active: 4, total: 4,
+      inflow: 3883.22, pnl: -44.69, costNav: 4041.71, costVwap: 4055.10,
+      range: [4008, 4078], latest: 3995.20, prior: -9583.19, conf: 88, confTag: "全池确认", confKind: "strong",
+      members: [
+        {code:"510300", name:"沪深300ETF华泰柏瑞", inflow:2120.40, costNav:4040.10, costVwap:4053.32, range:[4008,4076], conf:91, state:"全池确认", kind:"strong", quality:"100%"},
+        {code:"510310", name:"沪深300ETF易方达", inflow:1020.16, costNav:4046.82, costVwap:4060.55, range:[4014,4082], conf:86, state:"组内确认", kind:"group", quality:"100%"},
+        {code:"510330", name:"沪深300ETF华夏", inflow:520.46, costNav:4042.10, costVwap:4056.20, range:[4010,4078], conf:84, state:"组内确认", kind:"group", quality:"99%"},
+        {code:"159919", name:"沪深300ETF嘉实", inflow:222.20, costNav:4048.30, costVwap:4062.15, range:[4015,4080], conf:75, state:"局部明确", kind:"local", quality:"100%"}
+      ]
+    },
+    {
+      key: "kc50", name: "科创50", active: 3, total: 3,
+      inflow: 1943.32, pnl: -95.41, costNav: 1495.30, costVwap: 1502.18,
+      range: [1476, 1520], latest: 1421.90, prior: -1004.63, conf: 82, confTag: "组内确认", confKind: "group",
+      members: [
+        {code:"588080", name:"科创50ETF易方达", inflow:900.10, costNav:1494.80, costVwap:1501.10, range:[1474,1518], conf:86, state:"组内确认", kind:"group", quality:"100%"},
+        {code:"588050", name:"科创50ETF工银", inflow:620.22, costNav:1496.40, costVwap:1503.20, range:[1478,1522], conf:81, state:"组内确认", kind:"group", quality:"99%"},
+        {code:"588000", name:"科创50ETF华夏", inflow:423.00, costNav:1494.20, costVwap:1501.40, range:[1472,1516], conf:75, state:"局部明确", kind:"local", quality:"98%"}
+      ]
+    },
+    {
+      key: "cyb", name: "创业板指", active: 2, total: 2,
+      inflow: 1652.97, pnl: -178.67, costNav: 3050.22, costVwap: 3068.40,
+      range: [3006, 3102], latest: 2720.49, prior: -830.62, conf: 79, confTag: "组内确认", confKind: "group",
+      members: [
+        {code:"159915", name:"创业板ETF易方达", inflow:980.50, costNav:3049.20, costVwap:3066.10, range:[3002,3098], conf:83, state:"组内确认", kind:"group", quality:"100%"},
+        {code:"159952", name:"创业板ETF广发", inflow:672.47, costNav:3051.80, costVwap:3071.60, range:[3010,3108], conf:74, state:"局部明确", kind:"local", quality:"100%"}
+      ]
+    },
+    {
+      key: "zz1000", name: "中证1000", active: 4, total: 4,
+      inflow: 977.56, pnl: -12.83, costNav: 6520.14, costVwap: 6548.22,
+      range: [6480, 6590], latest: 6434.58, prior: -1706.32, conf: 84, confTag: "全池确认", confKind: "strong",
+      members: [
+        {code:"512100", name:"中证1000ETF南方", inflow:350.10, costNav:6519.20, costVwap:6545.10, range:[6476,6586], conf:87, state:"全池确认", kind:"strong", quality:"100%"},
+        {code:"159845", name:"中证1000ETF华夏", inflow:280.26, costNav:6521.40, costVwap:6549.30, range:[6482,6592], conf:83, state:"组内确认", kind:"group", quality:"100%"},
+        {code:"560010", name:"中证1000ETF广发", inflow:200.20, costNav:6520.20, costVwap:6550.10, range:[6480,6590], conf:80, state:"组内确认", kind:"group", quality:"100%"},
+        {code:"159629", name:"中证1000ETF富国", inflow:147.00, costNav:6522.80, costVwap:6551.40, range:[6484,6594], conf:72, state:"局部明确", kind:"local", quality:"98%"}
+      ]
+    },
+    {
+      key: "zz500", name: "中证500", active: 3, total: 3,
+      inflow: 841.20, pnl: -2.41, costNav: 5810.20, costVwap: 5824.55,
+      range: [5760, 5860], latest: 5793.55, prior: -1509.43, conf: 81, confTag: "组内确认", confKind: "group",
+      members: [
+        {code:"510500", name:"中证500ETF南方", inflow:401.20, costNav:5809.20, costVwap:5823.10, range:[5758,5858], conf:85, state:"组内确认", kind:"group", quality:"100%"},
+        {code:"159922", name:"中证500ETF嘉实", inflow:260.00, costNav:5811.30, costVwap:5826.20, range:[5762,5862], conf:80, state:"组内确认", kind:"group", quality:"100%"},
+        {code:"512500", name:"中证500ETF华夏", inflow:180.00, costNav:5810.10, costVwap:5825.10, range:[5760,5860], conf:73, state:"局部明确", kind:"local", quality:"100%"}
+      ]
+    },
+    {
+      key: "sz50", name: "上证50", active: 1, total: 1,
+      inflow: 530.49, pnl: -5.77, costNav: 2824.76, costVwap: 2836.15,
+      range: [2800, 2850], latest: 2794.03, prior: -1580.83, conf: 76, confTag: "组内确认", confKind: "group",
+      members: [
+        {code:"510050", name:"上证50ETF华夏", inflow:530.49, costNav:2824.76, costVwap:2836.15, range:[2800,2850], conf:76, state:"组内确认", kind:"group", quality:"100%"}
+      ]
+    },
+    {
+      key: "a500", name: "中证A500", active: 3, total: 3,
+      inflow: 147.55, pnl: -14.79, costNav: 4980.62, costVwap: 4992.80,
+      range: [4930, 5020], latest: 4481.42, prior: -526.27, conf: 71, confTag: "组内确认", confKind: "group",
+      members: [
+        {code:"512050", name:"A500ETF华夏", inflow:70.30, costNav:4979.80, costVwap:4991.20, range:[4928,5018], conf:75, state:"组内确认", kind:"group", quality:"100%"},
+        {code:"159338", name:"中证A500ETF国泰", inflow:50.25, costNav:4981.20, costVwap:4994.10, range:[4932,5022], conf:70, state:"局部明确", kind:"local", quality:"100%"},
+        {code:"159339", name:"A500ETF银华", inflow:27.00, costNav:4982.10, costVwap:4995.20, range:[4934,5026], conf:62, state:"份额异动待确认", kind:"local", quality:"98%"}
+      ]
+    },
+    {
+      key: "sz180", name: "上证180", active: 1, total: 1,
+      inflow: 71.76, pnl: -1.02, costNav: 8650.30, costVwap: 8672.40,
+      range: [8600, 8710], latest: 8527.35, prior: -280.12, conf: 69, confTag: "局部异动", confKind: "local",
+      members: [
+        {code:"510180", name:"上证180ETF华安", inflow:71.76, costNav:8650.30, costVwap:8672.40, range:[8600,8710], conf:69, state:"局部明确", kind:"local", quality:"100%"}
+      ]
+    },
+    {
+      key: "zz800", name: "中证800", active: 1, total: 1,
+      inflow: 27.74, pnl: -1.31, costNav: 4380.12, costVwap: 4392.40,
+      range: [4350, 4410], latest: 4173.30, prior: -17.15, conf: 72, confTag: "局部异动", confKind: "local",
+      members: [
+        {code:"515800", name:"中证800ETF汇添富", inflow:27.74, costNav:4380.12, costVwap:4392.40, range:[4350,4410], conf:72, state:"局部明确", kind:"local", quality:"99%"}
+      ]
+    },
+    {
+      key: "sz100", name: "深证100", active: 1, total: 1,
+      inflow: 8.67, pnl: -1.24, costNav: 4620.88, costVwap: 4638.10,
+      range: [4580, 4670], latest: 3959.90, prior: -42.80, conf: 66, confTag: "低置信", confKind: "low",
+      members: [
+        {code:"159901", name:"深证100ETF易方达", inflow:8.67, costNav:4620.88, costVwap:4638.10, range:[4580,4670], conf:66, state:"局部明确", kind:"local", quality:"96%"}
+      ]
+    },
+    {
+      key: "sz180fin", name: "上证180金融", active: 1, total: 1,
+      inflow: 3.21, pnl: -0.32, costNav: 6050.80, costVwap: 6078.20,
+      range: [6000, 6100], latest: 5447.60, prior: -88.40, conf: 61, confTag: "低置信", confKind: "low",
+      members: [
+        {code:"510230", name:"金融ETF国泰", inflow:3.21, costNav:6050.80, costVwap:6078.20, range:[6000,6100], conf:61, state:"份额异动待确认", kind:"local", quality:"95%"}
+      ]
+    }
+  ];
+
+  const fmt = (v, digits = 2) => {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+    return Number(v).toLocaleString("zh-CN", {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  };
+  const signed = (v, digits = 2) => {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+    const n = Number(v);
+    return (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toLocaleString("zh-CN", {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m]));
+  const $ = (id) => document.getElementById(id);
+  const toastEl = $("toast");
+  let toastTimer = null;
+  const toast = (msg) => {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
+  };
+
+  /* ============ 汇总计算（与表格行同源，样例内部自洽） ============ */
+  const totalInflow = GROUPS.reduce((a, g) => a + g.inflow, 0);
+  const totalPnl = GROUPS.reduce((a, g) => a + g.pnl, 0);
+  const totalValue = totalInflow + totalPnl;
+  const navDev = totalInflow ? totalPnl / totalInflow * 100 : null;
+  const vwapDev = totalInflow ? GROUPS.reduce((a, g) => a + g.inflow * (g.latest / g.costVwap - 1), 0) / totalInflow * 100 : null;
+  const totalPrior = GROUPS.reduce((a, g) => a + g.prior, 0);
+  const reflow = totalPrior < 0 ? totalInflow / Math.abs(totalPrior) * 100 : null;
+
+  $("kpiInflow").innerHTML = `${signed(totalInflow)} <small>亿</small>`;
+  $("kpiValue").innerHTML = `${fmt(totalValue)} <small>亿</small>`;
+  $("kpiPnl").innerHTML = `${signed(totalPnl)} <small>亿</small>`;
+  $("kpiDev").textContent = `${navDev >= 0 ? "+" : ""}${navDev.toFixed(2)}%`;
+  $("kpiNavDev").textContent = `${navDev >= 0 ? "+" : ""}${navDev.toFixed(2)}%`;
+  $("kpiVwapDev").textContent = `${vwapDev >= 0 ? "+" : ""}${vwapDev.toFixed(2)}%`;
+  $("kpiPrior").innerHTML = `${signed(totalPrior)} <small>亿</small>`;
+  $("kpiReflow").textContent = reflow === null ? "—" : `${reflow.toFixed(1)}%`;
+  $("kpiReflowBar").style.width = `${Math.min(100, Math.max(0, reflow || 0))}%`;
+  if (navDev < 0) $("kpiDev").classList.add("neg");
+  if (vwapDev < 0) $("kpiVwapDev").classList.add("neg");
+
+  /* ============ 历史出金分布（-10% ~ +50%） ============ */
+  const distMin = -10, distMax = 50;
+  const pctPos = (v) => Math.max(0, Math.min(100, (v - distMin) / (distMax - distMin) * 100));
+  const bandStart = pctPos(18), bandEnd = pctPos(34), medianPos = pctPos(24), currentPos = pctPos(navDev);
+  $("distBand").style.left = `${bandStart}%`;
+  $("distBand").style.width = `${bandEnd - bandStart}%`;
+  $("distMedian").style.left = `${medianPos}%`;
+  $("distCurrent").style.left = `${currentPos}%`;
+
+  /* ============ 指数组表格 ============ */
+  const tableBody = $("groupTableBody");
+  const renderMembers = (g) => {
+    const rows = (g.members || []).map(m => {
+      const dev = m.costNav ? ((m.costNav - g.costNav) / g.costNav * 100) : null;
+      return `<tr>
+        <td><span class="name">${esc(m.name)}</span><span class="code">${esc(m.code)}</span></td>
+        <td class="num"><span class="num-main pos">+${fmt(m.inflow)}</span></td>
+        <td class="num"><span class="num-main">${fmt(m.costNav)}</span></td>
+        <td class="num"><span class="num-main">${fmt(m.costVwap)}</span></td>
+        <td class="num"><span class="muted-cell">${m.range ? `${fmt(m.range[0])} – ${fmt(m.range[1])}` : "—"}</span></td>
+        <td class="num"><span class="num-main">${m.conf}</span></td>
+        <td><span class="state-tag ${m.kind}">${esc(m.state)}</span></td>
+        <td><span class="muted-cell">${esc(m.quality || "—")}</span></td>
+      </tr>`;
+    }).join("");
+    return `<tr class="member-row" data-parent="${g.key}">
+      <td class="member-cell" colspan="9">
+        <div class="member-panel">
+          <div class="member-head">
+            <div><span class="member-head-title">${esc(g.name)} · 成员 ETF 明细</span>
+              <span class="member-head-note">（${g.active}/${g.total} 有本轮净申购；成员只读来自池配置/成分明细，修改请到原「编辑池」）</span></div>
+            <span class="pill readonly">只读 · 本页无编辑入口</span>
+          </div>
+          <table class="member-table" aria-label="${esc(g.name)}成员 ETF 明细">
+            <thead><tr>
+              <th>成员 ETF / 代码</th><th class="num">本轮净申购(亿)</th><th class="num">成本 NAV</th>
+              <th class="num">成本 VWAP</th><th class="num">成本区间</th><th class="num">置信度</th>
+              <th>信号状态</th><th class="num">数据质量</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </td>
+    </tr>`;
+  };
+  tableBody.innerHTML = GROUPS.map(g => {
+    const dev = g.inflow ? g.pnl / g.inflow * 100 : null;
+    const rf = g.prior < 0 ? Math.min(200, Math.max(0, g.inflow / Math.abs(g.prior) * 100)) : null;
+    const rfText = rf === null ? "—" : `${rf.toFixed(1)}%`;
+    return `<tr class="group-row" data-group="${g.key}">
+      <td>
+        <div class="group-cell">
+          <button class="group-toggle" type="button" aria-label="展开${esc(g.name)}成员" aria-expanded="false">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5"/></svg>
+          </button>
+          <div>
+            <div class="group-name">${esc(g.name)}</div>
+            <div class="group-meta"><span class="member-count ${g.active === g.total ? "full" : ""}">成员 ${g.active}/${g.total}</span><span class="readonly-note">只读</span></div>
+          </div>
+        </div>
+      </td>
+      <td class="num"><span class="num-main pos">+${fmt(g.inflow)}</span></td>
+      <td class="num"><span class="num-main ${g.pnl >= 0 ? "pos" : "neg"}">${signed(g.pnl)}</span></td>
+      <td class="num"><span class="num-main ${dev >= 0 ? "pos" : "neg"}">${dev >= 0 ? "+" : ""}${dev.toFixed(2)}%</span></td>
+      <td>
+        <div class="cost-cell">
+          <div class="cost-main">
+            <span class="cost-tag">NAV</span><span class="cost-val">${fmt(g.costNav)}</span>
+            <span class="cost-dot">·</span>
+            <span class="cost-tag vwap">VWAP</span><span class="cost-val">${fmt(g.costVwap)}</span>
+          </div>
+          <div class="cost-range">区间 ${fmt(g.range[0])} – ${fmt(g.range[1])}</div>
+        </div>
+      </td>
+      <td class="num"><span class="num-main">${fmt(g.latest)}</span></td>
+      <td class="num"><span class="num-main neg">${signed(g.prior)}</span></td>
+      <td class="num">
+        <div class="reflow-cell">
+          <div class="reflow-bar"><i style="width:${rf === null ? 0 : Math.min(100, rf)}%"></i></div>
+          <span class="reflow-val ${rf !== null && rf > 100 ? "over" : ""}">${rfText}</span>
+        </div>
+      </td>
+      <td>
+        <div class="conf-cell">
+          <div class="conf-top"><span class="conf-score">${g.conf}<small>/100</small></span><span class="conf-tag ${g.confKind}">${esc(g.confTag)}</span></div>
+          <div class="conf-bar"><i class="${g.confKind}" style="width:${g.conf}%"></i></div>
+        </div>
+      </td>
+    </tr>${renderMembers(g)}`;
+  }).join("");
+
+  const toggleGroup = (row, open) => {
+    const key = row.dataset.group;
+    const memberRow = tableBody.querySelector(`.member-row[data-parent="${key}"]`);
+    if (!memberRow) return;
+    const willOpen = typeof open === "boolean" ? open : !memberRow.classList.contains("open");
+    row.classList.toggle("open", willOpen);
+    memberRow.classList.toggle("open", willOpen);
+    const btn = row.querySelector(".group-toggle");
+    if (btn) btn.setAttribute("aria-expanded", String(willOpen));
+  };
+  tableBody.addEventListener("click", (e) => {
+    if (e.target.closest(".member-table")) return;
+    const row = e.target.closest(".group-row");
+    if (row) toggleGroup(row);
+  });
+
+  /* ============ 页签切换（本样式稿其余页签仅占位） ============ */
+  const tabs = Array.from(document.querySelectorAll(".tab"));
+  tabs.forEach(tab => {
+    tab.addEventListener("click", () => {
+      tabs.forEach(t => { t.classList.remove("on"); t.removeAttribute("aria-selected"); });
+      tab.classList.add("on");
+      tab.setAttribute("aria-selected", "true");
+      const isCost = tab.dataset.tab === "cost";
+      $("panel-cost").classList.toggle("active", isCost);
+      $("panel-other").classList.toggle("active", !isCost);
+    });
+  });
+
+  /* ============ 轮次切换（样式演示） ============ */
+  const roundMenu = $("roundMenu");
+  const roundSelectBtn = $("roundSelectBtn");
+  let activeRound = 2;
+  const roundState = {
+    1: { label: "第 1 轮", status: "已完成", statusClass: "done", date: "2025-11-17 → 2026-06-30", menuDate: "2025-11-17 → 2026-06-30 · 已完成 · 自动置信度 91" },
+    2: { label: "第 2 轮", status: "进行中", statusClass: "live", date: "2026-07-01 → 2026-12-18", menuDate: "2026-07-01 → 2026-12-18 · 进行中 · 自动置信度 86" }
+  };
+  const setRound = (n) => {
+    activeRound = n;
+    const st = roundState[n];
+    $("roundLabel").textContent = st.label;
+    $("roundStatus").textContent = st.status;
+    $("roundStatus").className = `round-status ${st.statusClass}`;
+    $("roundDate").textContent = st.date;
+    document.querySelectorAll(".round-menu-item, .round-seg").forEach(el => {
+      el.classList.toggle("on", Number(el.dataset.round) === n);
+      el.classList.remove("done");
+    });
+    const seg = document.querySelector(`.round-seg[data-round="${n}"]`);
+    if (seg) seg.classList.toggle("done", n === 1);
+    roundMenu.classList.remove("open");
+    roundSelectBtn.setAttribute("aria-expanded", "false");
+    if (n === 1) toast("样式稿仅演示第 2 轮样例数据；正式实现切换轮次后按轮次重算");
+  };
+  roundSelectBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = roundMenu.classList.toggle("open");
+    roundSelectBtn.setAttribute("aria-expanded", String(open));
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".round-menus")) {
+      roundMenu.classList.remove("open");
+      roundSelectBtn.setAttribute("aria-expanded", "false");
+    }
+  });
+  roundMenu.addEventListener("click", (e) => {
+    const item = e.target.closest(".round-menu-item");
+    if (item) setRound(Number(item.dataset.round));
+  });
+  document.querySelectorAll(".round-seg").forEach(seg => seg.addEventListener("click", () => setRound(Number(seg.dataset.round))));
+  $("prevRound").addEventListener("click", () => { if (activeRound > 1) setRound(activeRound - 1); });
+  $("nextRound").addEventListener("click", () => { if (activeRound < 2) setRound(activeRound + 1); });
+
+  /* ============ 利率/边界弹窗（示意，可拖动） ============ */
+  const modal = $("boundaryModal");
+  const boundarySvg = $("boundarySvg");
+  const bdStart = $("bdStart"), bdEnd = $("bdEnd"), fieldStart = $("fieldStart"), fieldEnd = $("fieldEnd"), modalRound2Date = $("modalRound2Date");
+  const MIN_DAY = "2025-11-17", MAX_DAY = "2026-12-18", AUTO_BOUNDARY = "2026-07-01";
+  const toTime = (s) => new Date(`${s}T00:00:00Z`).getTime();
+  const DAY_MS = 86400000;
+  const minTime = toTime(MIN_DAY), maxTime = toTime(MAX_DAY), autoBoundaryTime = toTime(AUTO_BOUNDARY);
+  const fmtDate = (t) => {
+    const d = new Date(t);
+    const y = d.getUTCFullYear(), m = String(d.getUTCMonth() + 1).padStart(2, "0"), day = String(d.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+  let boundaryTime = autoBoundaryTime;
+  let endTime = maxTime;
+
+  const chart = { left: 40, right: 928, top: 26, bottom: 194 };
+  const xMap = (t) => chart.left + (t - minTime) / (maxTime - minTime) * (chart.right - chart.left);
+  const invX = (x) => minTime + Math.max(0, Math.min(1, (x - chart.left) / (chart.right - chart.left))) * (maxTime - minTime);
+  const sampleCumulative = (() => {
+    // 示意全池累计净流入曲线：2025-11 至 2026-06 震荡流出，2026-07 后快速回流再回落
+    const pts = [];
+    const n = 64;
+    for (let i = 0; i < n; i++) {
+      const x = i / (n - 1);
+      let y = 0;
+      if (x < 0.46) y = -0.9 * Math.sin(Math.PI * x / 0.46) - 0.35 * x;
+      else if (x < 0.62) y = -0.45 + Math.sin((x - 0.46) / 0.16 * Math.PI) * 0.45;
+      else y = 0.0 + 0.5 * Math.sin((x - 0.62) / 0.38 * Math.PI) * 0.9 - 0.18 * (x - 0.7);
+      pts.push(y);
+    }
+    return pts;
+  })();
+  const buildBoundarySvg = () => {
+    if (!boundarySvg) return;
+    const W = 960, H = 230;
+    const minY = -1.15, maxY = 1.15;
+    const yMap = (v) => chart.top + (maxY - v) / (maxY - minY) * (chart.bottom - chart.top);
+    const curve = sampleCumulative.map((v, i) => {
+      const x = chart.left + (i / (sampleCumulative.length - 1)) * (chart.right - chart.left);
+      return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${yMap(v).toFixed(1)}`;
+    }).join(" ");
+    const area = `${curve} L${chart.right},${chart.bottom} L${chart.left},${chart.bottom} Z`;
+    const y0 = yMap(0);
+    const grid = [-1, -0.5, 0, 0.5, 1].map(v => `<line x1="${chart.left}" y1="${yMap(v)}" x2="${chart.right}" y2="${yMap(v)}" stroke="var(--border)" stroke-width="1" ${v === 0 ? "stroke-dasharray='3 4'" : "opacity='.55'"} />`).join("");
+    const x1 = xMap(boundaryTime), xe = xMap(endTime);
+    const r1w = Math.max(0, x1 - chart.left), r2w = Math.max(1, xe - x1);
+    const startLabelX = Math.min(W - 150, Math.max(chart.left + 4, x1 - 46));
+    const endLabelX = Math.min(W - 120, Math.max(chart.left + 4, xe - 108));
+    boundarySvg.innerHTML = `
+      ${grid}
+      <rect x="${chart.left}" y="${chart.top}" width="${r1w}" height="${chart.bottom - chart.top}" fill="rgba(110,168,255,.12)" />
+      <rect x="${x1}" y="${chart.top}" width="${r2w}" height="${chart.bottom - chart.top}" fill="rgba(255,154,92,.14)" />
+      <path d="${area}" fill="rgba(36,87,214,.10)" />
+      <path d="${curve}" fill="none" stroke="var(--positive)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+      <line x1="${chart.left}" y1="${y0}" x2="${chart.right}" y2="${y0}" stroke="var(--border-strong)" stroke-width="1" stroke-dasharray="4 4" />
+      <text x="${chart.left + 6}" y="${chart.top + 13}" fill="var(--faint)" font-size="10">金额（示意，归一化）</text>
+      <text x="${chart.left}" y="${chart.bottom + 18}" fill="var(--faint)" font-size="10">${MIN_DAY}</text>
+      <text x="${chart.left}" y="${chart.bottom + 31}" fill="var(--faint)" font-size="10">第 1 轮</text>
+      <text x="${Math.min(chart.right - 40, Math.max(chart.left + 30, x1 + 6))}" y="${chart.bottom + 18}" fill="var(--faint)" font-size="10">第 2 轮</text>
+      <text x="${chart.right}" y="${chart.bottom + 18}" fill="var(--faint)" font-size="10" text-anchor="end">${fmtDate(maxTime)}</text>
+      <g class="boundary-handle" id="handleStart" data-handle="start">
+        <rect class="handle-hit" x="${x1 - 14}" y="${chart.top - 4}" width="34" height="${chart.bottom - chart.top + 12}" fill="transparent"></rect>
+        <line class="handle-line" x1="${x1}" y1="${chart.top}" x2="${x1}" y2="${chart.bottom}"></line>
+        <circle class="handle-knob" cx="${x1}" cy="${chart.top}" r="7"></circle>
+        <text x="${x1 + 11}" y="${chart.top + 13}" fill="var(--heat-text)" font-size="10" font-weight="700">${fmtDate(boundaryTime)}</text>
+      </g>
+      <g class="boundary-handle" id="handleEnd" data-handle="end">
+        <rect class="handle-hit" x="${xe - 14}" y="${chart.top - 4}" width="28" height="${chart.bottom - chart.top + 12}" fill="transparent"></rect>
+        <line class="handle-line" x1="${xe}" y1="${chart.top}" x2="${xe}" y2="${chart.bottom}" stroke="var(--accent)"></line>
+        <circle class="handle-knob" cx="${xe}" cy="${chart.top}" r="7" stroke="var(--accent)"></circle>
+        <text x="${endLabelX}" y="${chart.top + 13}" fill="var(--accent)" font-size="10" font-weight="700">数据日 ${fmtDate(endTime)}</text>
+      </g>
+      <text x="${chart.left}" y="${H - 7}" fill="var(--faint)" font-size="10">示意图：拖动橙色起点手柄调整第 2 轮起点；终点手柄可微调当前轮截止日。正式实现按本地真实累计净流入曲线绘制。</text>
+    `;
+    // 更新读值
+    const sd = fmtDate(boundaryTime), ed = fmtDate(endTime);
+    if (bdStart) bdStart.textContent = sd;
+    if (bdEnd) bdEnd.textContent = ed;
+    if (fieldStart) fieldStart.textContent = sd;
+    if (fieldEnd) fieldEnd.textContent = ed;
+    if (modalRound2Date) modalRound2Date.textContent = `${sd} → ${ed} · 进行中`;
+  };
+
+  let dragging = null;
+  const pointerX = (evt) => {
+    const rect = boundarySvg.getBoundingClientRect();
+    const scale = 960 / rect.width;
+    return (evt.clientX - rect.left) * scale;
+  };
+  boundarySvg.addEventListener("pointerdown", (e) => {
+    const handle = e.target.closest(".boundary-handle");
+    if (!handle) return;
+    dragging = handle.dataset.handle;
+    boundarySvg.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+  boundarySvg.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const x = pointerX(e);
+    const t = invX(x);
+    // 对齐自然日并约束：起点不能晚于终点/当前数据日；终点不能早于起点
+    let snapped = Math.round(t / DAY_MS) * DAY_MS;
+    snapped = Math.max(minTime, Math.min(maxTime, snapped));
+    if (dragging === "start") {
+      boundaryTime = Math.min(snapped, endTime - DAY_MS * 7);
+      if (boundaryTime < minTime) boundaryTime = minTime;
+    } else {
+      endTime = Math.max(snapped, boundaryTime + DAY_MS * 7);
+      if (endTime > maxTime) endTime = maxTime;
+    }
+    buildBoundarySvg();
+  });
+  const stopDrag = () => { dragging = null; };
+  boundarySvg.addEventListener("pointerup", stopDrag);
+  boundarySvg.addEventListener("pointercancel", stopDrag);
+
+  const openBoundary = () => {
+    modal.classList.add("open");
+    buildBoundarySvg();
+  };
+  const closeBoundary = () => modal.classList.remove("open");
+  $("openBoundaryBtn").addEventListener("click", openBoundary);
+  $("openBoundaryTop").addEventListener("click", openBoundary);
+  $("closeBoundaryX").addEventListener("click", closeBoundary);
+  $("cancelBoundaryBtn").addEventListener("click", closeBoundary);
+  modal.addEventListener("click", (e) => { if (e.target === modal) closeBoundary(); });
+  $("resetBoundaryBtn").addEventListener("click", () => {
+    boundaryTime = autoBoundaryTime; endTime = maxTime;
+    buildBoundarySvg();
+    $("fieldMode").textContent = "自动分段 v1";
+    toast("已恢复自动分段默认边界");
+  });
+  $("saveBoundaryBtn").addEventListener("click", () => {
+    closeBoundary();
+    toast("样式稿演示：轮次边界覆盖已保存并应用（正式实现写入本地覆盖配置，不改池/原始数据）");
+  });
+
+  /* ============ 主题 & URL 参数 ============ */
+  const applyTheme = (theme) => {
+    document.documentElement.dataset.theme = theme;
+    $("themeBtn").textContent = theme === "dark" ? "切换浅色" : "切换深色";
+  };
+  let theme = "light";
+  const params = new URLSearchParams(location.search || "");
+  if (params.get("theme") === "dark") theme = "dark";
+  applyTheme(theme);
+  $("themeBtn").addEventListener("click", () => {
+    theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(theme);
+  });
+  if (params.get("expand")) {
+    const row = tableBody.querySelector(`.group-row[data-group="${params.get("expand")}"]`);
+    if (row) toggleGroup(row, true);
+  }
+  if (params.get("dialog") === "boundary") {
+    setTimeout(openBoundary, 60);
+  }
+})();
+</script>
+</body>
+</html>

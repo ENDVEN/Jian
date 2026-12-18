@@ -3,7 +3,7 @@ status: active
 topic: 项目当前状态（版本 / 在途 / 下一步 / 已知债）
 read_when: 每次开工的第一读；回答"现在什么状态、下一步做什么"
 skip_if: 已经在做具体某个文件的改动（那时只需本文件的"在途任务"一条）
-verified: 2026-12-18
+verified: 2026-12-19
 ---
 
 # STATUS · 当前状态（唯一状态源）
@@ -17,11 +17,11 @@ verified: 2026-12-18
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.52**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.52 指数估值 主源切换 自算扩面 异常清洗` |
-| 推送 | ✅ 已推送 origin/main |
-| 工作区 | ✅ 无未提交改动（**2.52 已提交并推送 origin/main（2026-12-19，待后续实机验收）**）：主源切换状态机（`<code>.primary.json` sidecar；连续 20 交易日 + 人工确认才可切自算，异常自动回退外部/可人工 revert；主表自算覆盖与来源标签）、阶段 C 扩面（`PILOT_CODES` 加 000300.SH，覆盖不足不写自算历史；`--prepare` 批次补数，真机小批量实测 11s 补 2 只 raw/2 只分红）、组合自算历史+≥20 日分位（`portfolio_valuation_self` 分区）、自算后台维护服务+Worker+主窗口自动调度（`SelfCalcMaintenanceWorker`、`JIAN_AUTO_SELF_CALC`、自动单次限额 raw 25/分红 60/财报 1、可取消且关窗等待 25s）、**历史异常值清洗**（用户反馈恒生科技 2023-05-02 ROE 异常：根因参考站上游 -287920% 哨兵；新增 `core/index_valuation_quality.py` 入口/读取/渲染三层拦截 + `--sanitize-cache` 修复，本机 190 只中 15 只受影响已写回干净文件）。unit **409 / 0**、integration **3 / 0**、ui_smoke 离屏 **91 / 0**；000300 全量自算底稿补齐/20 日积累/DP3/境外/F10 已记录到 `plans/active/INDEX-VALUATION.md`「最低优先级/暂缓（0 影响）」；详见该文件 S3 收尾二批段。 |
-| 最近三版 | `2.52` 指数估值 主源切换 自算扩面 异常清洗 · `2.51` 指数估值 双路径数据源 股息率底稿 PB校准 · `2.50` 指数估值 分类切换提速 缓存向量化 |
+| 版本 | **2.53**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.53 成本跟踪 方案样式 确认` |
+| 推送 | ⬜ 本版已提交、待推送 |
+| 工作区 | ✅ 无未提交改动（**2.53 已提交（未 push）：国家队跟踪「成本跟踪」方案 + 样式稿，用户 2026-12-19 确认样式无需改版；下一步 P0 长历史原型校准/初始开发**）：新增 `docs/plans/active/ETF-COST-TRACKING.md` 登记 active 8 件；样式稿 `design/2.53-etf-cost-tracking/`（`index.html` 自包含可交互 + `README.md` + `light-main.png`/`dark-main.png`/`light-expanded.png`/`light-boundary.png`）；口径已按用户拍板：只读页签插在资金走势后/资金结构前、全池统一波次轮次、自动分段+置信度+页面可拉边界、NAV+VWAP 双口径/核心+宽区间双轨、成员只读来自池/成分明细、不做个人仓位止盈改历史出金获利区间、回流比例=本轮净流入/上一轮净流出、绿正红负、常规路径完整/同花顺可选。**上批 2.52 已推送 origin/main**（指数估值 S3 收尾二批 + 历史异常清洗；unit 409/0、integration 3/0、ui_smoke 91/0；000300 全量底稿/20日积累/DP3/境外/F10 已记入 INDEX-VALUATION 最低优先级/暂缓栏）。 |
+| 最近三版 | `2.53` 成本跟踪 方案样式 确认 · `2.52` 指数估值 主源切换 自算扩面 异常清洗 · `2.51` 指数估值 双路径数据源 股息率底稿 PB校准 |
 
 ---
 
@@ -52,6 +52,8 @@ verified: 2026-12-18
 
 > 2026-12-19 2.52 已提交并推送 origin/main（指数估值 S3 收尾二批 + 历史异常清洗，待后续实机验收）：主源切换状态机（人工确认 + 自动回退外部 + 主表自算覆盖/来源标签）、阶段 C 扩面（`PILOT_CODES` 加 000300.SH + `--prepare` 批量补数；000300 真机小批量实测 11s）、组合自算历史与 ≥20 日分位（`portfolio_valuation_self` 分区）、自算后台维护服务/Worker/主窗口自动调度（`SelfCalcMaintenanceWorker`、`JIAN_AUTO_SELF_CALC`、限额与取消）、历史异常值清洗（恒生科技 2023-05-02 ROE -287920% 上游哨兵：三层拦截 + `--sanitize-cache`，本机 15 只受影响写回干净缓存）；unit **409 / 0**、integration **3 / 0**、ui_smoke 离屏 **91 / 0**；000300 自算试点补齐暂缓（raw 47/300、分红 80/300，对现有功能 0 影响）、实际 20 日积累/DP3/境外/F10 已记入 `plans/active/INDEX-VALUATION.md` 最低优先级/暂缓栏；主源仍外部。
 
+> 2026-12-19 2.53 已提交（未 push，方案+样式）：国家队跟踪「成本跟踪（测算持仓成本）」方案与样式稿；用户已确认样式稿无需改版；下一步先跑 2018+ 长历史原型数据校准默认参数，再开始 P1+ 开发。
+
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/done/TEST-HARNESS.md` §4；连跑 10/10 通过。
 > ✅ **退出挂死已复现并收口**（2026-11-03 / 2.22）：退出时仍有 **2 个 `ScanWorker`**；`os._exit` 卡在 `ExitProcess`、主线程持 GIL（watchdog 也跑不起来）⇒ 冒烟改 `TerminateProcess` 硬退出；2 个 `ScanWorker` 来源已定位并修复（数据管理页切区覆盖旧线程），overlay/chart 退出均 QThread 0 个。
@@ -60,11 +62,12 @@ verified: 2026-12-18
 
 ## 3. 计划归类（active / done · 2026-12-15 核对）
 
-### 3.1 在途（active · 七件）
+### 3.1 在途（active · 八件）
 
 | 计划 | 状态 | 已完成 | 剩余 / 待做 |
 |---|---|---|---|
 | [`active/ETF-FLOW-TOPIC.md`](plans/active/ETF-FLOW-TOPIC.md) | **M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（工作区，待实机验收）** | 交易系统一级导航 + 可排序子分类；国家队跟踪页（仪表/四指标卡/满宽双榜/核心池速览前 6；`QTableView+model+delegate` 明细；来源卡片）；P0/P1 + 刷新/回补 worker + 合并写份额保留旧历史；**松烟·墨青配色（v2 高对比 token）**；**历史回看 B/C + 批量历史回补（方案 B）**；**signal_v4 两层模型**；**M2 资金结构 20 日全景（独立页签）+ 资金走势（归一化分组折线、分组可编辑持久化）** | 实机验收；④ 估值量价、⑤ 历史研究已整体移除（后续另议）；全局深色 S2-3 排在 DATA-PACK 后 |
+| [`active/ETF-COST-TRACKING.md`](plans/active/ETF-COST-TRACKING.md) | **样式稿已评审通过（2026-12-19）；方案+样式稿提交 2.53（未 push）；P0 长历史原型校准/初步开发中** | 口径已按用户 2026-12-19 拍板：页签插在资金走势后/资金结构前且只读；全池统一波次轮次；默认自动分段+置信度、页面可手动拉边界；NAV+VWAP 双口径、核心+宽区间双轨；成员只读来自池/成分明细；不做个人仓位止盈、改国家队历史出金获利区间；回流比例=本轮净流入/上一轮净流出；常规路径完整/同花顺可选；样式稿 `design/2.53-etf-cost-tracking/` 已确认无需改版 | 先跑 2018+ 长历史原型数据校准默认阈值/参数并给建议；随后按 P1 纯计算+单测 → P2 服务/轮次覆盖配置 → P3 UI+边界弹窗（按样式稿还原）→ P4 实机验收推进；需拍板时停下沟通 |
 | [`active/DATA-PACK.md`](plans/active/DATA-PACK.md) | **DP0–DP2 已提交 2.39；导出 UI 已提交 2.40（待验收）· DP3 待上传 Releases** | 登记表+适配器扩展架构（`pack_registry`/`pack_adapters`/`pack_build`/`pack_verify`/`pack_plan`/`pack_import`/`pack_state`/`data_pack`）；`scripts/build_data_pack.py`；数据管理页「📦 离线数据包」弹窗（预览/合并/覆盖/备份回滚/校验完整性/状态）；首次启动空湖二选一（`JIAN_PACK_PROMPT=0` 可关）；DP0 真机实测：275.07MB / 6410 文件，构建 6s、校验 1.92s、导入 15.96s；unit 8 条 + ui_smoke 7 条；导出界面（`ui/dialogs/offline_pack_export.py` + `DataPackBuildWorker`）已补齐，full/test 抽样/可取消/回执 SHA256 | 人工：用界面或 CLI 产出正式包 → 上传 GitHub Releases → 补 `data/packs/index.json`；DP4 待定（分卷/增量包/外部盘挂载/行级合并） |
 | [`active/THEME-DARK.md`](plans/active/THEME-DARK.md) | **T0–T4 已提交 2.41（2026-12-17，用户初步实机测试无具体问题）** | `ui/theme.py` token+`ThemeSpec` 注册表+旧配色翻译表；`ui/theme_runtime.py` QSS/富文本钩子+调色板+pyqtgraph 即时换肤；设置页 `appearance.theme`（浅色/深色/跟随系统/自定义主题）；30+ 文件自绘/图表/弹窗颜色迁移；unit 7 + ui_smoke 4 条测试 | 实机逐页视觉走查（可选）；S2-3 续项：强调色/涨跌配色/字体/密度（可选） |
 | [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 + P1.5 + P2 已完成（2.42 已提交，待实机验收）** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持；P1.5：量额闸门放宽+少数行保留、质量失败 `data_quality` 不重试不熔断、ETF 恢复 `skip_fresh`、基金自动分流、53/55 代码段补齐、东财冷却只降档东财任务、粘贴纯基金直走 `etf_daily`；P2：回测/参数研究/池化统一 `load_daily`、`etf_benchmarks` 人工核对基准表接入回测指数门控与组合基准推荐 | 实机验收后移入 `done/`；ETF 仍不进 A 股扫描/广度；基准表可选人工扩充 |
