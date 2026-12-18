@@ -23,7 +23,7 @@ verified: auto
 | `core/database.py` | — | 1 | 636 |
 | `core/dividend.py` | 分红送转事件规范化（★2.51 / INDEX-VALUATION S3）。 | 7 | 117 |
 | `core/engine.py` | — | 1 | 301 |
-| `core/etf_cost_metrics.py` | 宽基 ETF 份额专题 · 成本跟踪纯计算（★2.53 / ETF-COST-TRACKING P0-P1 初始）。 | 16 | 658 |
+| `core/etf_cost_metrics.py` | 宽基 ETF 份额专题 · 成本跟踪纯计算（★2.53 / ETF-COST-TRACKING P0-P1 初始）。 | 19 | 1037 |
 | `core/etf_flow_metrics.py` | 宽基 ETF 份额专题 · 指标与自研评分（★2.30 / ETF-FLOW-TOPIC P0/P2；v4 两层模型）。 | 28 | 1573 |
 | `core/etf_flow_state.py` | 宽基 ETF 份额专题 · 单一 FilterState（★2.30 / ETF-FLOW-TOPIC P0）。 | 1 | 73 |
 | `core/formula/__init__.py` | 通达信(优先)/Pine 兼容 公式引擎。 | 3 | 41 |
@@ -73,9 +73,10 @@ verified: auto
 | `data/etf_adjust.py` | 场内 ETF/LOF 的**本地等比前复权**（★2.12 / ETF-LOF P1-7）。 | 9 | 160 |
 | `data/etf_benchmarks.py` | 场内 ETF/LOF → 跟踪指数基准映射（★2.42 / ETF-LOF P2）。 | 3 | 75 |
 | `data/etf_flow_contracts.py` | 宽基 ETF 份额专题 · 数据契约（★2.30 / ETF-FLOW-TOPIC P0）。 | 7 | 156 |
+| `data/etf_flow_cost_service.py` | 国家队跟踪 · 成本跟踪数据服务（★2.53 / ETF-COST-TRACKING P2）。 | 22 | 571 |
 | `data/etf_flow_feed.py` | 宽基 ETF 份额专题 · 外部数据源适配器（★2.30 / ETF-FLOW-TOPIC P1）。 | 15 | 315 |
 | `data/etf_flow_service.py` | 宽基 ETF 份额专题 · 刷新编排与缓存读取（★2.30 / ETF-FLOW-TOPIC P1）。 | 20 | 937 |
-| `data/etf_flow_store.py` | 宽基 ETF 份额专题 · 本地配置与来源回执（★2.30 / ETF-FLOW-TOPIC P1）。 | 13 | 95 |
+| `data/etf_flow_store.py` | 宽基 ETF 份额专题 · 本地配置与来源回执（★2.30 / ETF-FLOW-TOPIC P1）。 | 16 | 121 |
 | `data/feed_cells.py` | 交割单解析的**单元格 / 工作表工具层**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 12 | 208 |
 | `data/feed_fifo.py` | 交割单解析的**数据模型 + FIFO 配对引擎**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 7 | 218 |
 | `data/feed_months.py` | 交割单的**月份推断与资金链对账**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 3 | 63 |
@@ -169,7 +170,7 @@ verified: auto
 | `tests/ui_smoke/test_desk_routes.py` | — | 1 | 14 |
 | `tests/ui_smoke/test_download_resilience.py` | — | 5 | 254 |
 | `tests/ui_smoke/test_enrich_scheduler.py` | — | 1 | 21 |
-| `tests/ui_smoke/test_etf_flow_ui.py` | ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。 | 2 | 649 |
+| `tests/ui_smoke/test_etf_flow_ui.py` | ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。 | 2 | 728 |
 | `tests/ui_smoke/test_etf_p2.py` | ETF-LOF P2 冒烟（★2.42）：回测/参数研究统一读口 + 基准映射接线。 | 7 | 205 |
 | `tests/ui_smoke/test_hithink_settings_ui.py` | 设置页 · 同花顺金融数据 API Key 配置入口 UI 冒烟（★2.48）。 | 1 | 87 |
 | `tests/ui_smoke/test_hub_context.py` | — | 3 | 51 |
@@ -205,9 +206,10 @@ verified: auto
 | `tests/unit/test_etf_action_audit.py` | — | 3 | 38 |
 | `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
 | `tests/unit/test_etf_benchmarks.py` | ETF/LOF → 跟踪指数基准映射单测（★2.42 / ETF-LOF P2）。 | 1 | 37 |
-| `tests/unit/test_etf_cost_metrics.py` | 成本跟踪纯计算单测（★2.53 / ETF-COST-TRACKING P0-P1；全部离线合成数据）。 | 2 | 179 |
+| `tests/unit/test_etf_cost_metrics.py` | 成本跟踪纯计算单测（★2.53 / ETF-COST-TRACKING P0-P1；全部离线合成数据）。 | 2 | 259 |
 | `tests/unit/test_etf_feed.py` | — | 3 | 311 |
-| `tests/unit/test_etf_flow_metrics.py` | ETF-FLOW-TOPIC M1 纯逻辑单测：池/存储/指标/评分/概览/解析/刷新编排。 | 8 | 1023 |
+| `tests/unit/test_etf_flow_cost_service.py` | 成本跟踪数据服务 / 轮次覆盖存储单测（★2.53 / ETF-COST-TRACKING P2；离线合成数据）。 | 1 | 157 |
+| `tests/unit/test_etf_flow_metrics.py` | ETF-FLOW-TOPIC M1 纯逻辑单测：池/存储/指标/评分/概览/解析/刷新编排。 | 8 | 1024 |
 | `tests/unit/test_fund_roster.py` | — | 3 | 108 |
 | `tests/unit/test_fundamentals.py` | — | 2 | 77 |
 | `tests/unit/test_futures.py` | — | 7 | 182 |
@@ -248,6 +250,7 @@ verified: auto
 | `ui/dialogs/etf_flow_backfill.py` | 国家队跟踪 · 批量回补历史弹窗（★2.35 / ETF-FLOW-TOPIC §19 后续）。 | 3 | 373 |
 | `ui/dialogs/etf_flow_history.py` | 国家队跟踪 · 历史回看日历弹窗（★2.31 / ETF-FLOW-TOPIC §16，含 C 按需回补）。 | 2 | 263 |
 | `ui/dialogs/etf_flow_pool.py` | 宽基 ETF 份额专题 · 编辑 ETF 池弹窗（★2.30 / ETF-FLOW-TOPIC）。 | 2 | 166 |
+| `ui/dialogs/etf_flow_round_editor.py` | 成本跟踪 · 调整轮次边界弹窗（★2.53 / design/2.53-etf-cost-tracking ?dialog=boundary）。 | 2 | 552 |
 | `ui/dialogs/etf_flow_trend_groups.py` | 国家队跟踪 · 资金走势分组编辑弹窗（M2 ②）。 | 2 | 206 |
 | `ui/dialogs/fill_model_help.py` | 「成交模型怎么选？」用户教学弹窗 (v6.17 · §7-B5)。 | 1 | 139 |
 | `ui/dialogs/formula_overlay.py` | 行情页「公式叠加」编辑器（§7-B3 P4/P5 · v6.8 支持多副图）。 | 2 | 259 |
@@ -277,7 +280,7 @@ verified: auto
 | `ui/views/breadth_view.py` | 📊 M3「广度统计」—— 页面本体（§7-B1/B2 主案 STEP 5）。 | 1 | 330 |
 | `ui/views/dashboard.py` | — | 1 | 247 |
 | `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 1037 |
-| `ui/views/etf_flow.py` | 国家队跟踪（宽基 ETF 份额专题）· 页面（★2.30 / 按 design/2.30-etf-flow-ui 重设计）。 | 3 | 1471 |
+| `ui/views/etf_flow.py` | 国家队跟踪（宽基 ETF 份额专题）· 页面（★2.30 / 按 design/2.30-etf-flow-ui 重设计）。 | 4 | 2007 |
 | `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 131 |
 | `ui/views/index_detail.py` | 指数估值 · 指数详情页（★2.46 / INDEX-VALUATION S2）。 | 2 | 633 |
 | `ui/views/index_valuation.py` | 指数估值（★2.43 / INDEX-VALUATION）· 交易系统子分类主列表。 | 1 | 559 |
@@ -338,9 +341,10 @@ verified: auto
 | `ui/widgets/download_bar.py` | 主窗口底部的**下载状态条** (v1.43 · §7-B11) —— 后台下载时的唯一全局可见出口。 | 1 | 232 |
 | `ui/widgets/download_queue_panel.py` | 下载队列面板 (v1.43 · §7-B11) —— **主窗口内的浮层**，不是独立窗口。 | 4 | 338 |
 | `ui/widgets/draw_overlay.py` | 公式叠层的**唯一渲染器**（§7-B3 B③ · P3）。 | 4 | 239 |
+| `ui/widgets/etf_cost_parts.py` | 国家队跟踪 · 成本跟踪页组件（★2.53 / design/2.53-etf-cost-tracking）。 | 18 | 1238 |
 | `ui/widgets/etf_flow_m2.py` | 国家队跟踪 M2 组件：摘要卡 / 双向强度条 / 归一化份额折线图 / 可点选图例。 | 7 | 432 |
-| `ui/widgets/etf_flow_parts.py` | 宽基 ETF 份额专题 · 视觉组件与 token 化 QSS（★2.30 / ETF-FLOW-TOPIC + THEME-DARK T0）。 | 13 | 482 |
-| `ui/widgets/etf_flow_specs.py` | 宽基 ETF 份额专题 · 视图规格注册表（★2.30 / ETF-FLOW-TOPIC P0；M2 2.36）。 | 5 | 41 |
+| `ui/widgets/etf_flow_parts.py` | 宽基 ETF 份额专题 · 视觉组件与 token 化 QSS（★2.30 / ETF-FLOW-TOPIC + THEME-DARK T0）。 | 13 | 553 |
+| `ui/widgets/etf_flow_specs.py` | 宽基 ETF 份额专题 · 视图规格注册表（★2.30 / ETF-FLOW-TOPIC P0；M2 2.36）。 | 5 | 43 |
 | `ui/widgets/etf_flow_table.py` | 宽基 ETF 份额专题 · 专业明细表（QTableView + QAbstractTableModel + Delegate）。 | 9 | 566 |
 | `ui/widgets/formula_hub_panel.py` | ƒ 函数总库的**统一浮窗**（★1.61 / §7-B16 · H7「用户实测后重做」）。 | 2 | 160 |
 | `ui/widgets/function_segments.py` | ① 多函数段编辑器 (阶段A) —— 把单段粘贴升级为「多段共享变量池」。 | 1 | 156 |
@@ -419,4 +423,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 405 个 .py 文件。
+> 共 409 个 .py 文件。

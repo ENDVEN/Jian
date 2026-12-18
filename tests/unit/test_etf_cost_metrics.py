@@ -6,7 +6,8 @@ import unittest
 import pandas as pd
 
 from core.etf_cost_metrics import (
-    COST_ROUND_RULES, compute_exit_behavior, compute_round_cost,
+    COST_ROUND_RULES, apply_cost_confidence, apply_round_overrides,
+    compute_exit_behavior, compute_round_cost,
     detect_pool_rounds, exit_position_vs_history, pool_daily_flow,
     prepare_etf_flow_frame,
 )
@@ -185,6 +186,88 @@ class EtfCostMetricsTest(unittest.TestCase):
         pos2 = exit_position_vs_history(0.25, beh)
         self.assertEqual(pos2["zone"], "已高于历史出金中位")
         self.assertEqual(pos2["percentile"], 100.0)
+
+    def _conf_frame(self, codes_indexes, explicit_day=20, days=25):
+        dates = _dates(days)
+        rows = []
+        for code, idx in codes_indexes:
+            for i, d in enumerate(dates):
+                amt = 10.0e8
+                net = 0.0
+                if i == explicit_day:
+                    amt = 25.0e8
+                    net = 10.0  # 亿元 → f=0.40、v≈2.5
+                rows.append({
+                    "date": d, "code": code, "index": idx, "name": code,
+                    "net_sub_yi": net, "nav_used": 2.0, "amount": amt,
+                    "split_day": False, "nav_fallback": False,
+                    "vwap_fallback": False, "aum_yi": 20.0,
+                })
+        return pd.DataFrame(rows)
+
+    def test_local_evidence_and_share_only_not_swallowed(self):
+        # 池内只有 1 只 ETF 且只有它局部大买：不能被池中性吞掉
+        df = self._conf_frame([("510300", "沪深300")])
+        conf_df = apply_cost_confidence(df)
+        out = conf_df.loc[conf_df["date"] == _dates(25)[20]].iloc[0]
+        self.assertEqual(out["conf_label"], "局部异动")
+        self.assertEqual(out["conf_kind"], "local")
+        self.assertGreaterEqual(float(out["conf"]), 0.70)
+        self.assertLessEqual(float(out["conf"]), 0.80 + 1e-6)   # 局部封顶
+        self.assertFalse(bool(out["conf_group_res"]))
+        self.assertFalse(bool(out["conf_pool_res"]))
+        # share_only（份额大增但未放量）只进观察，不进核心
+        dates = _dates(24)
+        base = pd.DataFrame({
+            "date": dates, "code": "510300", "index": "沪深300", "name": "A",
+            "net_sub_yi": 0.0, "nav_used": 2.0, "amount": 10.0e8,
+            "split_day": False, "nav_fallback": False, "vwap_fallback": False,
+            "aum_yi": 20.0,
+        })
+        sp = pd.DataFrame([{
+            "date": _dates(25)[-1], "code": "510300", "index": "沪深300",
+            "name": "A", "net_sub_yi": 15.0, "nav_used": 2.5,
+            "amount": 10.0e8, "split_day": False, "nav_fallback": False,
+            "vwap_fallback": False, "aum_yi": 20.0,
+        }])
+        got = apply_cost_confidence(pd.concat([base, sp], ignore_index=True))
+        last = got.iloc[-1]
+        self.assertEqual(last["conf_label"], "份额异动待确认")
+        self.assertEqual(last["conf_kind"], "low")
+        self.assertLess(float(last["conf"]), 0.70)
+        # 拆分日 quality=0 → conf=0（不把异常事件算成核心）
+        fd = self._conf_frame([("510310", "沪深300")])
+        fd.loc[fd["date"] == _dates(25)[20], "split_day"] = True
+        fd2 = apply_cost_confidence(fd)
+        self.assertAlmostEqual(float(fd2.loc[fd2["date"] == _dates(25)[20], "conf"].iloc[0]), 0.0)
+
+    def test_group_pool_resonance_boost_and_overrides(self):
+        # 同组 2 只 + 另一组 1 只同日局部明确 → 组内/全池共振加成
+        df = self._conf_frame([
+            ("510300", "沪深300"), ("510310", "沪深300"), ("159915", "创业板指"),
+        ])
+        out = apply_cost_confidence(df)
+        day20 = out[out["date"] == _dates(25)[20]]
+        first = day20.loc[day20["code"] == "510300"].iloc[0]
+        self.assertTrue(bool(first["conf_group_res"]))
+        self.assertTrue(bool(first["conf_pool_res"]))
+        self.assertEqual(first["conf_label"], "全池确认")
+        self.assertGreater(float(first["conf"]), 0.85)
+        # 手动覆盖：改第 2 轮起点/终点，同步前一轮终点；非法倒序忽略
+        rounds = [
+            {"index": 1, "start": "2025-01-01", "end": "2025-02-01", "completed": True},
+            {"index": 2, "start": "2025-02-01", "end": "2025-03-01", "completed": False},
+        ]
+        got = apply_round_overrides(rounds, [{"round_index": 2, "start": "2025-01-15",
+                                              "end": "2025-02-25"}])
+        self.assertEqual(got[0]["end"], "2025-01-15")
+        self.assertEqual(got[1]["start"], "2025-01-15")
+        self.assertEqual(got[1]["end"], "2025-02-25")
+        self.assertTrue(got[0]["manual"])
+        bad = apply_round_overrides(rounds, [{"round_index": 2, "start": "2025-04-01",
+                                              "end": "2025-03-01"}])
+        self.assertEqual(bad[1]["start"], "2025-02-01")
+        self.assertFalse(bad[1].get("manual", False))
 
 
 if __name__ == "__main__":

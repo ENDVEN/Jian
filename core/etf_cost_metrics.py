@@ -17,8 +17,9 @@ import numpy as np
 import pandas as pd
 
 __all__ = [
-    "COST_ROUND_RULES", "COST_RULES_VERSION",
-    "prepare_etf_flow_frame", "pool_daily_flow", "detect_pool_rounds",
+    "COST_ROUND_RULES", "COST_CONFIDENCE_RULES", "COST_RULES_VERSION",
+    "prepare_etf_flow_frame", "pool_daily_flow", "apply_cost_confidence",
+    "detect_pool_rounds", "apply_round_overrides",
     "compute_round_cost", "compute_exit_behavior",
     "exit_position_vs_history",
 ]
@@ -31,6 +32,21 @@ COST_ROUND_RULES: dict = {
     "scale_min_periods": 60,
     "close_ratio": 0.30,           # 出货回撤 ≥ 本轮累计净流入 30% 才关闭轮次
     "min_round_days": 20,          # 轮次最短交易日数（防极短噪声）
+}
+COST_CONFIDENCE_RULES: dict = {
+    "version": "etf_cost_confidence_v1",
+    "vol_window": 20,
+    "min_vol_days": 5,
+    "local_explicit_v": 1.8,
+    "local_explicit_f": 0.15,
+    "local_watch_v": 1.3,
+    "local_watch_f": 0.10,
+    "share_only_f": 0.30,
+    "local_conf_cap": 0.80,        # 单只局部明确即使不共振也计入，但置信度封顶
+    "group_boost": 0.08,
+    "pool_boost": 0.10,
+    "core_conf_min": 0.70,         # 核心成本只取 high-conf 日
+    "wide_conf_min": 0.25,         # 宽区间包含疑似/观察日
 }
 
 
@@ -171,6 +187,188 @@ def pool_daily_flow(etf_df) -> pd.DataFrame:
     if len(out):
         out["cum_yi"] = out["net_sub_yi"].fillna(0.0).cumsum()
     return out
+
+
+def apply_cost_confidence(etf_df, pool_daily=None, rules: dict | None = None) -> pd.DataFrame:
+    """单 ETF 局部证据 → 指数组/全池共振 → 成本归因置信度（Promax 分层）。
+
+    在已规整日表上追加：`conf`(0–1)、`conf_base`、`conf_label`、`conf_kind`
+    (`strong/group/local/low`)、`conf_group_res`、`conf_pool_res`、`conf_quality`。
+    关键原则：**池评分只做共振背景，不做唯一硬门控**；单只 ETF 局部明确即使全池不共振
+    也计入成本，但置信度封顶 `local_conf_cap`（默认 0.80），标签「局部异动」；
+    `share_only`（份额大增但未放量）只进观察/宽区间，不进核心成本；缺失/拆分日不伪造。
+    """
+    if etf_df is None or len(etf_df) == 0:
+        return pd.DataFrame()
+    rule = dict(COST_CONFIDENCE_RULES)
+    if isinstance(rules, dict):
+        for k in rule:
+            if k in rules and rules.get(k) is not None:
+                rule[k] = rules[k]
+    df = pd.DataFrame(etf_df).copy()
+    df["date"] = df["date"].map(_date_str)
+    required = {"code", "date", "net_sub_yi"}
+    if not required.issubset(df.columns):
+        return df
+    df["net_sub_yi"] = _num(df["net_sub_yi"])
+    amount_yuan = _num(df["amount"]) if "amount" in df.columns else pd.Series(np.nan, index=df.index)
+    df["_amount_yi"] = amount_yuan / 1e8
+    nav_used = _num(df["nav_used"]) if "nav_used" in df.columns else pd.Series(np.nan, index=df.index)
+    df["_nav_used"] = nav_used
+    df["_price_ret"] = nav_used.groupby(df["code"].astype(str)).pct_change() \
+        if "code" in df.columns else np.nan
+
+    # ---- Layer 1：单 ETF 局部特征（按自身历史，不看池评分） ----
+    v_col = np.full(len(df), np.nan, dtype=float)
+    f_col = np.full(len(df), np.nan, dtype=float)
+    p_col = np.ones(len(df), dtype=float)
+    c_col = np.full(len(df), 0.5, dtype=float)
+    df["_idx_pos"] = np.arange(len(df))
+    for code, idxs in df.groupby("code", sort=False).groups.items():
+        idx_list = list(idxs)
+        g = df.loc[idx_list].sort_values("date")
+        pos_idx = g.index.to_numpy()
+        amt = _num(g["amount"]) / 1e8
+        win = max(1, int(rule["vol_window"]))
+        min_days = max(1, min(win, int(rule["min_vol_days"])))
+        avg_amt = amt.rolling(win, min_periods=min_days).mean()
+        v = amt / avg_amt.where(avg_amt > 0)
+        f = _num(g["net_sub_yi"]) / amt.where(amt > 0)
+        net_sub = _num(g["net_sub_yi"])
+        p = net_sub.gt(0).rolling(5, min_periods=1).mean()
+        ret = _num(g["nav_used"]).pct_change() if "nav_used" in g.columns else pd.Series(np.nan, index=g.index)
+        c = pd.Series(np.where(
+            (net_sub > 0) & (ret <= 0), 1.0,
+            np.where((net_sub < 0) & (ret >= 0), 1.0, 0.5)), index=g.index)
+        # 映射回原行索引位置
+        df.loc[pos_idx, "_v"] = v.to_numpy(dtype=float)
+        df.loc[pos_idx, "_f"] = f.to_numpy(dtype=float)
+        df.loc[pos_idx, "_p"] = p.to_numpy(dtype=float)
+        df.loc[pos_idx, "_c"] = c.to_numpy(dtype=float)
+
+    v_s = _num(df["_v"])
+    f_s = _num(df["_f"])
+    p_s = _num(df["_p"]).fillna(1.0)
+    c_s = _num(df["_c"]).fillna(0.5)
+    net_s = _num(df["net_sub_yi"])
+    abs_f = f_s.abs()
+    active = net_s.notna() & (net_s != 0)
+    direction = np.where(net_s > 0, 1.0, np.where(net_s < 0, -1.0, 0.0))
+    direction = pd.Series(direction, index=df.index)
+    # 数据质量：拆分日不参与；NAV/VWAP fallback 降权；缺量价数据降权
+    quality = pd.Series(1.0, index=df.index)
+    if "split_day" in df.columns:
+        quality = quality.where(~df["split_day"].astype(bool), 0.0)
+    if "nav_fallback" in df.columns:
+        quality = quality.where(~df["nav_fallback"].astype(bool), quality * 0.70)
+    if "vwap_fallback" in df.columns:
+        quality = quality.where(~df["vwap_fallback"].astype(bool), quality * 0.90)
+    quality = quality.where(v_s.notna() & f_s.notna(), quality * 0.60).fillna(1.0)
+
+    # 局部状态与基础置信度（不共振封顶 ≤ local_conf_cap）
+    share_only = active & (abs_f >= float(rule["share_only_f"])) & (
+        (v_s < float(rule["local_watch_v"])) | v_s.isna())
+    local_explicit = active & (
+        ((v_s >= float(rule["local_explicit_v"])) & (abs_f >= float(rule["local_explicit_f"])))
+        | ((v_s >= 2.5) & (abs_f >= 0.10)))
+    local_watch = active & (~local_explicit) & (~share_only) & (
+        v_s >= float(rule["local_watch_v"])) & (abs_f >= float(rule["local_watch_f"]))
+    cap = float(rule["local_conf_cap"])
+    conf_base = pd.Series(0.0, index=df.index)
+    # 局部明确：0.72~0.80；局部疑似：0.40~0.65；份额异动：0.25~0.45；常规：≤0.30
+    ex_val = (0.72 + 0.06 * ((v_s.clip(upper=3.0) - 1.8) / 1.2).clip(0, 1)
+              + 0.04 * (abs_f / 0.30).clip(0, 1)).clip(upper=cap)
+    wa_val = (0.40 + 0.10 * ((v_s.clip(lower=1.3, upper=1.8) - 1.3) / 0.5).clip(0, 1)
+              + 0.10 * (abs_f / 0.25).clip(0, 1)).clip(upper=0.65)
+    sh_val = (0.25 + 0.15 * (abs_f / 0.50).clip(0, 1)).clip(upper=0.45)
+    norm_val = (0.12 + 0.12 * (abs_f / 0.10).clip(0, 1)
+                + 0.04 * ((v_s.fillna(0).clip(lower=1.0, upper=1.3) - 1.0) / 0.3)).clip(upper=0.30)
+    conf_base = conf_base.mask(share_only, sh_val)
+    conf_base = conf_base.mask(local_watch, wa_val)
+    conf_base = conf_base.mask(local_explicit, ex_val)
+    conf_base = conf_base.mask(active & ~share_only & ~local_watch & ~local_explicit, norm_val)
+    conf_base = conf_base.where(active, 0.0).clip(lower=0.0, upper=cap)
+
+    # ---- Layer 2：指数组 / 全池共振（同向参与；向量化聚合，避免逐日逐组 Python 循环） ----
+    # 注：`pool_daily` 参数保留供上层显式传入，但共振广度直接由同批次行聚合更一致、更快。
+    _ = pool_daily
+    df["_dir"] = direction
+    df["_valid_flow"] = df["net_sub_yi"].notna().astype(float)
+    df["_qual_ev"] = (
+        (df["_dir"] != 0) & (v_s.fillna(0) >= 1.2) & (abs_f.fillna(0) >= 0.08)
+    ).astype(float)
+    group_res = pd.Series(False, index=df.index)
+    if "index" in df.columns and len(df):
+        gagg = df.groupby(["date", "index", "_dir"], sort=False).agg(
+            ev_n=("_qual_ev", "sum"), total_n=("_valid_flow", "sum")).reset_index()
+        gagg["_res"] = (
+            (gagg["_dir"] != 0)
+            & ((gagg["ev_n"] >= 2)
+               | ((gagg["total_n"] >= 2)
+                  & ((gagg["ev_n"] / gagg["total_n"].where(gagg["total_n"] > 0)) >= 0.5)))
+        )
+        gmp = gagg.set_index(["date", "index", "_dir"])["_res"]
+        gidx = pd.MultiIndex.from_arrays([df["date"], df["index"], df["_dir"]])
+        group_res = pd.Series(gidx.map(gmp), index=df.index).fillna(False).astype(bool)
+    pool_res = pd.Series(False, index=df.index)
+    if len(df):
+        sagg = df.groupby(["date", "_dir"], sort=False)["_valid_flow"].sum().rename("n_same")
+        ev_df = df.loc[df["_qual_ev"] > 0]
+        if len(ev_df) and "index" in df.columns:
+            grp = ev_df.groupby(["date", "_dir"], sort=False)["index"].nunique().rename("n_grp")
+            sagg = sagg.to_frame().join(grp, how="left").fillna({"n_grp": 0})
+        else:
+            sagg = sagg.to_frame()
+            sagg["n_grp"] = 0.0
+        sagg["_res"] = (
+            (sagg.index.get_level_values("_dir") != 0)
+            & (sagg["n_same"] >= 3) & (sagg["n_grp"] >= 2)
+        )
+        smp = sagg["_res"]
+        sidx = pd.MultiIndex.from_arrays([df["date"], df["_dir"]])
+        pool_res = pd.Series(sidx.map(smp), index=df.index).fillna(False).astype(bool)
+
+    # ---- Layer 3：合成置信度、标签、方向/共振 flags ----
+    conf = conf_base * quality
+    labels = pd.Series("低置信", index=df.index)
+    kinds = pd.Series("low", index=df.index)
+    labels = labels.mask(local_explicit | local_watch, "局部异动")
+    kinds = kinds.mask(local_explicit | local_watch, "local")
+    conf = conf.mask(local_explicit | local_watch, (conf + 0.0))
+    # 共振加成只给非 share_only 的正/负向证据；share_only 保持 observation
+    boost_group = pd.Series(0.0, index=df.index)
+    boost_group = boost_group.mask(group_res & ~share_only & (conf_base >= 0.40), float(rule["group_boost"]))
+    boost_pool = pd.Series(0.0, index=df.index)
+    boost_pool = boost_pool.mask(pool_res & ~share_only & (conf_base >= 0.40), float(rule["pool_boost"]))
+    conf = (conf + boost_group + boost_pool).clip(lower=0.0, upper=1.0)
+    # 标签：全池确认 / 组内确认 / 局部异动 / 份额异动待确认 / 低置信
+    group_tag = group_res & ~share_only & (conf_base >= 0.40)
+    pool_tag = pool_res & ~share_only & (conf_base >= 0.40)
+    labels = labels.mask(group_tag, "组内确认")
+    kinds = kinds.mask(group_tag, "group")
+    labels = labels.mask(pool_tag, "全池确认")
+    kinds = kinds.mask(pool_tag, "strong")
+    labels = labels.mask(share_only, "份额异动待确认")
+    kinds = kinds.mask(share_only, "low")
+    labels = labels.mask(active & ~share_only & ~local_explicit & ~local_watch & ~group_tag & ~pool_tag, "低置信")
+    # 质量太低/conf 过低的非局部事件压回低置信
+    weak = conf < 0.25
+    labels = labels.mask(weak, "低置信")
+    kinds = kinds.mask(weak, "low")
+
+    df["conf"] = conf.round(4)
+    df["conf_base"] = conf_base.round(4)
+    df["conf_label"] = labels
+    df["conf_kind"] = kinds
+    df["conf_group_res"] = group_res.astype(bool)
+    df["conf_pool_res"] = pool_res.astype(bool)
+    df["conf_quality"] = quality.round(3)
+    df["conf_v"] = v_s.round(4)
+    df["conf_f"] = f_s.round(4)
+    df["conf_dir"] = direction
+    return df.drop(columns=["_amount_yi", "_nav_used", "_price_ret", "_idx_pos", "_v",
+                            "_f", "_p", "_c", "_dir", "_valid_flow", "_qual_ev"],
+                   errors="ignore")
 
 
 def _pool_scale(aum: pd.Series, window: int, min_periods: int) -> pd.Series:
@@ -323,19 +521,22 @@ def detect_pool_rounds(pool_daily, rules: dict | None = None) -> dict:
             j += 1
         if not closed:
             last_i = len(dates) - 1
+            cur_val = float(cum[last_i])
+            peak_val = max(run_peak_val, cur_val)
+            peak_date = dates[run_peak_i] if run_peak_i is not None else dates[last_i]
             rounds.append({
                 "start": dates[start_i],
                 "end": dates[last_i],
-                "peak": dates[run_peak_i] if run_peak_i is not None else "",
+                "peak": peak_date,
                 "completed": False,
                 "status": "active",
-                "accum_yi": round(run_peak_val - start_val, 4),
+                "accum_yi": round(peak_val - start_val, 4),
                 "dist_yi": 0.0,
                 "close_ratio_actual": None,
                 "duration_days": int(last_i - start_i),
                 "start_value": round(start_val, 4),
-                "peak_value": round(run_peak_val, 4),
-                "end_value": round(float(cum[last_i]), 4),
+                "peak_value": round(peak_val, 4),
+                "end_value": round(cur_val, 4),
             })
             break
     if not rounds and dates:
@@ -350,6 +551,41 @@ def detect_pool_rounds(pool_daily, rules: dict | None = None) -> dict:
         })
     for n, rec in enumerate(rounds, start=1):
         rec["index"] = n
+    # 轮次边界置信度（透明分解：流量强度 / 广度 / 参与度 / 数据质量；无字段时用保守默认）
+    n_groups_v = _num(df["n_groups"]) if "n_groups" in df.columns else None
+    n_pos_v = _num(df["n_pos"]) if "n_pos" in df.columns else None
+    n_neg_v = _num(df["n_neg"]) if "n_neg" in df.columns else None
+    n_valid_v = _num(df["n_valid"]) if "n_valid" in df.columns else None
+    for rec in rounds:
+        r_start, r_end = str(rec.get("start") or ""), str(rec.get("end") or "")
+        rsub = df.loc[(df["date"] >= r_start) & (df["date"] <= r_end)] if len(df) else df
+        thr_vals = scale_series.loc[rsub.index] if len(rsub) else pd.Series(dtype=float)
+        thr_ref = float(thr_vals.mean()) * pct / 100.0 if len(thr_vals) else 0.0
+        amp = float(rec.get("accum_yi") or 0.0) + float(rec.get("dist_yi") or 0.0)
+        strength = min(1.0, amp / max(thr_ref * 8.0, 1.0)) if thr_ref > 0 else 0.5
+        if n_groups_v is not None and len(rsub):
+            g_avg = float(n_groups_v.loc[rsub.index].mean())
+        else:
+            g_avg = 2.0
+        breadth = min(1.0, max(0.0, g_avg / 4.0))
+        if n_pos_v is not None and n_valid_v is not None and len(rsub):
+            nv = n_valid_v.loc[rsub.index].replace(0, np.nan)
+            part = float((n_pos_v.loc[rsub.index] / nv).clip(lower=0, upper=1).mean())
+        else:
+            part = 0.5
+        if not (part == part) or part < 0:
+            part = 0.5
+        quality = 0.90 if (n_valid_v is not None and len(rsub)
+                           and float(n_valid_v.loc[rsub.index].mean()) > 0) else 0.50
+        factors = {
+            "flow_strength": round(strength, 3),
+            "breadth": round(breadth, 3),
+            "participation": round(part, 3),
+            "data_quality": round(quality, 3),
+        }
+        conf_val = 100.0 * (0.40 * strength + 0.25 * breadth + 0.20 * part + 0.15 * quality)
+        rec["boundary_confidence"] = int(max(0, min(100, round(conf_val))))
+        rec["boundary_factors"] = factors
     return {
         "rule_version": rule["version"],
         "rules": rule,
@@ -357,6 +593,63 @@ def detect_pool_rounds(pool_daily, rules: dict | None = None) -> dict:
         "latest_date": dates[-1] if dates else "",
         "rounds": rounds,
     }
+
+
+def apply_round_overrides(rounds, overrides) -> list[dict]:
+    """把手动轮次边界覆盖应用到自动分段结果（纯函数，不 IO）。
+
+    overrides 支持 list[dict] 或 {轮次号: {...}}；每项可含 `round_index`（或 `index`）、
+    `start`、`end`；边界非法/越界/顺序倒置时忽略该项；返回新列表（不修改入参）。
+    """
+    out = [dict(r) for r in (rounds or []) if isinstance(r, dict)]
+    if not out or not overrides:
+        return out
+    items = []
+    if isinstance(overrides, dict):
+        for k, v in overrides.items():
+            if isinstance(v, dict):
+                it = dict(v)
+                it.setdefault("round_index", k)
+                items.append(it)
+    else:
+        items = [dict(x) for x in overrides if isinstance(x, dict)]
+    by_idx = {int(r.get("index") or 0): r for r in out if r.get("index") is not None}
+    prev_end_limit = {}
+    # 先复制边界用于校验
+    for it in items:
+        try:
+            idx = int(it.get("round_index", it.get("index")))
+        except (TypeError, ValueError):
+            continue
+        target = by_idx.get(idx)
+        if target is None:
+            continue
+        old_start = str(target.get("start") or "")[:10]
+        old_end = str(target.get("end") or "")[:10]
+        new_start = str(it.get("start") or "")[:10] or old_start
+        new_end = str(it.get("end") or "")[:10] or old_end
+        if not new_start or not new_end or new_start > new_end:
+            continue
+        # 与前一轮/后一轮保持不交叠
+        prev = by_idx.get(idx - 1)
+        nxt = by_idx.get(idx + 1)
+        if prev is not None and str(prev.get("start") or "")[:10] > new_start:
+            continue
+        if nxt is not None and (new_end > str(nxt.get("end") or "")[:10]
+                                or new_start > str(nxt.get("start") or "")[:10]):
+            continue
+        if prev is not None and new_start < str(prev.get("start") or "")[:10]:
+            continue
+        target["start"] = new_start
+        target["end"] = new_end
+        target["manual"] = True
+        if prev is not None:
+            prev["end"] = new_start
+            prev["manual"] = True
+        if nxt is not None:
+            nxt["start"] = new_end
+            nxt["manual"] = True
+    return out
 
 
 def _slice_round(sub: pd.DataFrame, start: str, end: str) -> pd.DataFrame:
@@ -450,6 +743,46 @@ def _round_metrics_for_slice(
             out["pnl_vwap_yi"] = round(cur_val - net_vw, 4)
             out["cost_dev_vwap"] = (round((cur_val - net_vw) / net_vw, 6)
                                     if net_vw > 0 else None)
+
+    # 归因置信度（若上层已附 apply_cost_confidence 列；否则保持 None/低置信占位）
+    out["conf_score"] = None
+    out["conf_label"] = "低置信"
+    out["conf_kind"] = "low"
+    out["conf_factors"] = {"local": None, "group": None, "pool": None, "quality": None}
+    if "conf" in valid.columns:
+        w = valid["net_sub_yi"].abs().astype(float)
+        w = w.where(w > 0, 0.0)
+        total_w = float(w.sum())
+        if total_w > 0:
+            cf = _num(valid["conf"]).fillna(0.0)
+            out["conf_score"] = int(max(0, min(100, round(float((cf * w).sum() / total_w) * 100.0))))
+            base = _num(valid["conf_base"]) if "conf_base" in valid.columns else cf
+            gr = valid["conf_group_res"].astype(float) if "conf_group_res" in valid.columns else pd.Series(0.0, index=valid.index)
+            pr = valid["conf_pool_res"].astype(float) if "conf_pool_res" in valid.columns else pd.Series(0.0, index=valid.index)
+            qu = _num(valid["conf_quality"]).fillna(1.0) if "conf_quality" in valid.columns else pd.Series(1.0, index=valid.index)
+            out["conf_factors"] = {
+                "local": int(max(0, min(100, round(float((base.fillna(0) * w).sum() / total_w) * 100.0)))),
+                "group": int(max(0, min(100, round(float((gr * w).sum() / total_w) * 100.0)))),
+                "pool": int(max(0, min(100, round(float((pr * w).sum() / total_w) * 100.0)))),
+                "quality": int(max(0, min(100, round(float((qu * w).sum() / total_w) * 100.0)))),
+            }
+            labels = valid["conf_label"] if "conf_label" in valid.columns else pd.Series("低置信", index=valid.index)
+            kinds = valid["conf_kind"] if "conf_kind" in valid.columns else pd.Series("low", index=valid.index)
+            w_by_label: dict[str, float] = {}
+            for lbl, wt, cfv in zip(labels.fillna("低置信"), w, cf):
+                if float(wt) <= 0 or float(cfv) <= 0:
+                    continue
+                key = str(lbl)
+                w_by_label[key] = w_by_label.get(key, 0.0) + float(wt)
+            if w_by_label:
+                best = max(w_by_label.items(), key=lambda kv: kv[1])[0]
+                out["conf_label"] = best
+                kmap = {"全池确认": "strong", "组内确认": "group",
+                        "局部异动": "local", "份额异动待确认": "low", "低置信": "low"}
+                out["conf_kind"] = kmap.get(best, "low")
+            if "conf_score" in out and out["conf_score"] is not None and out["conf_score"] < 25:
+                out["conf_label"] = "低置信"
+                out["conf_kind"] = "low"
     return out
 
 
@@ -540,12 +873,47 @@ def compute_round_cost(etf_df, round_rec: dict, *, as_of: str | None = None) -> 
                 if ok.any() and float(w[ok].sum()) > 0:
                     cost_vwap = float((w[ok] * vw[ok]).sum() / w[ok].sum())
             first = csub.iloc[0]
+            # ---- 核心成本（高置信正流入日；缺 conf 时退回全部正流入）与宽区间 ----
+            core_nav = core_vwap = None
+            range_low = range_high = None
+            if len(pos):
+                pw = _num(pos["net_sub_yi"])
+                good_w = pw.notna() & (pw > 0)
+                if "conf" in pos.columns:
+                    pcf = _num(pos["conf"]).fillna(0.0)
+                else:
+                    pcf = pd.Series(1.0, index=pos.index)
+                core_mask = good_w & (pcf >= float(COST_CONFIDENCE_RULES["core_conf_min"]))
+                if not core_mask.any():
+                    core_mask = good_w
+                cw = pw[core_mask] * pcf[core_mask].where(pcf[core_mask] > 0, 1.0)
+                if "nav_used" in pos.columns:
+                    nv = _num(pos["nav_used"])
+                    ok = core_mask & nv.notna() & (nv > 0)
+                    if ok.any() and float(cw[ok].sum()) > 0:
+                        core_nav = float((cw[ok] * nv[ok]).sum() / cw[ok].sum())
+                if "vwap" in pos.columns:
+                    vw = _num(pos["vwap"])
+                    ok = core_mask & vw.notna() & (vw > 0)
+                    if ok.any() and float(cw[ok].sum()) > 0:
+                        core_vwap = float((cw[ok] * vw[ok]).sum() / cw[ok].sum())
+                if "nav_used" in pos.columns:
+                    nv = _num(pos["nav_used"])
+                    ok = good_w & nv.notna() & (nv > 0)
+                    rw = (pw[ok] * pcf[ok].where(pcf[ok] > 0, 1.0)).to_numpy(dtype=float)
+                    rv = nv[ok].to_numpy(dtype=float)
+                    range_low = _weighted_quantile(rv, rw, 0.25)
+                    range_high = _weighted_quantile(rv, rw, 0.75)
             cmet.update({
                 "code": code,
                 "name": str(first.get("name") or code),
                 "index_name": str(first.get("index") or ""),
                 "cost_nav": round(cost_nav, 4) if cost_nav is not None else None,
                 "cost_vwap": round(cost_vwap, 4) if cost_vwap is not None else None,
+                "cost_nav_core": round(core_nav, 4) if core_nav is not None else None,
+                "cost_vwap_core": round(core_vwap, 4) if core_vwap is not None else None,
+                "range_low": round(range_low, 4) if range_low is not None else None,
+                "range_high": round(range_high, 4) if range_high is not None else None,
                 "latest_nav": round(float(nav_latest[code]), 4) if code in nav_latest else None,
                 "latest_vwap": round(float(vwap_latest[code]), 4) if code in vwap_latest else None,
                 "active": bool(float(pos["net_sub_yi"].sum()) > 0) if len(pos) else False,
@@ -581,6 +949,32 @@ def _quantile(values: list[float], q: float) -> float | None:
         return vals[lo]
     frac = pos - lo
     return vals[lo] * (1.0 - frac) + vals[hi] * frac
+
+
+def _weighted_quantile(values, weights, q: float) -> float | None:
+    pairs = sorted(
+        (float(v), float(w)) for v, w in zip(values, weights)
+        if v is not None and w is not None and math.isfinite(float(v))
+        and math.isfinite(float(w)) and float(w) > 0)
+    if not pairs:
+        return None
+    if len(pairs) == 1:
+        return pairs[0][0]
+    total = sum(w for _v, w in pairs)
+    if total <= 0:
+        return None
+    target = max(0.0, min(1.0, float(q))) * total
+    accum = 0.0
+    for i, (v, w) in enumerate(pairs):
+        if accum + w >= target:
+            if i == 0 or target <= accum:
+                return v
+            prev_v = pairs[i - 1][0]
+            prev_accum = accum
+            frac = (target - prev_accum) / w if w > 0 else 0.0
+            return prev_v * (1.0 - frac) + v * frac
+        accum += w
+    return pairs[-1][0]
 
 
 def compute_exit_behavior(completed_rounds, etf_df) -> dict:

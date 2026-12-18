@@ -41,6 +41,8 @@ class PanelSpec:
 VIEW_SPECS = (
     ViewSpec("overview", "概览", "overview", True, "评分 + 四指标 + 双榜 + 快照"),
     ViewSpec("trend", "资金走势", "trend", True, "归一化份额分组折线（分组可编辑）"),
+    ViewSpec("cost", "成本跟踪", "cost", True,
+             "全池统一波次轮次 · 成本/浮盈亏/出金行为（只读）"),
     ViewSpec("structure", "资金结构", "structure", True, "20日全景/净申赎/成交额"),
     ViewSpec("detail", "成分明细", "detail", True, "只读明细（核心/扩展/用户分组）"),
     ViewSpec("source", "数据来源", "source", True, "来源回执/口径说明"),

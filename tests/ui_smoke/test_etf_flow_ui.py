@@ -124,7 +124,7 @@ class TestEtfFlowUI(unittest.TestCase):
     def test_etf_flow_view_renders_overview_detail_source(self):
         view = EtfFlowView(None)
         self.assertEqual([view.tabs.tabText(i) for i in range(view.tabs.count())],
-                         ["概览", "资金走势", "资金结构", "成分明细", "数据来源"])
+                         ["概览", "资金走势", "成本跟踪", "资金结构", "成分明细", "数据来源"])
         self.assertTrue(view._overview.get("ok"))
         self.assertEqual(view._overview.get("target_date"), "2026-11-30")
         # 仪表分数在环内，标题外置；不再把标签画进圆环
@@ -386,7 +386,8 @@ class TestEtfFlowUI(unittest.TestCase):
 
     def test_m2_trend_and_structure_tabs(self):
         view = EtfFlowView(None)
-        self.assertEqual(view._tab_index["structure"], 2)
+        self.assertEqual(view._tab_index["cost"], 2)
+        self.assertEqual(view._tab_index["structure"], 3)
         self.assertTrue(view._structure.get("ok"))
         self.assertTrue(view._trend.get("ok"))
         # ③ 资金结构：摘要卡 + 20 行逐日表 + 最新在上
@@ -694,6 +695,88 @@ class TestEtfFlowUI(unittest.TestCase):
         self.assertEqual(len(pool), 24)
         self.assertEqual(pool[0]["name"], "沪深300ETF-改名")
         dlg.deleteLater()
+
+    def test_cost_tab_readonly_rounds_members_and_boundary_dialog(self):
+        from PyQt6.QtWidgets import QPushButton
+        from ui.dialogs.etf_flow_round_editor import RoundBoundaryDialog
+
+        view = EtfFlowView(None)
+        view._goto_tab("cost")
+        app.processEvents()
+        self.assertTrue(view._cost_loaded)
+        self.assertTrue(view._cost_data.get("ok"), view._cost_data.get("reason"))
+        # 成本页只显示数据：全局编辑池隐藏；无成员/持仓编辑按钮
+        self.assertTrue(view.btn_pool.isHidden())
+        self.assertEqual(view.tabs.tabText(view.tabs.currentIndex()), "成本跟踪")
+        self.assertIsNotNone(view.btn_cost_adjust)
+        cost_tab_widget = view.tabs.widget(view._tab_index["cost"])
+        for btn in cost_tab_widget.findChildren(QPushButton):
+            txt = btn.text()
+            self.assertNotIn("编辑成员", txt)
+            self.assertNotIn("编辑池", txt)
+        # 汇总卡/轮次条/时间轴/表格已渲染
+        self.assertNotEqual(view.cost_kpi_inflow.lbl_value.text(), "—")
+        self.assertNotEqual(view.cost_kpi_value.lbl_value.text(), "—")
+        self.assertNotEqual(view.cost_kpi_pnl.lbl_value.text(), "—")
+        self.assertIn("%", view.cost_kpi_dev.lbl_value.text())
+        self.assertTrue(view._cost_data.get("rounds"))
+        self.assertEqual(view.cost_table._expanded, set())
+        self.assertEqual(view.cost_table._rows_lay.count() > 0, True)
+        # 日线图：默认聚焦选中轮；缩放到别处后仍可双击/聚焦回到选中轮
+        chart = view.cost_daily_chart
+        sel = view._cost_data.get("selected_round") or {}
+        s_i = chart._index_of(str(sel.get("start") or ""))
+        e_i = chart._index_of(str(sel.get("end") or ""))
+        self.assertTrue(chart._view_lo <= s_i <= e_i <= chart._view_hi)
+        old_span = chart._span()
+        mid = (chart._view_lo + chart._view_hi) // 2
+        chart._set_view(mid, mid + 5)
+        chart._focus_selected()
+        self.assertEqual(chart._view_lo <= s_i <= e_i <= chart._view_hi, True)
+        self.assertGreaterEqual(chart._span(), old_span - 5)
+        # 展开成员：成员全部铺开（无嵌套表格/内部滚动），只读无编辑入口
+        view.cost_table.toggle("沪深300")
+        self.assertIn("沪深300", view.cost_table._expanded)
+        self.assertTrue(any(
+            type(w).__name__ == "QFrame" and w.objectName() == "EtfCostMemberPanel"
+            for w in view.cost_table.findChildren(QWidget)))
+        from PyQt6.QtWidgets import QTableWidget
+        self.assertEqual(len(view.cost_table.findChildren(QTableWidget)), 0)
+        member_rows = [w for w in view.cost_table.findChildren(QWidget)
+                       if w.objectName() == "EtfCostMemberRow"]
+        self.assertGreaterEqual(len(member_rows), 1)
+        self.assertGreaterEqual(member_rows[0].height(), 20)
+        # 轮次切换：当前只有 1 轮时前后按钮禁用；再次切到同一轮正常重算
+        order = view._cost_round_order()
+        self.assertTrue(order)
+        view._on_cost_round_selected(order[-1])
+        self.assertTrue(view._cost_data.get("ok"))
+        # 返回其他页签后编辑池按钮恢复
+        view._goto_tab("overview")
+        app.processEvents()
+        self.assertFalse(view.btn_pool.isHidden())
+
+        # 调整轮次边界弹窗：曲线数据/拖动读值/恢复自动/保存结果
+        dlg = RoundBoundaryDialog(view._cost_data,
+                                  selected_index=view._cost_selected_round)
+        self.assertGreater(len(dlg.curve_widget._dates), 0)
+        self.assertTrue(dlg.curve_widget.boundaries()[0])
+        dlg._on_reset()
+        self.assertTrue(dlg._pending_reset)
+        dlg._on_save()
+        self.assertIsNotNone(dlg.result_data)
+        self.assertTrue(dlg.result_data.get("reset"))
+        dlg.deleteLater()
+
+        # 深色 token 重建不崩溃且重新渲染
+        set_theme("dark")
+        view.apply_theme()
+        self.assertTrue(view._cost_loaded)
+        self.assertNotEqual(view.cost_table._cost.get("groups"), None)
+        set_theme("light")
+        view.apply_theme()
+        view.close()
+        view.deleteLater()
 
 
 if __name__ == "__main__":

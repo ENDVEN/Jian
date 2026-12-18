@@ -18,16 +18,19 @@ from data.etf_flow_contracts import (default_pool, default_trend_groups,
 
 __all__ = [
     "POOL_FILE", "SOURCES_FILE", "QUOTES_FILE", "TREND_GROUPS_FILE",
+    "ROUND_OVERRIDES_FILE",
     "load_pool", "save_pool", "reset_default_pool",
     "load_source_receipts", "save_source_receipts",
     "load_quotes", "save_quotes",
     "load_trend_groups", "save_trend_groups", "reset_default_trend_groups",
+    "load_round_overrides", "save_round_overrides", "clear_round_overrides",
 ]
 
 POOL_FILE = "etf_flow_pool.json"
 SOURCES_FILE = "etf_flow_sources.json"
 QUOTES_FILE = "etf_flow_quotes.json"
 TREND_GROUPS_FILE = "etf_flow_trend_groups.json"
+ROUND_OVERRIDES_FILE = "etf_flow_round_overrides.json"
 
 
 def _path(name: str) -> str:
@@ -124,3 +127,33 @@ def reset_default_trend_groups() -> list[dict]:
     groups = default_trend_groups()
     save_trend_groups(groups)
     return groups
+
+
+def load_round_overrides() -> dict:
+    """读成本跟踪·轮次手动边界覆盖（独立 JSON；缺失/损坏回落空 dict）。
+
+    结构：`{version, rule_version, pool_sig, updated_at, overrides:[{round_index,start,end}]}`。
+    只影响成本跟踪页的轮次边界，不改 ETF 池/原始份额数据。
+    """
+    raw = _read_json(ROUND_OVERRIDES_FILE, {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def save_round_overrides(data: dict) -> bool:
+    payload = dict(data or {})
+    payload.setdefault("version", 1)
+    payload.setdefault("updated_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+    if not isinstance(payload.get("overrides"), list):
+        payload["overrides"] = []
+    return _write_json(ROUND_OVERRIDES_FILE, payload)
+
+
+def clear_round_overrides() -> bool:
+    """恢复自动分段：删除覆盖文件（不存在也视为成功）。"""
+    p = _path(ROUND_OVERRIDES_FILE)
+    try:
+        if os.path.exists(p):
+            os.remove(p)
+        return True
+    except OSError:
+        return False

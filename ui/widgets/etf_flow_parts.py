@@ -191,6 +191,77 @@ QLabel#EtfM2Amount {{ font-size: 12.5px; font-weight: 700; color: {c['text']}; }
 QLabel#EtfM2NetVal {{ font-size: 13.5px; font-weight: 800; }}
 QLabel#EtfM2NetArrow {{ font-size: 10px; font-weight: 700; }}
 QLabel#EtfM2Ratio {{ font-size: 13px; font-weight: 800; }}
+/* ---- 成本跟踪（2.53） ---- */
+QFrame#EtfCostKpi {{ background: {c['surface']}; border: 1px solid {c['border']};
+    border-top: 3px solid {c['border']}; border-radius: 12px; }}
+QFrame#EtfCostKpi[tone="accent"] {{ border-top-color: {c['accent']}; }}
+QFrame#EtfCostKpi[tone="positive"] {{ border-top-color: {c['positive']}; }}
+QFrame#EtfCostKpi[tone="negative"] {{ border-top-color: {c['negative']}; }}
+QFrame#EtfCostKpi[tone="neutral"] {{ border-top-color: {c['border']}; }}
+QLabel#EtfCostKpiLabel {{ font-size: 11.5px; font-weight: 600; color: {c['muted']}; }}
+QLabel#EtfCostKpiHint {{ font-size: 10.5px; color: {c['faint']}; }}
+QLabel#EtfCostKpiValue {{ font-size: 27px; font-weight: 800; color: {c['text']}; }}
+QLabel#EtfCostKpiUnit {{ font-size: 12px; font-weight: 600; color: {c['muted']}; }}
+QLabel#EtfCostKpiFoot {{ font-size: 11px; color: {c['faint']}; }}
+QFrame#EtfCostCell {{ background: {c['surface_alt']}; border: 1px solid {c['border']}; border-radius: 8px; }}
+QLabel#EtfCostCellTag {{ font-size: 10px; font-weight: 700; color: {c['accent']};
+    background: {c['accent_soft']}; border-radius: 4px; padding: 1px 4px; }}
+QLabel#EtfCostCellValue {{ font-size: 19px; font-weight: 800; color: {c['text']}; }}
+QLabel#EtfCostCellSub {{ font-size: 10px; color: {c['faint']}; }}
+QLabel#EtfCostTag {{ font-size: 10px; font-weight: 700; border-radius: 8px; padding: 1px 6px;
+    background: {c['surface_alt']}; border: 1px solid {c['border']}; color: {c['muted']}; }}
+QFrame#EtfCostRoundCard {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 12px; }}
+QLabel#EtfCostRoundKicker {{ font-size: 10.5px; font-weight: 700; color: {c['faint']}; }}
+QPushButton#EtfCostRoundBtn {{ background: {c['surface']}; border: 1px solid {c['border']};
+    border-radius: 8px; padding: 5px 10px; color: {c['text']}; font-size: 12.5px; font-weight: 700; }}
+QPushButton#EtfCostRoundBtn:hover {{ border-color: {c['accent_border']}; color: {c['accent']}; }}
+QPushButton#EtfCostArrowBtn {{ background: {c['surface']}; border: 1px solid {c['border']};
+    border-radius: 7px; padding: 4px 8px; color: {c['muted']}; font-size: 15px; font-weight: 700; }}
+QPushButton#EtfCostArrowBtn:hover {{ border-color: {c['accent_border']}; color: {c['accent']}; }}
+QLabel#EtfCostRoundStatus {{ font-size: 10.5px; font-weight: 700; border-radius: 5px; padding: 2px 6px; }}
+QLabel#EtfCostRoundDate {{ font-size: 11.5px; font-weight: 600; color: {c['muted']}; }}
+QFrame#EtfCostTableHead {{ background: {c['table_head']}; border-bottom: 1px solid {c['border']}; }}
+QLabel#EtfCostTh {{ font-size: 11px; font-weight: 700; color: {c['faint']}; }}
+QFrame#EtfCostRow {{ background: transparent; border-bottom: 1px solid {c['border']}; }}
+QFrame#EtfCostRow:hover {{ background: {c['row_hover']}; }}
+QLabel#EtfCostTd {{ font-size: 12px; color: {c['text_secondary']}; }}
+QLabel#EtfCostTdStrong {{ font-size: 12.5px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfCostGroupName {{ font-size: 13px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfCostMemberChip {{ font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 5px;
+    background: {c['surface_alt']}; border: 1px solid {c['border']}; color: {c['muted']}; }}
+QLabel#EtfCostMemberChip[full="1"] {{ background: {c['positive_soft']}; border-color: {c['positive_border']};
+    color: {c['positive']}; }}
+QLabel#EtfCostReadonlyNote {{ font-size: 10px; color: {c['faint']}; }}
+QPushButton#EtfCostExpandBtn {{ background: {c['surface']}; border: 1px solid {c['border']};
+    border-radius: 6px; padding: 0; color: {c['muted']}; font-size: 11px; }}
+QPushButton#EtfCostExpandBtn:hover {{ border-color: {c['accent_border']}; color: {c['accent']}; }}
+QLabel#EtfCostCostLine {{ font-size: 12px; font-weight: 600; color: {c['text_secondary']}; }}
+QLabel#EtfCostCostSub {{ font-size: 10.5px; color: {c['faint']}; }}
+QLabel#EtfCostConfScore {{ font-size: 12.5px; font-weight: 800; color: {c['text']}; }}
+QFrame#EtfCostMemberPanel {{ background: {c['surface_alt']}; border-top: 1px solid {c['border']};
+    border-bottom: 1px solid {c['border']}; }}
+QLabel#EtfCostMemberTitle {{ font-size: 12px; font-weight: 700; color: {c['text_secondary']}; }}
+QLabel#EtfCostMemberNote {{ font-size: 10.5px; color: {c['faint']}; }}
+QFrame#EtfCostMemberTableWrap {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 8px; }}
+QFrame#EtfCostMemberHead {{ background: {c['table_head']}; border-bottom: 1px solid {c['border']};
+    border-top-left-radius: 8px; border-top-right-radius: 8px; }}
+QLabel#EtfCostMemberHeadTd {{ font-size: 10.5px; font-weight: 700; color: {c['faint']}; }}
+QFrame#EtfCostMemberRow {{ background: transparent; border-bottom: 1px solid {c['border']}; }}
+QFrame#EtfCostMemberRow:hover {{ background: {c['row_hover']}; }}
+QLabel#EtfCostMemberName {{ font-size: 12px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfCostMemberCode {{ font-size: 10px; font-weight: 700; color: {c['muted']}; background: {c['surface_alt']};
+    border: 1px solid {c['border']}; border-radius: 4px; padding: 1px 5px; }}
+QLabel#EtfCostMemberTd {{ font-size: 11.5px; color: {c['text_secondary']}; }}
+QLabel#EtfCostMemberTdStrong {{ font-size: 12px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfCostMemberRange {{ font-size: 10.5px; color: {c['muted']}; }}
+QTableWidget#EtfCostMemberTable {{ background: {c['surface']}; border: 1px solid {c['border']};
+    border-radius: 8px; gridline-color: transparent; outline: 0; }}
+QLabel#EtfCostBehaviorTitle {{ font-size: 13.5px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfCostBehaviorSub {{ font-size: 11px; color: {c['muted']}; }}
+QLabel#EtfCostStatLabel {{ font-size: 10.5px; font-weight: 600; color: {c['faint']}; }}
+QLabel#EtfCostStatVal {{ font-size: 20px; font-weight: 800; color: {c['text']}; }}
+QLabel#EtfCostObsText {{ font-size: 12px; color: {c['text_secondary']}; }}
+QLabel#EtfCostDisclaimer {{ font-size: 10.5px; color: {c['faint']}; }}
 """
 
 

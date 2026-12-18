@@ -14,28 +14,36 @@ import time
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame,
                              QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-                             QLineEdit, QPushButton, QScrollArea,
+                             QLineEdit, QMenu, QPushButton, QScrollArea,
                              QSizePolicy, QTableWidget, QTabWidget,
                              QVBoxLayout, QWidget)
 
 from core.etf_flow_metrics import DEFAULT_RULE_VERSION, build_trend_groups
 from core.etf_flow_state import EtfFlowFilterState
 from core.preferences import preferences
+from data.etf_flow_cost_service import (load_cost_page_data,
+                                        reset_round_boundaries,
+                                        save_round_boundary_override)
 from data.etf_flow_service import history_coverage, load_pool_overview_and_meta
 from data.etf_flow_store import load_pool, load_trend_groups
 from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
+from ui.dialogs.etf_flow_round_editor import RoundBoundaryDialog
 from ui.dialogs.etf_flow_trend_groups import TrendGroupEditDialog
 from ui.theme import theme_tokens
+from ui.widgets.etf_cost_parts import (CostDailyChart, CostGroupTable,
+                                       CostKpiCard, DualCostCard,
+                                       ExitDistributionBar, FactorConfCard,
+                                       ReflowKpiCard, RoundTimelineWidget)
 from ui.widgets.etf_flow_m2 import (M2SummaryCard, TrendLegendItem,
-                                    TrendLineChart)
+                                   TrendLineChart)
 from ui.widgets.etf_flow_parts import (CompCard, MetricCard, MiniBar, RankList,
                                        SignalGauge, build_etf_flow_qss,
                                        make_chip, qss_color, tone_color)
 from ui.widgets.etf_flow_specs import visible_views
 from ui.widgets.etf_flow_table import (DETAIL_COLUMNS, SNAPSHOT_COLUMNS,
-                                       EtfFlowTableModel, EtfFlowTableView)
+                                      EtfFlowTableModel, EtfFlowTableView)
 from ui.workers import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
                         EtfFlowRefreshWorker)
 
@@ -92,6 +100,19 @@ def _fmt_pct(v, digits: int = 2) -> str:
     return f"{x:+.{digits}f}%"
 
 
+def _ratio_pct(v, digits: int = 2, signed: bool = True) -> str:
+    if v is None:
+        return "—"
+    try:
+        x = float(v) * 100.0
+    except (TypeError, ValueError):
+        return "—"
+    if signed:
+        sign = "+" if x > 0 else ("−" if x < 0 else "")
+        return f"{sign}{abs(x):.{digits}f}%"
+    return f"{x:.{digits}f}%"
+
+
 class EtfFlowView(QWidget):
     def __init__(self, main_win=None):
         super().__init__()
@@ -124,6 +145,10 @@ class EtfFlowView(QWidget):
         self._detail_group = "all"
         self._detail_query = ""
         self._source_cards: list[QWidget] = []
+        self._cost_data: dict = {}
+        self._cost_loaded = False
+        self._cost_selected_round: int | None = None
+        self._cost_expanded: set[str] = set()
         self._base_meta = f"规则 {DEFAULT_RULE_VERSION} · 0–100 · 七态 · 推测标签"
         self._skip_next_tab_refresh = True   # ★构造期已加载一次，页签首次选中不再重复全量算
         self._build()
@@ -151,6 +176,8 @@ class EtfFlowView(QWidget):
                      "不构成投资建议。")
         sub.setObjectName("EtfSub")
         sub.setWordWrap(True)
+        self.lbl_page_sub = sub
+        self._page_sub_default = sub.text()
         hv.addWidget(sub)
         head.addLayout(hv, 1)
 
@@ -194,6 +221,7 @@ class EtfFlowView(QWidget):
         builders = {
             "overview": self._build_overview_tab,
             "trend": self._build_trend_tab,
+            "cost": self._build_cost_tab,
             "structure": self._build_structure_tab,
             "detail": self._build_detail_tab,
             "source": self._build_source_tab,
@@ -207,6 +235,7 @@ class EtfFlowView(QWidget):
         self.lbl_tabs_meta.setObjectName("EtfCardMeta")
         self.lbl_tabs_meta.setStyleSheet(f"color:{qss_color(t.faint)}; padding-right:6px;")
         self.tabs.setCornerWidget(self.lbl_tabs_meta, Qt.Corner.TopRightCorner)
+        self.tabs.currentChanged.connect(self._on_tab_changed)
         root.addWidget(self.tabs, 1)
 
     def _build_overview_tab(self) -> QWidget:
@@ -699,6 +728,532 @@ class EtfFlowView(QWidget):
         scroll.setWidget(body)
         return scroll
 
+    def _build_cost_tab(self) -> QWidget:
+        t = theme_tokens()
+        scroll = QScrollArea()
+        scroll.setObjectName("EtfScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body = QWidget()
+        body.setObjectName("EtfScrollBody")
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(2, 2, 4, 4)
+        lay.setSpacing(10)
+
+        # ---- 轮次条 ----
+        round_card = QFrame()
+        round_card.setObjectName("EtfCostRoundCard")
+        rl = QVBoxLayout(round_card)
+        rl.setContentsMargins(14, 11, 14, 11)
+        rl.setSpacing(6)
+        rtop = QHBoxLayout()
+        rtop.setSpacing(8)
+        kicker = QLabel("轮次")
+        kicker.setObjectName("EtfCostRoundKicker")
+        rtop.addWidget(kicker)
+        self.btn_cost_prev = QPushButton("‹")
+        self.btn_cost_prev.setObjectName("EtfCostArrowBtn")
+        self.btn_cost_prev.setFixedSize(30, 30)
+        self.btn_cost_prev.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cost_prev.setToolTip("上一轮")
+        self.btn_cost_prev.clicked.connect(self._cost_prev_round)
+        rtop.addWidget(self.btn_cost_prev)
+        self.btn_cost_round = QPushButton("第 — 轮")
+        self.btn_cost_round.setObjectName("EtfCostRoundBtn")
+        self.btn_cost_round.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cost_round.setToolTip("选择轮次（全池统一波次）")
+        self.btn_cost_round.clicked.connect(self._open_cost_round_menu)
+        rtop.addWidget(self.btn_cost_round)
+        self.lbl_cost_round_status = QLabel("进行中")
+        self.lbl_cost_round_status.setObjectName("EtfCostRoundStatus")
+        rtop.addWidget(self.lbl_cost_round_status)
+        self.lbl_cost_round_date = QLabel("—")
+        self.lbl_cost_round_date.setObjectName("EtfCostRoundDate")
+        rtop.addWidget(self.lbl_cost_round_date)
+        self.btn_cost_next = QPushButton("›")
+        self.btn_cost_next.setObjectName("EtfCostArrowBtn")
+        self.btn_cost_next.setFixedSize(30, 30)
+        self.btn_cost_next.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cost_next.setToolTip("下一轮")
+        self.btn_cost_next.clicked.connect(self._cost_next_round)
+        rtop.addWidget(self.btn_cost_next)
+        rtop.addSpacing(4)
+        self.chip_cost_segment = make_chip("自动分段 v1 · 置信度 —", "blue")
+        rtop.addWidget(self.chip_cost_segment)
+        rtop.addStretch(1)
+        self.btn_cost_adjust = QPushButton("调整轮次")
+        self.btn_cost_adjust.setObjectName("EtfGhostBtn")
+        self.btn_cost_adjust.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cost_adjust.setToolTip("调整轮次边界（只改轮次，不改池/成员/原始数据）")
+        self.btn_cost_adjust.clicked.connect(self._open_cost_round_dialog)
+        rtop.addWidget(self.btn_cost_adjust)
+        rl.addLayout(rtop)
+        tl_scroll = QScrollArea()
+        tl_scroll.setObjectName("EtfScroll")
+        tl_scroll.setWidgetResizable(False)
+        tl_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        tl_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        tl_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        tl_scroll.setFixedHeight(52)
+        self.cost_round_timeline = RoundTimelineWidget()
+        self.cost_round_timeline.roundClicked.connect(self._on_cost_round_selected)
+        tl_scroll.setWidget(self.cost_round_timeline)
+        rl.addWidget(tl_scroll)
+        lay.addWidget(round_card)
+
+        # ---- 日线窗口（点击轮次自动聚焦；滚轮缩放/拖动平移/双击聚焦）----
+        chart_card = QFrame()
+        chart_card.setObjectName("EtfCard")
+        ccl = QVBoxLayout(chart_card)
+        ccl.setContentsMargins(14, 10, 14, 10)
+        ccl.setSpacing(5)
+        ch_head = QHBoxLayout()
+        ch_head.setSpacing(8)
+        ch_title = QLabel("全池累计净流入 · 日线")
+        ch_title.setObjectName("EtfCostBehaviorTitle")
+        ch_head.addWidget(ch_title)
+        ch_head.addStretch(1)
+        ch_head.addWidget(make_chip("滚轮缩放 · 拖动平移 · 双击聚焦", "normal"))
+        ccl.addLayout(ch_head)
+        self.cost_daily_chart = CostDailyChart()
+        ccl.addWidget(self.cost_daily_chart)
+        lay.addWidget(chart_card)
+
+        # ---- 第一排 KPI ----
+        row1 = QHBoxLayout()
+        row1.setSpacing(10)
+        self.cost_kpi_inflow = CostKpiCard("本轮累计净流入", "份额净申购 · 亿元")
+        self.cost_kpi_value = CostKpiCard("当前价值", "按最新 NAV/点位估算")
+        self.cost_kpi_pnl = CostKpiCard("测算浮盈亏", "当前价值 − 累计净流入")
+        self.cost_kpi_dev = CostKpiCard("成本偏离", "浮盈亏 ÷ 累计净流入")
+        for w in (self.cost_kpi_inflow, self.cost_kpi_value,
+                  self.cost_kpi_pnl, self.cost_kpi_dev):
+            row1.addWidget(w, 1)
+        lay.addLayout(row1)
+
+        # ---- 第二排 KPI ----
+        row2 = QHBoxLayout()
+        row2.setSpacing(10)
+        self.cost_dual_card = DualCostCard()
+        self.cost_conf_card = FactorConfCard()
+        self.cost_prior_card = CostKpiCard("上一轮净流出", "上一轮出货阶段")
+        self.cost_reflow_card = ReflowKpiCard()
+        for w in (self.cost_dual_card, self.cost_conf_card,
+                  self.cost_prior_card, self.cost_reflow_card):
+            row2.addWidget(w, 1)
+        lay.addLayout(row2)
+
+        # ---- 历史出金行为 + 本轮观察 ----
+        beh_row = QHBoxLayout()
+        beh_row.setSpacing(10)
+        left_card = QFrame()
+        left_card.setObjectName("EtfCard")
+        lcl = QVBoxLayout(left_card)
+        lcl.setContentsMargins(15, 12, 15, 11)
+        lcl.setSpacing(6)
+        lhead = QHBoxLayout()
+        lv = QVBoxLayout()
+        lv.setSpacing(1)
+        lt = QLabel("历史出金获利区间")
+        lt.setObjectName("EtfCostBehaviorTitle")
+        lv.addWidget(lt)
+        ls = QLabel("已完成轮次 · 出货加权收益")
+        ls.setObjectName("EtfCostBehaviorSub")
+        lv.addWidget(ls)
+        lhead.addLayout(lv, 1)
+        lcl.addLayout(lhead)
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(16)
+        self._exit_stat_labels: dict[str, QLabel] = {}
+        for key, lab in (("median", "等权中位"), ("range", "P25 ~ P75"),
+                         ("weighted", "金额加权"), ("sample", "样本轮数")):
+            box = QVBoxLayout()
+            box.setSpacing(0)
+            lb_l = QLabel(lab)
+            lb_l.setObjectName("EtfCostStatLabel")
+            box.addWidget(lb_l)
+            lb_v = QLabel("—")
+            lb_v.setObjectName("EtfCostStatVal")
+            box.addWidget(lb_v)
+            stats_row.addLayout(box)
+            self._exit_stat_labels[key] = lb_v
+        stats_row.addStretch(1)
+        lcl.addLayout(stats_row)
+        self.cost_exit_bar = ExitDistributionBar()
+        lcl.addWidget(self.cost_exit_bar)
+        leg = QHBoxLayout()
+        leg.setSpacing(12)
+        self.lbl_exit_legend_band = QLabel("▮ P25~P75")
+        self.lbl_exit_legend_median = QLabel("▍ 中位 —")
+        self.lbl_exit_legend_current = QLabel("● 当前浮盈 —")
+        for lb in (self.lbl_exit_legend_band, self.lbl_exit_legend_median,
+                   self.lbl_exit_legend_current):
+            lb.setObjectName("EtfNote")
+            leg.addWidget(lb)
+        leg.addStretch(1)
+        self.lbl_exit_sample_note = QLabel("样本轮数有限 · 仅行为参照")
+        self.lbl_exit_sample_note.setObjectName("EtfNote")
+        leg.addWidget(self.lbl_exit_sample_note)
+        lcl.addLayout(leg)
+        self.lbl_exit_disclaimer = QLabel("出货回撤 ≥30% 记为完成轮次 · 非投资建议")
+        self.lbl_exit_disclaimer.setObjectName("EtfCostDisclaimer")
+        lcl.addWidget(self.lbl_exit_disclaimer)
+        beh_row.addWidget(left_card, 11)
+
+        right_card = QFrame()
+        right_card.setObjectName("EtfCard")
+        rcl = QVBoxLayout(right_card)
+        rcl.setContentsMargins(15, 12, 15, 11)
+        rcl.setSpacing(6)
+        rhead = QHBoxLayout()
+        rt = QLabel("本轮观察")
+        rt.setObjectName("EtfCostBehaviorTitle")
+        rhead.addWidget(rt)
+        rhead.addStretch(1)
+        self.chip_cost_zone = make_chip("—", "normal")
+        rhead.addWidget(self.chip_cost_zone)
+        rcl.addLayout(rhead)
+        chips_row = QHBoxLayout()
+        chips_row.setSpacing(6)
+        self.chip_cost_observe_1 = make_chip("浮盈分位 —", "normal")
+        self.chip_cost_observe_2 = make_chip("置信度 —", "blue")
+        chips_row.addWidget(self.chip_cost_observe_1)
+        chips_row.addWidget(self.chip_cost_observe_2)
+        chips_row.addStretch(1)
+        rcl.addLayout(chips_row)
+        self.lbl_cost_obs_1 = QLabel("—")
+        self.lbl_cost_obs_2 = QLabel("—")
+        for lb in (self.lbl_cost_obs_1, self.lbl_cost_obs_2):
+            lb.setObjectName("EtfCostObsText")
+            lb.setWordWrap(True)
+            rcl.addWidget(lb)
+        rcl.addStretch(1)
+        self.lbl_cost_disclaimer = QLabel("份额口径推算 · 非官方持仓 · 非投资建议")
+        self.lbl_cost_disclaimer.setObjectName("EtfCostDisclaimer")
+        rcl.addWidget(self.lbl_cost_disclaimer)
+        beh_row.addWidget(right_card, 9)
+        lay.addLayout(beh_row)
+
+        # ---- 指数组明细表 ----
+        table_card = QFrame()
+        table_card.setObjectName("EtfCard")
+        tcl = QVBoxLayout(table_card)
+        tcl.setContentsMargins(0, 0, 0, 0)
+        tcl.setSpacing(0)
+        thead = QHBoxLayout()
+        thead.setContentsMargins(16, 12, 16, 6)
+        thead.setSpacing(8)
+        tv = QVBoxLayout()
+        tv.setSpacing(2)
+        th = QHBoxLayout()
+        th.setSpacing(8)
+        ttitle = QLabel("指数组成本明细")
+        ttitle.setObjectName("EtfCardTitle")
+        th.addWidget(ttitle)
+        th.addWidget(make_chip("只读 · 不可编辑成员", "normal"))
+        th.addStretch(1)
+        tv.addLayout(th)
+        tsub = QLabel("按当前池归组 · 点击行展开成员（只读）")
+        tsub.setObjectName("EtfCardMeta")
+        tv.addWidget(tsub)
+        thead.addLayout(tv, 1)
+        self.lbl_cost_table_meta = QLabel("—")
+        self.lbl_cost_table_meta.setObjectName("EtfCardMeta")
+        thead.addWidget(self.lbl_cost_table_meta, 0, Qt.AlignmentFlag.AlignTop)
+        tcl.addLayout(thead)
+        toolbar = QHBoxLayout()
+        toolbar.setContentsMargins(16, 0, 16, 8)
+        toolbar.setSpacing(12)
+        legend_lbl = QLabel("绿=正 / 红=负 · 点击行展开成员")
+        legend_lbl.setObjectName("EtfNote")
+        toolbar.addWidget(legend_lbl, 1)
+        self.lbl_cost_meta_right = QLabel("成本单位为指数点 · 每只 ETF 成本为 NAV / VWAP 价格")
+        self.lbl_cost_meta_right.setObjectName("EtfNote")
+        toolbar.addWidget(self.lbl_cost_meta_right)
+        tcl.addLayout(toolbar)
+        self.cost_table = CostGroupTable()
+        tcl.addWidget(self.cost_table)
+        self.lbl_cost_foot = QLabel(
+            "口径：份额净申购推算，非官方持仓；拆分日自动调整；NAV 一级 / VWAP 二级；"
+            "核心=高置信日，区间含观察日；回流=本轮净流入÷|上轮出货净流出|；不构成投资建议。")
+        self.lbl_cost_foot.setObjectName("EtfNote")
+        self.lbl_cost_foot.setWordWrap(True)
+        self.lbl_cost_foot.setContentsMargins(16, 8, 16, 12)
+        tcl.addWidget(self.lbl_cost_foot)
+        lay.addWidget(table_card)
+        lay.addStretch(1)
+        scroll.setWidget(body)
+        return scroll
+
+    def _on_tab_changed(self, idx: int) -> None:
+        cost_idx = self._tab_index.get("cost")
+        is_cost = cost_idx is not None and idx == cost_idx
+        # 成本页只读：不显示「编辑池」入口（用户需到其他页签编辑池）
+        if hasattr(self, "btn_pool"):
+            self.btn_pool.setVisible(not is_cost)
+        if hasattr(self, "lbl_page_sub"):
+            self.lbl_page_sub.setText(
+                "全池 ETF 份额推算的成本区间与历史出金行为；成员只读，不构成投资建议。"
+                if is_cost else self._page_sub_default)
+        if is_cost and not self._cost_loaded:
+            self._load_cost_data()
+
+    def _load_cost_data(self, round_index: int | None = None, force: bool = False) -> None:
+        if not force and self._cost_loaded and round_index is None:
+            self._render_cost()
+            return
+        self._set_tabs_meta("正在计算成本跟踪…")
+        want = round_index if round_index is not None else self._cost_selected_round
+        try:
+            data = load_cost_page_data(pool=self._pool or None,
+                                       as_of_date=self._as_of_date,
+                                       round_index=want)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("成本跟踪加载失败：%s", exc)
+            data = {"ok": False, "reason": str(exc), "rounds": [], "cost": {},
+                    "exit_behavior": {}, "exit_position": {}}
+        self._cost_data = dict(data or {})
+        self._cost_loaded = True
+        if self._cost_data.get("ok"):
+            self._cost_selected_round = int(self._cost_data.get("selected_index") or 0)
+            self._set_tabs_meta(f"成本跟踪 · {self._cost_data.get('rule_version') or '—'} · 只读")
+        else:
+            self._set_tabs_meta("成本跟踪 · 暂无数据")
+        self._render_cost()
+
+    def _on_cost_round_selected(self, round_index: int) -> None:
+        try:
+            idx = int(round_index)
+        except (TypeError, ValueError):
+            return
+        self._cost_selected_round = idx
+        self._load_cost_data(round_index=idx, force=True)
+
+    def _open_cost_round_menu(self) -> None:
+        rounds = (self._cost_data or {}).get("rounds") or []
+        if not rounds:
+            return
+        menu = QMenu(self.btn_cost_round)
+        for r in rounds:
+            ridx = int(r.get("index") or 0)
+            status = "已完成" if r.get("completed") else "进行中"
+            act = menu.addAction(
+                f"第 {ridx} 轮 · {status} · {str(r.get('start') or '')} → {str(r.get('end') or '')}"
+                f" · 置信度 {r.get('boundary_confidence', '—')}")
+            act.triggered.connect(lambda _=False, k=ridx: self._on_cost_round_selected(k))
+        pos = self.btn_cost_round.mapToGlobal(self.btn_cost_round.rect().bottomLeft())
+        menu.exec(pos)
+
+    def _cost_round_order(self) -> list[int]:
+        return [int(r.get("index") or 0) for r in (self._cost_data or {}).get("rounds") or []]
+
+    def _cost_prev_round(self) -> None:
+        order = self._cost_round_order()
+        if not order:
+            return
+        cur = int(self._cost_selected_round or order[-1])
+        try:
+            pos = order.index(cur)
+        except ValueError:
+            pos = len(order) - 1
+        if pos > 0:
+            self._on_cost_round_selected(order[pos - 1])
+
+    def _cost_next_round(self) -> None:
+        order = self._cost_round_order()
+        if not order:
+            return
+        cur = int(self._cost_selected_round or order[-1])
+        try:
+            pos = order.index(cur)
+        except ValueError:
+            pos = len(order) - 1
+        if pos < len(order) - 1:
+            self._on_cost_round_selected(order[pos + 1])
+
+    def _open_cost_round_dialog(self) -> None:
+        data = self._cost_data or {}
+        if not data.get("ok"):
+            return
+        dlg = RoundBoundaryDialog(data, selected_index=self._cost_selected_round, parent=self)
+        if dlg.exec() != int(dlg.DialogCode.Accepted):
+            return
+        res = dlg.result_data or {}
+        if res.get("reset"):
+            ok = reset_round_boundaries()
+        else:
+            ok = bool(save_round_boundary_override(
+                int(res.get("round_index") or self._cost_selected_round or 0),
+                str(res.get("start") or ""), str(res.get("end") or ""),
+                pool=self._pool or None,
+                rule_version=str(data.get("rule_version") or "etf_cost_rules_v1"),
+            ).get("ok"))
+        if not ok:
+            self._set_tabs_meta("轮次边界保存失败")
+            return
+        self._cost_selected_round = int(res.get("round_index") or self._cost_selected_round or 0)
+        self._load_cost_data(round_index=self._cost_selected_round, force=True)
+        self._set_tabs_meta("轮次边界已更新")
+
+    def _render_cost(self) -> None:
+        t = theme_tokens()
+        d = self._cost_data or {}
+        if not d.get("ok"):
+            self.lbl_cost_round_status.setText("—")
+            self.lbl_cost_round_date.setText("—")
+            self.chip_cost_segment.setText("自动分段 v1 · 置信度 —")
+            self.cost_round_timeline.set_rounds([], 0)
+            self.cost_daily_chart.set_data([], [], 0)
+            self.cost_kpi_inflow.set_data("本轮累计净流入", "—", "亿", "", "neutral")
+            self.cost_kpi_value.set_data("当前价值", "—", "亿", "", "neutral")
+            self.cost_kpi_pnl.set_data("测算浮盈亏", "—", "亿", "", "neutral")
+            self.cost_kpi_dev.set_data("成本偏离", "—", "", "", "neutral")
+            self.cost_dual_card.set_data("成本偏离 · 双口径", None, None, "")
+            self.cost_conf_card.set_data("本轮置信度", None, {}, "低置信", "")
+            self.cost_prior_card.set_data("上一轮净流出", "—", "亿", "", "neutral")
+            self.cost_reflow_card.set_data("回流比例", None, "")
+            self.lbl_cost_obs_1.setText(d.get("reason") or "暂无成本数据（先刷新数据）")
+            self.lbl_cost_obs_2.setText("")
+            self.cost_table.set_data({}, expanded=set())
+            self.lbl_cost_table_meta.setText("0 组 / 0 只")
+            return
+        rounds = list(d.get("rounds") or [])
+        sel = dict(d.get("selected_round") or {})
+        cost = dict(d.get("cost") or {})
+        beh = dict(d.get("exit_behavior") or {})
+        pos = dict(d.get("exit_position") or {})
+        sel_idx = int(sel.get("index") or d.get("selected_index") or 0)
+        completed = bool(sel.get("completed"))
+        order = self._cost_round_order()
+        try:
+            pos_i = order.index(sel_idx)
+        except ValueError:
+            pos_i = len(order) - 1
+        self.btn_cost_prev.setEnabled(pos_i > 0)
+        self.btn_cost_next.setEnabled(pos_i < len(order) - 1)
+        self.btn_cost_round.setText(f"第 {sel_idx} 轮")
+        self.lbl_cost_round_status.setText("已完成" if completed else "进行中")
+        if completed:
+            self.lbl_cost_round_status.setStyleSheet(
+                f"background:{qss_color(t.surface_alt)}; border:1px solid {qss_color(t.border)};"
+                f" color:{qss_color(t.muted)}; border-radius:5px; padding:2px 6px; font-size:10.5px; font-weight:700;")
+        else:
+            self.lbl_cost_round_status.setStyleSheet(
+                f"background:{qss_color(t.accent_soft)}; border:1px solid {qss_color(t.accent_border)};"
+                f" color:{qss_color(t.accent)}; border-radius:5px; padding:2px 6px; font-size:10.5px; font-weight:700;")
+        self.lbl_cost_round_date.setText(f"{sel.get('start') or '—'} → {sel.get('end') or '—'}")
+        manual = bool(d.get("manual_override_active") or sel.get("manual"))
+        seg_txt = "手动边界 · 基于自动 v1" if manual else "自动分段 v1"
+        self.chip_cost_segment.setText(
+            f"{seg_txt} · 置信度 {sel.get('boundary_confidence', '—')}")
+        self.cost_round_timeline.set_rounds(rounds, sel_idx)
+        self.cost_daily_chart.set_data(d.get("curve") or [], rounds, sel_idx)
+
+        groups = list(cost.get("groups") or [])
+        etfs = list(cost.get("etfs") or [])
+        net = cost.get("net_inflow_yi")
+        cur_val = cost.get("current_value_nav_yi")
+        pnl = cost.get("pnl_nav_yi")
+        dev = cost.get("cost_dev_nav")
+        dev_v = cost.get("cost_dev_vwap")
+        n_etf = len(etfs)
+        n_group = len(groups)
+        self.cost_kpi_inflow.set_data(
+            "本轮净流入",
+            _fmt_num(net, 2, signed=True) if net is not None else "—", "亿",
+            f"{n_etf} 只 · {n_group} 组",
+            "positive" if (net or 0) >= 0 else "negative", hint="")
+        self.cost_kpi_value.set_data(
+            "当前价值", _fmt_num(cur_val, 2) if cur_val is not None else "—", "亿",
+            "按最新 NAV 估算", "neutral", hint="")
+        self.cost_kpi_pnl.set_data(
+            "测算浮盈亏", _fmt_num(pnl, 2, signed=True) if pnl is not None else "—", "亿",
+            "份额口径推算", "positive" if (pnl or 0) >= 0 else "negative", hint="")
+        self.cost_kpi_dev.set_data(
+            "成本偏离", _ratio_pct(dev, 2) if dev is not None else "—", "",
+            "NAV 主口径", "positive" if (dev or 0) >= 0 else "negative", hint="")
+        cover_nav = cost.get("nav_coverage_pct")
+        self.cost_dual_card.set_data(
+            "成本偏离 · 双口径", dev, dev_v,
+            f"指数组点位见明细 · 成员可展开" if cover_nav is not None else "指数组点位见明细")
+        self.cost_conf_card.set_data(
+            "本轮置信度", cost.get("conf_score"), cost.get("conf_factors"),
+            str(cost.get("conf_label") or "低置信"),
+            f"边界置信度 {sel.get('boundary_confidence', '—')}")
+        prev_out = cost.get("previous_outflow_yi")
+        self.cost_prior_card.set_data(
+            "上一轮净流出", _fmt_num(prev_out, 2, signed=True) if prev_out is not None else "—", "亿",
+            f"第 {cost.get('previous_round_index')} 轮出货"
+            if cost.get("previous_round_index") else "首轮",
+            "neutral" if prev_out is None else "negative", hint="")
+        self.cost_reflow_card.set_data(
+            "回流比例", cost.get("reflux_ratio"),
+            f"上轮 {_fmt_num(prev_out, 2, signed=True)} 亿"
+            if prev_out is not None else "首轮显示 —")
+        self.cost_prior_card.setToolTip("上一轮出货阶段净流出 = 上一轮累计高点→结束日累计回撤金额（不是全周期净额）")
+
+        # 出金行为（三种一起展示：等权中位/P25~P75 + 金额加权 + 样本轮数）
+        med = beh.get("median")
+        p25 = beh.get("p25")
+        p75 = beh.get("p75")
+        weighted = beh.get("amount_weighted")
+        sample_n = int(beh.get("usable_rounds") or 0)
+        warn = bool(beh.get("sample_warn"))
+        self._exit_stat_labels["median"].setText(_ratio_pct(med, 1) if med is not None else "—")
+        self._exit_stat_labels["median"].setStyleSheet(
+            f"color:{qss_color(t.positive if (med or 0) >= 0 else t.negative)};")
+        self._exit_stat_labels["range"].setText(
+            f"{_ratio_pct(p25, 1) if p25 is not None else '—'} ~ {_ratio_pct(p75, 1) if p75 is not None else '—'}")
+        self._exit_stat_labels["weighted"].setText(
+            _ratio_pct(weighted, 1) if weighted is not None else "—")
+        self._exit_stat_labels["weighted"].setStyleSheet(
+            f"color:{qss_color(t.positive if (weighted or 0) >= 0 else t.negative)};")
+        self._exit_stat_labels["sample"].setText(
+            f"{sample_n} 轮" + (" · 少" if warn else ""))
+        self.cost_exit_bar.set_data(med, p25, p75, dev)
+        self.lbl_exit_legend_median.setText(
+            f"▍ 中位 {_ratio_pct(med, 1) if med is not None else '—'}")
+        self.lbl_exit_legend_current.setText(
+            f"● 当前轮浮盈 {_ratio_pct(dev, 2) if dev is not None else '—'}")
+        self.lbl_exit_sample_note.setText(
+            f"样本 {sample_n} 轮（首轮左截断）" + (" · 样本较少" if warn else "")
+            + " · 仅作行为参照")
+        self.lbl_exit_disclaimer.setText("出货回撤 ≥30% 记为完成轮次 · 非投资建议")
+
+        zone = str(pos.get("zone") or "—")
+        zone_txt = zone
+        self.chip_cost_zone.setText(zone_txt)
+        pct = pos.get("percentile")
+        if pct is not None:
+            self.chip_cost_observe_1.setText(f"浮盈分位 {pct:.0f}%")
+            self.chip_cost_observe_1.setVisible(True)
+        else:
+            self.chip_cost_observe_1.setVisible(False)
+        self.chip_cost_observe_2.setText(
+            f"置信度 {cost.get('conf_score', '—')} · {cost.get('conf_label', '低置信')}")
+        self.lbl_cost_obs_1.setText(
+            f"浮盈亏 {_fmt_num(pnl, 2, signed=True) if pnl is not None else '—'} 亿"
+            f" · 当前浮盈 {_ratio_pct(dev, 2) if dev is not None else '—'}")
+        self.lbl_cost_obs_2.setText(
+            f"历史出金中位 {_ratio_pct(med, 1) if med is not None else '—'}；"
+            f"当前处于分布 {pct:.0f}% 分位（样本 {sample_n} 轮）。" if pct is not None else
+            f"历史出金中位 {_ratio_pct(med, 1) if med is not None else '—'}（样本 {sample_n} 轮）。")
+
+        # 明细表
+        self.cost_table.set_data(cost)
+        all_members = len([e for e in etfs])
+        self.lbl_cost_table_meta.setText(f"{n_group} 组 / {all_members} 只")
+        split_n = len(d.get("split_events") or [])
+        points = d.get("point_sources") or {}
+        fallback_n = sum(1 for v in points.values()
+                         if isinstance(v, dict) and v.get("source") == "group_nav_fallback")
+        self.lbl_cost_table_meta.setToolTip(
+            f"已自动识别调整拆分/折算事件 {split_n} 次；"
+            f"指数点位历史源 {max(0, len(points) - fallback_n)} 组，"
+            f"成员净值归一化 fallback {fallback_n} 组")
+        self.btn_cost_adjust.setEnabled(True)
+
     def _goto_tab(self, key: str) -> None:
         idx = self._tab_index.get(key)
         if idx is not None:
@@ -736,6 +1291,8 @@ class EtfFlowView(QWidget):
                 # 回看日期以实际生效日为准（非交易日/无数据日已向前回退）
                 self._as_of_date = str(ov.get("target_date"))
         self._render()
+        if self._cost_loaded:
+            self._load_cost_data(round_index=self._cost_selected_round, force=True)
         _cost = time.perf_counter() - _t0
         if _cost > 0.15:                      # 卡顿可观测：日志里直接看到每次刷新的真实耗时
             logger.info("国家队跟踪刷新耗时 %.2fs", _cost)
@@ -915,6 +1472,8 @@ class EtfFlowView(QWidget):
         self._update_history_button()
         self._render_structure()
         self._render_trend()
+        if self._cost_loaded:
+            self._render_cost()
 
     def _refresh_group_labels(self) -> None:
         counts = self.detail_model.group_counts()
