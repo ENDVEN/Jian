@@ -23,6 +23,7 @@ verified: auto
 | `core/database.py` | — | 1 | 636 |
 | `core/dividend.py` | 分红送转事件规范化（★2.51 / INDEX-VALUATION S3）。 | 7 | 117 |
 | `core/engine.py` | — | 1 | 301 |
+| `core/etf_cost_metrics.py` | 宽基 ETF 份额专题 · 成本跟踪纯计算（★2.53 / ETF-COST-TRACKING P0-P1 初始）。 | 16 | 658 |
 | `core/etf_flow_metrics.py` | 宽基 ETF 份额专题 · 指标与自研评分（★2.30 / ETF-FLOW-TOPIC P0/P2；v4 两层模型）。 | 28 | 1573 |
 | `core/etf_flow_state.py` | 宽基 ETF 份额专题 · 单一 FilterState（★2.30 / ETF-FLOW-TOPIC P0）。 | 1 | 73 |
 | `core/formula/__init__.py` | 通达信(优先)/Pine 兼容 公式引擎。 | 3 | 41 |
@@ -204,6 +205,7 @@ verified: auto
 | `tests/unit/test_etf_action_audit.py` | — | 3 | 38 |
 | `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
 | `tests/unit/test_etf_benchmarks.py` | ETF/LOF → 跟踪指数基准映射单测（★2.42 / ETF-LOF P2）。 | 1 | 37 |
+| `tests/unit/test_etf_cost_metrics.py` | 成本跟踪纯计算单测（★2.53 / ETF-COST-TRACKING P0-P1；全部离线合成数据）。 | 2 | 179 |
 | `tests/unit/test_etf_feed.py` | — | 3 | 311 |
 | `tests/unit/test_etf_flow_metrics.py` | ETF-FLOW-TOPIC M1 纯逻辑单测：池/存储/指标/评分/概览/解析/刷新编排。 | 8 | 1023 |
 | `tests/unit/test_fund_roster.py` | — | 3 | 108 |
@@ -417,4 +419,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 403 个 .py 文件。
+> 共 405 个 .py 文件。
