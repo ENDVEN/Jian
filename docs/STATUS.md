@@ -17,8 +17,8 @@ verified: 2026-12-18
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.49**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.49 指数估值 自算试点 关联基金 多行业` |
+| 版本 | **2.50**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.50 指数估值 分类切换提速 缓存向量化` |
 | 推送 | ⬜ 本版已提交、待推送 |
 | 工作区 | ✅ 无未提交改动（**2.49 已提交：指数估值阶段 C 试点 + 关联基金/多行业 + 双击交互，待用户实机验收/未 push**）—— **阶段 C 试点**：新增 `core/index_valuation_self.py`、`data/index_valuation_self.py`、`scripts/audit_index_self_valuation.py`，新增 derived 分区 `index_valuation_self`（`index/valuation_self`，登记 schema/zone/KNOWN_EXCLUDED）；`000811.CSI` 50/50 成分 raw+6季财报补齐、实际记录 1 日自算；20 日静态当前权重诊断 11 validated / 9 pending / 0 mismatch（PE 中位误差 1.38%、P90 2.35%；ROE 0.94pp/0.97pp；PB 4.91%/7.20% 待口径校准；股息率缺底稿）；主源仍外部、未自动切；主列表刷新成功后顺手记录试点（`PILOT_CODES`）。**关联基金**：参考站 `/index-valuation/funds` 四组接入 + 12h 本地缓存（`index_detail/funds/<code>.json`）+ UI 胶囊/表 + 场内 ETF/LOF 双击确认窗（加自选/看K线），场外不操作。**多行业体系**：成分股行业穿透支持申万/中证/Wind（解析 `hy.*_category`，旧缓存自动刷新）。**交互**：成分股双击（确认窗：加入自选/查看K线，6位码规范化并同步行情页自选）；组合行点击/双击直达组合页对应详情（`PortfolioView.open_portfolio` 按 id/名称选中）；自选股保留空白占位并标注未来价值投资 F10 详情页。**离线就绪**：190/190 指数外部历史底稿全量回填（436,521 行，4 项不适用空指标）；full 离线包已构建并 verify 通过（14 资产/11,128 文件/454.39 MB，路径 `~/.jian_data/exports/jian-market-2026Q4.jianpack`，SHA256 `2f0c7256…a7b5`，**GitHub Releases 上传+`data/packs/index.json` 待人工**）；旧冒烟 chart **1080 / 0**、overlay **1292 / 2**（既有基线）；unit **379** / integration **3** / ui_smoke **89** 全绿 |
 | 最近三版 | `2.41` 主题系统 深色主题 设置切换 · `2.40` 离线数据包 导出界面 构建取消 · `2.39` 离线数据包 导入校验 覆盖回滚 |

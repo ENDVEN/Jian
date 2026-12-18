@@ -12,7 +12,8 @@ import pandas as pd
 from config import settings
 from core.index_valuation_detail import (
     MIN_HISTORY_POINTS, PERCENTILE_DIFF_LIMIT, align_percentile,
-    align_row_percentiles, attach_risk_premium, band_stats, fmt_num, fmt_signed,
+    align_row_percentiles, align_row_with_context, attach_risk_premium,
+    band_stats, build_percentile_context, fmt_num, fmt_signed,
     header_payload, info_payload, join_bond_yield, metric_chart_payload,
     metric_meta, performance_payload, percentile_rank, prepare_history,
     quote_payload, slice_by_range, stage_payload, tone_of, valuation_band_for_pct,
@@ -160,6 +161,30 @@ class TestAlignmentAndHeader(unittest.TestCase):
                               "start_date": "2020-07-27"}, hist)
         self.assertIn("不足 10 年", ins["note"])
         self.assertIn("2020-07-27", ins["note"])
+
+    def test_context_alignment_matches_row_helper(self):
+        hist = _history(100, start="2026-01-02",
+                        pb=[1.0 + i * 0.01 for i in range(100)])
+        row = {"kind": "index", "code": "000811.CSI", "name": "细分有色",
+               "recommand": "pb", "pe": 11.0, "pe_pct": 99.0,
+               "pb": 2.0, "pb_pct": 97.0, "xilv": 2.2, "xilv_pct": 50.0,
+               "roe": 0.21, "update_time": str(hist["date"].iloc[-1]),
+               "not_applicable": False}
+        direct = align_row_percentiles(row, hist)
+        ctx = build_percentile_context(hist)
+        self.assertFalse(ctx["empty"])
+        self.assertEqual(align_row_with_context(row, ctx), direct)
+        # already_clean 快速路径（服务层使用）与完整清洗口径等价
+        ctx_fast = build_percentile_context(prepare_history(hist),
+                                            already_clean=True)
+        self.assertEqual(align_row_with_context(row, ctx_fast), direct)
+        # 空历史：与旧接口一致地回退快照
+        ctx_empty = build_percentile_context(None)
+        self.assertTrue(ctx_empty["empty"])
+        out_empty = align_row_with_context(row, ctx_empty)
+        self.assertEqual(out_empty["pb_pct"], 97.0)
+        self.assertEqual(out_empty["pct_source"]["pb"], "snapshot")
+        self.assertEqual(align_row_percentiles(row, None), out_empty)
 
     def test_band_helpers(self):
         self.assertEqual(valuation_band_for_pct("pe", 5.0), "extlow")
@@ -660,6 +685,23 @@ class TestDetailDataLayer(unittest.TestCase):
 
     def test_percentile_diff_limit_constant(self):
         self.assertGreater(PERCENTILE_DIFF_LIMIT, 0)
+
+    def test_clean_frame_date_validation_and_dedupe(self):
+        from data.index_valuation_history import _clean_frame
+        df = pd.DataFrame([
+            {"date": "2026-12-17", "pe": 11.0, "pb": 2.0, "xilv": 2.0,
+             "roe": 0.2, "close": 8000.0},
+            {"date": "bad-date", "pe": 12.0, "pb": 2.1, "xilv": 2.0,
+             "roe": 0.2, "close": 8001.0},
+            {"date": "2026-02-30", "pe": 13.0, "pb": 2.2, "xilv": 2.0,
+             "roe": 0.2, "close": 8002.0},
+            {"date": " 2026-12-16 ", "pe": 10.5, "pb": 1.9, "xilv": 2.0,
+             "roe": 0.2, "close": 7999.0},
+        ])
+        out = _clean_frame(df)
+        self.assertEqual(list(out["date"]), ["2026-12-16", "2026-12-17"])
+        self.assertAlmostEqual(float(out["pe"].iloc[0]), 10.5)
+        self.assertAlmostEqual(float(out["pb"].iloc[1]), 2.0)
 
     def test_append_snapshot_history_preserves_close(self):
         from data.index_valuation_history import ZONE_INDEX_VALUATION_HISTORY

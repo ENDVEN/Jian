@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from datetime import date, datetime
+from unittest import mock
 
 import pandas as pd
 
@@ -327,6 +328,101 @@ class TestService(unittest.TestCase):
         snap = self.svc.load_snapshot()
         self.assertTrue(snap["ok"])
         self.assertEqual(len(snap["rows"]), 190)
+
+    def test_alignment_cache_reuse_and_invalidation(self):
+        lake = get_lake()
+        code = "000811.CSI"
+        n = 60
+        dates = pd.bdate_range(end="2026-12-17", periods=n)
+        hist = pd.DataFrame({
+            "date": [d.strftime("%Y-%m-%d") for d in dates],
+            "pe": [11.0] * n,
+            "pb": [1.0 + i * 0.02 for i in range(n)],
+            "xilv": [2.0] * n, "roe": [0.2] * n, "close": [8000.0] * n,
+            "source": ["测试源"] * n,
+            "fetched_at": ["2026-12-17 18:00:00"] * n,
+        })
+        self.assertTrue(lake.save_data(ZONE_INDEX_VALUATION_HISTORY, code, hist))
+        self.svc.refresh()
+        snap = self.svc.load_snapshot()
+        self.assertIsNone(self.svc._align_cache.get(code))
+        rows1 = self.svc.list_category("hy", snap)
+        r1 = next(r for r in rows1 if r["code"] == code)
+        self.assertIn(code, self.svc._align_cache)
+        self.assertIn(code, self.svc._ctx_cache)
+        self.assertIsNotNone(r1["pct_recalc"]["pb"])
+        rows1_again = self.svc.list_category("jx", snap)
+        # 同分类/跨分类重复切换均直接命中缓存，不再调用对齐函数
+        import data.index_valuation_service as svc_mod
+        with mock.patch.object(svc_mod, "align_row_with_context",
+                               wraps=svc_mod.align_row_with_context) as spy:
+            rows2 = self.svc.list_category("hy", snap)
+            rows_jx2 = self.svc.list_category("jx", snap)
+            self.assertEqual(spy.call_count, 0)
+        r2 = next(r for r in rows2 if r["code"] == code)
+        self.assertEqual(r2["pb_pct"], r1["pb_pct"])
+        self.assertEqual(r2["pct_recalc"], r1["pct_recalc"])
+        self.assertEqual(len(rows1_again), 13)
+        self.assertEqual(len(rows_jx2), 13)
+        # 历史内容变化（mtime 变）⇒ 缓存失效并重算
+        hist2 = hist.copy()
+        hist2["pb"] = [5.0 + i * 0.02 for i in range(n)]
+        self.assertTrue(lake.save_data(ZONE_INDEX_VALUATION_HISTORY, code, hist2))
+        rows3 = self.svc.list_category("hy", snap)
+        r3 = next(r for r in rows3 if r["code"] == code)
+        self.assertNotAlmostEqual(r3["pct_recalc"]["pb"],
+                                  r1["pct_recalc"]["pb"], places=2)
+        # 快照行值变化（即使历史不变）⇒ 签名变化、按新快照值重算
+        snap_changed = dict(snap)
+        snap_changed["rows"] = [dict(r) for r in snap["rows"]]
+        for row in snap_changed["rows"]:
+            if row["code"] == code:
+                row["pb"] = 10.0
+        rows4 = self.svc.list_category("hy", snap_changed)
+        r4 = next(r for r in rows4 if r["code"] == code)
+        self.assertNotEqual(r4["pct_recalc"]["pb"], r3["pct_recalc"]["pb"])
+        # 刷新成功清空对齐缓存
+        self.svc.refresh()
+        self.assertEqual(self.svc._align_cache, {})
+        self.assertEqual(self.svc._ctx_cache, {})
+
+    def test_watch_portfolio_rows_cache_invalidation(self):
+        lake = get_lake()
+        dates = pd.to_datetime(["2025-12-31", "2026-12-17"])
+        df = pd.DataFrame({
+            "date": dates, "open": [4.0, 4.4], "high": [4.0, 4.4],
+            "low": [4.0, 4.4], "close": [4.0, 4.4], "volume": [1.0, 1.0],
+        })
+        self.assertTrue(lake.save_data("etf_daily", "510300", df))
+        wl = WatchlistStore()
+        wl.entries = [make_entry("510300", "沪深300ETF")]
+        wl.save()
+        ps = PortfolioStore()
+        ps.save(new_portfolio(
+            "缓存组合",
+            members=members_from_entries([{"symbol": "510300", "name": "沪深300ETF"}],
+                                         mode="equal")))
+        rows1 = self.svc.list_category("zx", {})
+        self.assertEqual(len(rows1), 1)
+        self.assertIn("zx", self.svc._rows_cache)
+        # 列表内容变化 ⇒ 自选缓存失效
+        wl.entries = [make_entry("510300", "沪深300ETF"),
+                      make_entry("600519", "贵州茅台")]
+        wl.save()
+        rows2 = self.svc.list_category("zx", {})
+        self.assertEqual(len(rows2), 2)
+        self.assertIn("600519", {r["code"] for r in rows2})
+        # 组合内容变化 ⇒ 组合缓存失效
+        c1 = self.svc.list_category("zuhe", {})
+        self.assertEqual(len(c1), 1)
+        ps.save(new_portfolio("缓存组合2"))
+        c2 = self.svc.list_category("zuhe", {})
+        self.assertEqual({r["name"] for r in c2}, {"缓存组合", "缓存组合2"})
+        # 返回行是副本，调用方修改不会污染缓存
+        rows3 = self.svc.list_category("zx", {})
+        rows3[0]["name"] = "被调用方篡改"
+        rows4 = self.svc.list_category("zx", {})
+        self.assertNotEqual(rows4[0]["name"], "被调用方篡改")
 
     def test_watch_and_portfolio_only_ytd(self):
         lake = get_lake()

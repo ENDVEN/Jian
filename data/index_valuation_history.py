@@ -58,13 +58,21 @@ def _clean_frame(df) -> pd.DataFrame:
     for col in HISTORY_COLUMNS:
         if col not in out.columns:
             out[col] = None
-    out["date"] = out["date"].map(_day_str)
+    raw_dates = out["date"].astype(str).str.strip().str.slice(0, 10)
+    fmt_ok = raw_dates.str.match(r"^\d{4}-\d{2}-\d{2}$", na=False)
+    parsed_ok = pd.to_datetime(raw_dates, format="%Y-%m-%d",
+                               errors="coerce").notna()
+    out["date"] = raw_dates.where(fmt_ok & parsed_ok, "")
     out = out[out["date"] != ""]
     if len(out) == 0:
         return pd.DataFrame(columns=HISTORY_COLUMNS)
     for col in ("pe", "pb", "xilv", "roe", "close"):
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-    out = out.sort_values("date").drop_duplicates("date", keep="last")
+        if not pd.api.types.is_numeric_dtype(out[col]):
+            out[col] = pd.to_numeric(out[col], errors="coerce")
+    if not out["date"].is_monotonic_increasing:
+        out = out.sort_values("date")
+    if out["date"].duplicated().any():
+        out = out.drop_duplicates("date", keep="last")
     return out[HISTORY_COLUMNS].reset_index(drop=True)
 
 

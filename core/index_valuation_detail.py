@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pandas as pd
 
 from core.index_valuation import (
@@ -30,7 +31,8 @@ __all__ = [
     "prepare_history", "join_bond_yield", "attach_risk_premium", "slice_by_range",
     "metric_meta", "metric_values", "percentile_rank", "quantile", "band_stats",
     "valuation_band_for_pct", "chart_band_for_metric", "align_percentile",
-    "align_row_percentiles", "header_payload", "metric_chart_payload",
+    "align_row_percentiles", "align_row_with_context", "build_percentile_context",
+    "header_payload", "metric_chart_payload",
     "quote_payload", "performance_payload", "stage_payload", "info_payload",
     "fmt_num", "fmt_signed", "tone_of",
 ]
@@ -125,8 +127,12 @@ def _clean(history) -> pd.DataFrame:
                                      "yield_10y", "rp_diff", "rp_ratio",
                                      "source", "fetched_at"])
     for col in _NUM_COLS:
-        out[col] = pd.to_numeric(out[col], errors="coerce")
-    out = out.sort_values("date").drop_duplicates("date", keep="last")
+        if not pd.api.types.is_numeric_dtype(out[col]):
+            out[col] = pd.to_numeric(out[col], errors="coerce")
+    if not out["date"].is_monotonic_increasing:
+        out = out.sort_values("date")
+    if out["date"].duplicated().any():
+        out = out.drop_duplicates("date", keep="last")
     return out.reset_index(drop=True)
 
 
@@ -210,9 +216,8 @@ def _shift_date(date_str: str, years: int = 0, months: int = 0) -> str:
     return ts.strftime("%Y-%m-%d")
 
 
-def slice_by_range(history, range_key: str = "10") -> pd.DataFrame:
-    """按窗口切历史：all/10/5/3（相对最新日期向前 N 年；不足则全取）。"""
-    hist = prepare_history(history)
+def _slice_prepared(hist, range_key: str = "10") -> pd.DataFrame:
+    """对已 `prepare_history` 的历史按窗口切片（不再重复清洗/复制）。"""
     if len(hist) == 0:
         return hist
     key = str(range_key or "10").strip().lower()
@@ -227,6 +232,11 @@ def slice_by_range(history, range_key: str = "10") -> pd.DataFrame:
     if len(out) == 0:
         out = hist.tail(min(len(hist), years * 242))
     return out.reset_index(drop=True)
+
+
+def slice_by_range(history, range_key: str = "10") -> pd.DataFrame:
+    """按窗口切历史：all/10/5/3（相对最新日期向前 N 年；不足则全取）。"""
+    return _slice_prepared(prepare_history(history), range_key)
 
 
 def metric_meta(metric: str, rp_mode: str = "diff") -> dict:
@@ -271,9 +281,19 @@ def metric_values(frame: pd.DataFrame, metric: str, rp_mode: str = "diff") -> li
 def percentile_rank(value, values) -> float | None:
     """≤ value 的样本占比（%）；空值/空样本返回 None。"""
     v = as_float(value)
-    if v is None:
+    if v is None or values is None:
         return None
-    vals = [float(x) for x in (values or []) if as_float(x) is not None]
+    vals = []
+    for x in values:
+        if isinstance(x, (int, float)) and not isinstance(x, bool):
+            fx = float(x)
+            if math.isnan(fx) or math.isinf(fx):
+                continue
+            vals.append(fx)
+        else:
+            fx = as_float(x)
+            if fx is not None:
+                vals.append(fx)
     if not vals:
         return None
     cnt = sum(1 for x in vals if x <= v + 1e-12)
@@ -328,43 +348,61 @@ def chart_band_for_metric(metric: str, pct) -> str:
     return valuation_band_for_pct(key, p)
 
 
-def align_percentile(metric: str, history, snapshot_value=None,
-                     snapshot_pct=None, range_key: str = "10",
-                     diff_limit: float = PERCENTILE_DIFF_LIMIT,
-                     min_points: int = MIN_HISTORY_POINTS,
-                     as_of_date: str = "") -> dict:
-    """主列表与详情头卡共用的分位对齐 helper。
+def _align_shell(key: str, range_key: str, snap_value, snap_pct) -> dict:
+    return {"metric": key, "range_key": str(range_key or "10"),
+            "value": snap_value, "pct": snap_pct, "pct_source": "snapshot",
+            "history_pct": None, "history_value": None, "latest_date": "",
+            "n": 0, "insufficient": False}
 
-    · 本地历史可用（样本 ≥ min_points、不过期）⇒ 用本地历史重算分位；
-    · 与快照接口分位差 > diff_limit 个百分点 ⇒ 回退快照分位（snapshot_fallback）；
-    · 历史缺失/样本不足/滞后于快照数据日 ⇒ 回退快照分位（snapshot）；
-    · 两者都无 ⇒ pct=None（missing）。
-    """
-    key = str(metric or "").strip().lower()
-    snap_value = as_float(snapshot_value)
-    snap_pct = as_float(snapshot_pct)
-    hist = prepare_history(history)
-    out = {"metric": key, "range_key": str(range_key or "10"),
-           "value": snap_value, "pct": snap_pct, "pct_source": "snapshot",
-           "history_pct": None, "history_value": None, "latest_date": "",
-           "n": 0, "insufficient": False}
-    if len(hist) == 0 or key not in ("pe", "pb", "xilv", "roe"):
-        out["pct_source"] = "snapshot" if snap_pct is not None else "missing"
-        return out
-    rng = slice_by_range(hist, range_key)
-    vals_all = []
+
+def _metric_series(frame, key: str) -> tuple[list, float | None, str]:
+    """列向量化提取指标样本（等价于旧逐行 `_raw_metric_value`，不构造 Series）。"""
+    if frame is None or len(frame) == 0 or key not in frame.columns:
+        return [], None, ""
+    dates = frame["date"].tolist() if "date" in frame.columns else [""] * len(frame)
+    try:
+        arr = frame[key].to_numpy(dtype=float, na_value=np.nan)
+    except Exception:  # noqa: BLE001 —— 非数值坏列再走保守逐值转换
+        arr = None
+    if arr is not None:
+        mask = np.isfinite(arr)
+        if not mask.any():
+            return [], None, ""
+        vals = arr[mask].tolist()
+        if key == "roe":
+            vals = [v * 100.0 for v in vals]
+        last_idx = int(np.flatnonzero(mask)[-1])
+        return vals, vals[-1], str(dates[last_idx] or "")
+    values = frame[key].tolist()
+    vals_all: list[float] = []
     latest_val = None
     latest_date = ""
-    for _idx, row in rng.iterrows():
-        v = _raw_metric_value(row, key, "diff")
-        if v is not None:
-            vals_all.append(v)
-            latest_val = v
-            latest_date = str(row.get("date") or "")
+    for i, raw in enumerate(values):
+        v = as_float(raw)
+        if v is None:
+            continue
+        if key == "roe":
+            v = v * 100.0
+        vals_all.append(v)
+        latest_val = v
+        latest_date = str(dates[i] or "")
+    return vals_all, latest_val, latest_date
+
+
+def _align_early(key: str, range_key: str, snap_value, snap_pct) -> dict:
+    out = _align_shell(key, range_key, snap_value, snap_pct)
+    out["pct_source"] = "snapshot" if snap_pct is not None else "missing"
+    return out
+
+
+def _align_from_series(key: str, vals_all, latest_val, latest_date, n_rows, *,
+                       range_key: str, snap_value, snap_pct, diff_limit: float,
+                       min_points: int, as_of_date: str) -> dict:
+    out = _align_shell(key, range_key, snap_value, snap_pct)
     out.update({
-        "history_value": latest_val, "latest_date": latest_date,
+        "history_value": latest_val, "latest_date": str(latest_date or ""),
         "n": len(vals_all),
-        "insufficient": len(rng) < 2400,
+        "insufficient": int(n_rows) < 2400,
     })
     if snap_value is None and latest_val is not None:
         out["value"] = latest_val
@@ -389,11 +427,72 @@ def align_percentile(metric: str, history, snapshot_value=None,
     return out
 
 
-def align_row_percentiles(row: dict | None, history,
-                          range_key: str = "10",
-                          diff_limit: float = PERCENTILE_DIFF_LIMIT,
-                          min_points: int = MIN_HISTORY_POINTS) -> dict:
-    """主列表行：用本地历史重算 PE/PB/股息率分位并带回退来源（不改原始数值）。"""
+def _align_on_window(key: str, rng, *, range_key: str, snap_value, snap_pct,
+                     diff_limit: float, min_points: int, as_of_date: str) -> dict:
+    """在同一份已切片历史上完成单指标分位对齐（供单指标/多指标复用）。"""
+    if rng is None or key not in ("pe", "pb", "xilv", "roe"):
+        return _align_early(key, range_key, snap_value, snap_pct)
+    vals_all, latest_val, latest_date = _metric_series(rng, key)
+    return _align_from_series(
+        key, vals_all, latest_val, latest_date, len(rng),
+        range_key=range_key, snap_value=snap_value, snap_pct=snap_pct,
+        diff_limit=diff_limit, min_points=min_points, as_of_date=as_of_date)
+
+
+def build_percentile_context(history, range_key: str = "10", *,
+                             already_clean: bool = False) -> dict:
+    """预处理一份历史在指定窗口的各指标样本，供多行/跨分类复用。
+
+    返回 {"range_key", "empty", "n_rows", "insufficient", "series"}；
+    `series[metric]` 为 `{"vals", "latest_val", "latest_date"}`。
+    口径与 `align_percentile` / `slice_by_range` 完全一致；
+    `already_clean=True` 仅允许传入 `load_history` 已规整的表（日期/数值/排序去重），
+    供服务层避免重复清洗（缺省仍走完整 `prepare_history`）。
+    """
+    key = str(range_key or "10")
+    hist = history if already_clean else prepare_history(history)
+    if hist is None or len(hist) == 0:
+        return {"range_key": key, "empty": True, "n_rows": 0,
+                "insufficient": False, "series": {}}
+    rng = _slice_prepared(hist, key)
+    series = {}
+    for metric in ("pe", "pb", "xilv", "roe"):
+        vals_all, latest_val, latest_date = _metric_series(rng, metric)
+        series[metric] = {"vals": vals_all, "latest_val": latest_val,
+                          "latest_date": latest_date}
+    return {"range_key": key, "empty": False, "n_rows": len(rng),
+            "insufficient": len(rng) < 2400, "series": series}
+
+
+def align_percentile(metric: str, history, snapshot_value=None,
+                     snapshot_pct=None, range_key: str = "10",
+                     diff_limit: float = PERCENTILE_DIFF_LIMIT,
+                     min_points: int = MIN_HISTORY_POINTS,
+                     as_of_date: str = "") -> dict:
+    """主列表与详情头卡共用的分位对齐 helper。
+
+    · 本地历史可用（样本 ≥ min_points、不过期）⇒ 用本地历史重算分位；
+    · 与快照接口分位差 > diff_limit 个百分点 ⇒ 回退快照分位（snapshot_fallback）；
+    · 历史缺失/样本不足/滞后于快照数据日 ⇒ 回退快照分位（snapshot）；
+    · 两者都无 ⇒ pct=None（missing）。
+    """
+    key = str(metric or "").strip().lower()
+    snap_value = as_float(snapshot_value)
+    snap_pct = as_float(snapshot_pct)
+    hist = prepare_history(history)
+    if len(hist) == 0 or key not in ("pe", "pb", "xilv", "roe"):
+        return _align_early(key, range_key, snap_value, snap_pct)
+    rng = _slice_prepared(hist, range_key)
+    return _align_on_window(
+        key, rng, range_key=range_key, snap_value=snap_value, snap_pct=snap_pct,
+        diff_limit=diff_limit, min_points=min_points, as_of_date=as_of_date)
+
+
+def align_row_with_context(row: dict | None, context: dict,
+                           range_key: str = "10",
+                           diff_limit: float = PERCENTILE_DIFF_LIMIT,
+                           min_points: int = MIN_HISTORY_POINTS) -> dict:
+    """主列表行：基于 `build_percentile_context` 的预处理窗口对齐一行的 PE/PB/股息率分位。"""
     src = row or {}
     out = dict(src)
     sources: dict[str, str] = {}
@@ -403,12 +502,29 @@ def align_row_percentiles(row: dict | None, history,
         out["pct_source_main"] = ""
         out["pct_recalc"] = recalc
         return out
-    hist = prepare_history(history)
+    ctx = context if isinstance(context, dict) else {}
     as_of = str(src.get("update_time") or "")[:10]
+    if ctx.get("empty"):
+        for metric in ("pe", "pb", "xilv"):
+            res = _align_early(metric, range_key,
+                               as_float(src.get(metric)),
+                               as_float(src.get(f"{metric}_pct")))
+            out[f"{metric}_pct"] = res.get("pct")
+            sources[metric] = str(res.get("pct_source") or "snapshot")
+            recalc[metric] = res.get("history_pct")
+        out["pct_source"] = sources
+        out["pct_source_main"] = sources.get(main_metric(src), "")
+        out["pct_recalc"] = recalc
+        return out
+    n_rows = int(ctx.get("n_rows") or 0)
+    series_map = ctx.get("series") or {}
     for metric in ("pe", "pb", "xilv"):
-        res = align_percentile(
-            metric, hist, snapshot_value=src.get(metric),
-            snapshot_pct=src.get(f"{metric}_pct"), range_key=range_key,
+        s = series_map.get(metric) or {}
+        res = _align_from_series(
+            metric, s.get("vals") or [], s.get("latest_val"),
+            s.get("latest_date") or "", n_rows, range_key=range_key,
+            snap_value=as_float(src.get(metric)),
+            snap_pct=as_float(src.get(f"{metric}_pct")),
             diff_limit=diff_limit, min_points=min_points, as_of_date=as_of)
         out[f"{metric}_pct"] = res.get("pct")
         sources[metric] = str(res.get("pct_source") or "snapshot")
@@ -417,6 +533,17 @@ def align_row_percentiles(row: dict | None, history,
     out["pct_source_main"] = sources.get(main_metric(src), "")
     out["pct_recalc"] = recalc
     return out
+
+
+def align_row_percentiles(row: dict | None, history,
+                          range_key: str = "10",
+                          diff_limit: float = PERCENTILE_DIFF_LIMIT,
+                          min_points: int = MIN_HISTORY_POINTS) -> dict:
+    """主列表行：用本地历史重算 PE/PB/股息率分位并带回退来源（不改原始数值）。"""
+    context = build_percentile_context(history, range_key)
+    return align_row_with_context(
+        row, context, range_key=range_key, diff_limit=diff_limit,
+        min_points=min_points)
 
 
 def header_payload(row: dict | None, history, range_key: str = "10",

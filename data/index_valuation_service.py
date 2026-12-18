@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -17,7 +18,9 @@ import tempfile
 from datetime import date, datetime, timedelta
 
 from core.index_valuation import as_float, compute_ytd_return, weighted_ytd
-from core.index_valuation_detail import align_row_percentiles
+from core.index_valuation_detail import (
+    align_row_with_context, build_percentile_context,
+)
 from core.stock_valuation import SELF_CALC_SOURCE
 from data import index_registry
 from data.asset_codes import normalize_code
@@ -32,7 +35,9 @@ from data.index_valuation_history import (
 )
 from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore
-from data.stock_valuation_service import StockValuationService
+from data.stock_valuation_service import (
+    StockValuationService, ZONE_STOCK_VALUATION_SELF,
+)
 from data.watchlist_store import WatchlistStore
 
 logger = logging.getLogger(__name__)
@@ -167,6 +172,9 @@ class IndexValuationService:
         self._now_fn = now_fn
         self._ytd_cache: dict[tuple[str, str, float], float | None] = {}
         self._hist_cache: dict[str, tuple[float, object]] = {}
+        self._ctx_cache: dict[str, tuple[float, dict]] = {}
+        self._align_cache: dict[str, tuple[tuple, dict]] = {}
+        self._rows_cache: dict[str, tuple[tuple, list[dict]]] = {}
         self._stock_val: StockValuationService | None = None
 
     def _now(self, now: datetime | None = None) -> datetime:
@@ -301,6 +309,9 @@ class IndexValuationService:
             }
             save_meta(lake, meta)
             self._ytd_cache.clear()
+            self._ctx_cache.clear()
+            self._align_cache.clear()
+            self._rows_cache.clear()
             # ★2.49 阶段 C 试点：仅在后台刷新成功后顺手记录试点指数当日自算快照
             # （无成分缓存/无本地底稿时自动跳过；不阻断主刷新、不改变外部主源）
             try:
@@ -394,10 +405,11 @@ class IndexValuationService:
         return self._align_percentiles(rows)
 
     # ---------------- 主列表分位对齐（★2.46 / 与详情头卡同 helper） ----------------
-    def _history_for_alignment(self, code: str):
+    def _history_entry(self, code: str):
+        """返回 `(mtime, hist)`；同一 code 按历史文件 mtime 缓存。"""
         code = str(code or "").strip()
         if not code:
-            return None
+            return 0.0, None
         lake = self._lake_obj()
         try:
             mtime = float(lake.file_mtime(ZONE_INDEX_VALUATION_HISTORY, code))
@@ -405,7 +417,7 @@ class IndexValuationService:
             mtime = 0.0
         hit = self._hist_cache.get(code)
         if hit is not None and hit[0] == mtime:
-            return hit[1]
+            return mtime, hit[1]
         if mtime > 0:
             try:
                 hist = load_history(lake, code)
@@ -417,7 +429,49 @@ class IndexValuationService:
         if len(self._hist_cache) > 512:
             self._hist_cache.clear()
             self._hist_cache[code] = (mtime, hist)
-        return hist
+        return mtime, hist
+
+    def _history_for_alignment(self, code: str):
+        return self._history_entry(code)[1]
+
+    def _percentile_context(self, code: str, mtime: float, hist) -> dict:
+        """按 code+mtime 缓存 10 年窗口的指标样本（多分类/多行复用）。"""
+        hit = self._ctx_cache.get(code)
+        if hit is not None and hit[0] == mtime:
+            return hit[1]
+        ctx = build_percentile_context(hist, "10", already_clean=True)
+        self._ctx_cache[code] = (mtime, ctx)
+        if len(self._ctx_cache) > 512:
+            self._ctx_cache.clear()
+            self._ctx_cache[code] = (mtime, ctx)
+        return ctx
+
+    @staticmethod
+    def _alignment_signature(row: dict, mtime: float) -> tuple:
+        """对齐结果只依赖这些字段 + 历史文件 mtime；快照刷新/值变化自动失效。"""
+        return (
+            mtime,
+            str(row.get("kind") or "index"),
+            bool(row.get("not_applicable")),
+            str(row.get("recommand") or ""),
+            row.get("pe"), row.get("pe_pct"),
+            row.get("pb"), row.get("pb_pct"),
+            row.get("xilv"), row.get("xilv_pct"),
+            str(row.get("update_time") or ""),
+        )
+
+    @staticmethod
+    def _apply_cached_alignment(row: dict, fields: dict) -> dict:
+        out = dict(row)
+        out["pe_pct"] = fields.get("pe_pct")
+        out["pb_pct"] = fields.get("pb_pct")
+        out["xilv_pct"] = fields.get("xilv_pct")
+        src = fields.get("pct_source")
+        out["pct_source"] = dict(src) if isinstance(src, dict) else {}
+        out["pct_source_main"] = str(fields.get("pct_source_main") or "")
+        recalc = fields.get("pct_recalc")
+        out["pct_recalc"] = dict(recalc) if isinstance(recalc, dict) else {}
+        return out
 
     def _align_percentiles(self, rows: list[dict]) -> list[dict]:
         """本地历史重算 PE/PB/股息率分位；缺失/超差回退快照（pct_source 可追溯）。"""
@@ -431,7 +485,8 @@ class IndexValuationService:
                 row.setdefault("pct_recalc", {})
                 out.append(row)
                 continue
-            hist = self._history_for_alignment(str(row.get("code") or ""))
+            code = str(row.get("code") or "")
+            mtime, hist = self._history_entry(code)
             if hist is None or len(hist) == 0:
                 row = dict(row)
                 row["pct_source"] = {"pe": "snapshot", "pb": "snapshot",
@@ -440,7 +495,25 @@ class IndexValuationService:
                 row["pct_recalc"] = {}
                 out.append(row)
                 continue
-            out.append(align_row_percentiles(row, hist))
+            sig = self._alignment_signature(row, mtime)
+            cached = self._align_cache.get(code)
+            if cached is not None and cached[0] == sig:
+                out.append(self._apply_cached_alignment(row, cached[1]))
+                continue
+            ctx = self._percentile_context(code, mtime, hist)
+            aligned = align_row_with_context(row, ctx)
+            fields = {k: aligned.get(k) for k in (
+                "pe_pct", "pb_pct", "xilv_pct", "pct_source",
+                "pct_source_main", "pct_recalc")}
+            self._align_cache[code] = (
+                sig, {k: dict(v) if isinstance(v, dict) else v
+                      for k, v in fields.items()})
+            if len(self._align_cache) > 512:
+                self._align_cache.clear()
+                self._align_cache[code] = (
+                    sig, {k: dict(v) if isinstance(v, dict) else v
+                          for k, v in fields.items()})
+            out.append(aligned)
         return out
 
     def category_counts(self, snapshot: dict | None = None) -> dict[str, int]:
@@ -516,6 +589,37 @@ class IndexValuationService:
         }
         return row
 
+    @staticmethod
+    def _safe_mtime(lake, zone: str, filename: str) -> float:
+        try:
+            return float(lake.file_mtime(zone, filename))
+        except Exception:  # noqa: BLE001
+            return 0.0
+
+    def _valuation_data_signature(self, symbols: list[str]) -> tuple:
+        """自算/今年收益依赖的数据文件签名（不复权日线、自算历史、财报、行情日线）。"""
+        lake = self._lake_obj()
+        sym_sig = []
+        for sym in sorted({str(s).strip() for s in symbols if str(s).strip()}):
+            try:
+                zone = lake.daily_zone_for(sym)
+                daily_mt = self._safe_mtime(lake, zone, sym)
+            except Exception:  # noqa: BLE001
+                daily_mt = 0.0
+            sym_sig.append((
+                sym,
+                daily_mt,
+                self._safe_mtime(lake, "kline_daily_raw", sym),
+                self._safe_mtime(lake, ZONE_STOCK_VALUATION_SELF, sym),
+            ))
+        report_sig = []
+        try:
+            for q in lake.list_zone("fin_report"):
+                report_sig.append((q, self._safe_mtime(lake, "fin_report", q)))
+        except Exception:  # noqa: BLE001
+            pass
+        return tuple(sym_sig), tuple(report_sig)
+
     def _watch_rows(self) -> list[dict]:
         try:
             entries = WatchlistStore().entries_all()
@@ -523,6 +627,14 @@ class IndexValuationService:
             logger.warning("读取自选股失败：%s", exc)
             return []
         symbols = [str(e.get("symbol") or "").strip() for e in entries]
+        sig = (
+            tuple((str(e.get("symbol") or ""), str(e.get("name") or ""))
+                  for e in entries),
+            self._valuation_data_signature(symbols),
+        )
+        hit = self._rows_cache.get("zx")
+        if hit is not None and hit[0] == sig:
+            return copy.deepcopy(hit[1])
         vals: dict[str, dict] = {}
         if symbols:
             try:
@@ -549,6 +661,7 @@ class IndexValuationService:
             }
             key = normalize_code(sym) or sym
             rows.append(self._apply_self_calc_row(row, vals.get(key) or vals.get(sym)))
+        self._rows_cache["zx"] = (sig, copy.deepcopy(rows))
         return rows
 
     def _portfolio_rows(self) -> list[dict]:
@@ -562,6 +675,16 @@ class IndexValuationService:
             for m in (p.get("members") or []):
                 if isinstance(m, dict):
                     all_syms.append(str(m.get("symbol") or "").strip())
+        port_sig = tuple(
+            (str(p.get("id") or ""), str(p.get("name") or ""), str(p.get("cash")),
+             tuple((str(m.get("symbol") or ""), str(m.get("weight")),
+                    str(m.get("name") or ""))
+                   for m in (p.get("members") or []) if isinstance(m, dict)))
+            for p in items)
+        sig = (port_sig, self._valuation_data_signature(all_syms))
+        hit = self._rows_cache.get("zuhe")
+        if hit is not None and hit[0] == sig:
+            return copy.deepcopy(hit[1])
         vals: dict[str, dict] = {}
         if all_syms:
             try:
@@ -619,4 +742,5 @@ class IndexValuationService:
                     "reason": "组合自算：亏损/净资产为负成员在对应指标剔除并重新归一权重",
                 }
             rows.append(row)
+        self._rows_cache["zuhe"] = (sig, copy.deepcopy(rows))
         return rows
