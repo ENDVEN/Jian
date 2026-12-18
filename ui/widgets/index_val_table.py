@@ -106,25 +106,26 @@ def row_tooltip(row: dict | None, key: str) -> str:
     if kind == "portfolio":
         if is_self_calc_row(row):
             detail = row.get("valuation_detail") or {}
-            lines.append("组合估值：本地个股自算聚合（PE/PB 加权调和平均，ROE 加权平均；"
+            lines.append("组合估值：本地个股自算聚合（PE/PB 加权调和平均，ROE/股息率加权平均；"
                          "亏损/净资产为负成员在对应指标剔除并重新归一权重）")
             lines.append(f"PE 有效 {detail.get('pe_count', 0)} 只 · "
                          f"PB 有效 {detail.get('pb_count', 0)} 只 · "
+                         f"股息率有效 {detail.get('xilv_count', 0)} 只 · "
                          f"截至 {row.get('update_time') or '—'}")
             lines.append("自算分位需从启用日按日积累（≥20 个交易日后展示），不与外部指数分位混排")
         else:
-            lines.append("用户自建组合：暂无本地自算估值数据（需补不复权日线与季度财报）")
+            lines.append("用户自建组合：暂无本地自算估值数据（需补不复权日线、季度财报与分红底稿）")
     elif kind == "watch":
         if is_self_calc_row(row):
             detail = row.get("valuation_detail") or {}
-            lines.append("自选估值：本地个股自算（PE TTM / PB LF / ROE 最新报告期）")
+            lines.append("自选估值：本地个股自算（PE TTM / PB LF / ROE 最新报告期 / 股息率近12月）")
             lines.append(f"估值日 {row.get('update_time') or '—'} · "
                          f"报告期 {detail.get('report_date') or '—'} · "
                          f"自算历史 {int(detail.get('history_n') or 0)} 日")
             if detail.get("reason"):
                 lines.append(str(detail.get("reason")))
         else:
-            lines.append("来自现有自选股列表：暂无本地自算估值数据（需补不复权日线与季度财报）")
+            lines.append("来自现有自选股列表：暂无本地自算估值数据（需补不复权日线、季度财报与分红底稿）")
     else:
         band = valuation_band(row)
         m = {"pe": "PE", "pb": "PB", "xilv": "股息率"}[main_metric(row)]

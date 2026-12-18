@@ -25,8 +25,8 @@ from dataclasses import dataclass
 
 __all__ = ['ZoneSchema', 'SCHEMA', 'DAILY', 'ETF_DAILY', 'FUTURES_DAILY',
            'ETF_SHARE_DAILY', 'INDEX_VALUATION', 'INDEX_VALUATION_HISTORY',
-           'STOCK_VALUATION_SELF', 'INDEX_VALUATION_SELF', 'KNOWN_UNSUPPORTED',
-           'schema_for', 'split_columns']
+           'DIVIDEND_EVENT', 'STOCK_VALUATION_SELF', 'INDEX_VALUATION_SELF',
+           'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
 
 
 @dataclass(frozen=True)
@@ -86,6 +86,13 @@ INDEX_VALUATION_HISTORY = ZoneSchema(
     optional=('pe', 'pb', 'xilv', 'roe', 'close', 'source', 'fetched_at'),
 )
 
+# ★2.51 / INDEX-VALUATION S3：A 股分红送转事件底稿（per-symbol parquet；每股口径）
+DIVIDEND_EVENT = ZoneSchema(
+    zone='dividend_event',
+    required=('symbol', 'ex_date'),
+    optional=('cash_div', 'stock_div', 'transfer_div', 'source', 'fetched_at'),
+)
+
 # ★2.47 / INDEX-VALUATION 阶段 B：本地个股自算估值历史（per-symbol parquet，按日幂等追加）
 STOCK_VALUATION_SELF = ZoneSchema(
     zone='stock_valuation_self',
@@ -101,7 +108,8 @@ INDEX_VALUATION_SELF = ZoneSchema(
     optional=('pe', 'pb', 'xilv', 'roe', 'constituent_count', 'stock_count',
               'pe_count', 'pb_count', 'roe_count', 'xilv_count',
               'pe_weight_pct', 'pb_weight_pct', 'roe_weight_pct',
-              'xilv_weight_pct', 'covered_weight_pct', 'source', 'fetched_at'),
+              'xilv_weight_pct', 'covered_weight_pct', 'weight_basis',
+              'source', 'fetched_at'),
 )
 
 SCHEMA = {
@@ -111,6 +119,7 @@ SCHEMA = {
     'futures_daily': FUTURES_DAILY,
     'index_valuation': INDEX_VALUATION,
     'index_valuation_history': INDEX_VALUATION_HISTORY,
+    'dividend_event': DIVIDEND_EVENT,
     'stock_valuation_self': STOCK_VALUATION_SELF,
     'index_valuation_self': INDEX_VALUATION_SELF,
     # 指数日线：无 `amount`（实测 29 个文件都没有）⇒ 显式登记为 optional，不许当 required

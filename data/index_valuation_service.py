@@ -611,6 +611,7 @@ class IndexValuationService:
                 daily_mt,
                 self._safe_mtime(lake, "kline_daily_raw", sym),
                 self._safe_mtime(lake, ZONE_STOCK_VALUATION_SELF, sym),
+                self._safe_mtime(lake, "dividend_event", sym),
             ))
         report_sig = []
         try:
@@ -739,6 +740,7 @@ class IndexValuationService:
                     "pe_count": int(agg.get("pe_count") or 0),
                     "pb_count": int(agg.get("pb_count") or 0),
                     "roe_count": int(agg.get("roe_count") or 0),
+                    "xilv_count": int(agg.get("xilv_count") or 0),
                     "reason": "组合自算：亏损/净资产为负成员在对应指标剔除并重新归一权重",
                 }
             rows.append(row)

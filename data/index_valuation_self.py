@@ -24,6 +24,7 @@ from core.index_valuation_self import (
     aggregate_index_valuation, compare_index_snapshot, constituent_six_code,
     summarize_index_audit, switch_decision,
 )
+from data.asset_codes import normalize_code
 from data.index_valuation_detail import IndexValuationDetailService
 from data.index_valuation_history import load_history as load_external_history
 from data.market_db import get_lake
@@ -55,6 +56,7 @@ class IndexValuationSelfService:
         self._stock = stock_service or StockValuationService(
             lake=self._lake, now_fn=now_fn)
         self._detail = detail_service or IndexValuationDetailService(lake=self._lake)
+        self._shares_cache: dict[tuple, dict[str, float]] = {}
 
     def _lake_obj(self):
         return self._lake if self._lake is not None else get_lake()
@@ -70,6 +72,96 @@ class IndexValuationSelfService:
     def load_constituents(self, code: str) -> list[dict]:
         payload = self._detail.load_constituents(str(code or "").strip(), refresh=False)
         return list((payload or {}).get("stocks") or [])
+
+    @staticmethod
+    def _shares_from_constituent(c: dict) -> float | None:
+        """成分缓存里的总市值文本（如 `6715亿`）÷ 现价 → 近似总股本（常规路径兜底）。"""
+        text = str(c.get("scale") or "").strip().replace(",", "")
+        price = as_float(c.get("price"))
+        if not text or price is None or price <= 0:
+            return None
+        import re  # noqa: PLC0415
+        m = re.search(r"([0-9]+(?:\.[0-9]+)?)", text)
+        if not m:
+            return None
+        num = as_float(m.group(1))
+        if num is None or num <= 0:
+            return None
+        if "万亿" in text:
+            yuan = num * 1e12
+        elif "亿" in text:
+            yuan = num * 1e8
+        elif "万" in text:
+            yuan = num * 1e4
+        else:
+            yuan = num
+        return yuan / float(price)
+
+    def total_shares_for(self, constituents: list[dict]) -> dict[str, float]:
+        """推导成分总股本（6 位代码）：优先本地 `valuation` 快照 ÷ 同日不复权收盘，
+        缺失项再用成分缓存 `scale ÷ price` 近似兜底（只读本地、不联网）。
+
+        聚合层仅在全部成分都有正的总股本时使用总市值权重；否则回退成分权重。
+        """
+        lake = self._lake_obj()
+        raw_rows = [c for c in (constituents or []) if isinstance(c, dict)]
+        codes = []
+        for c in raw_rows:
+            code = constituent_six_code(c.get("code") or c.get("symbol"))
+            if code and code not in codes:
+                codes.append(code)
+        if not codes:
+            return {}
+        try:
+            keys = sorted(lake.list_zone("valuation"))
+        except Exception:  # noqa: BLE001
+            keys = []
+        day = keys[-1] if keys else ""
+        try:
+            mtime = float(lake.file_mtime("valuation", day)) if day else 0.0
+        except Exception:  # noqa: BLE001
+            mtime = 0.0
+        ck = (day, mtime, tuple(codes))
+        hit = self._shares_cache.get(ck)
+        if hit is not None:
+            return dict(hit)
+        shares: dict[str, float] = {}
+        if day:
+            try:
+                val = lake.load_data("valuation", day)
+            except Exception:  # noqa: BLE001
+                val = None
+            if (val is not None and not getattr(val, "empty", True)
+                    and "symbol" in val.columns and "total_mktcap" in val.columns):
+                mcap: dict[str, float] = {}
+                for rec in val.to_dict("records"):
+                    sym = normalize_code(rec.get("symbol"))
+                    mc = as_float(rec.get("total_mktcap"))
+                    if sym and mc is not None and mc > 0:
+                        mcap[sym] = float(mc)
+                for code in codes:
+                    mc = mcap.get(code)
+                    if not mc:
+                        continue
+                    try:
+                        pdate, px = self._stock.price_on(code, day)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if pdate == day and px is not None and px > 0:
+                        shares[code] = mc / float(px)
+        if len(shares) < len(codes):
+            for c in raw_rows:
+                code = constituent_six_code(c.get("code") or c.get("symbol"))
+                if not code or code in shares:
+                    continue
+                approx = self._shares_from_constituent(c)
+                if approx is not None and approx > 0:
+                    shares[code] = approx
+        self._shares_cache[ck] = dict(shares)
+        if len(self._shares_cache) > 16:
+            self._shares_cache.clear()
+            self._shares_cache[ck] = dict(shares)
+        return shares
 
     def load_history(self, code: str) -> pd.DataFrame:
         code = str(code or "").strip()
@@ -141,8 +233,10 @@ class IndexValuationSelfService:
                     res = dict(res)
                     res["roe"] = eps_ttm / bps
                 results[sym] = res
+        total_shares = self.total_shares_for(rows)
         out = aggregate_index_valuation(rows, results, date=day,
-                                        fetched_at=self._now_str())
+                                        fetched_at=self._now_str(),
+                                        total_shares=total_shares)
         out["code"] = code
         return out
 
@@ -158,6 +252,8 @@ class IndexValuationSelfService:
 
     @staticmethod
     def _same_row(prev: pd.Series, rec: dict) -> bool:
+        if str(prev.get("weight_basis") or "") != str(rec.get("weight_basis") or ""):
+            return False
         check = ("pe", "pb", "xilv", "roe", "constituent_count", "stock_count",
                  "pe_count", "pb_count", "roe_count", "xilv_count",
                  "pe_weight_pct", "pb_weight_pct", "roe_weight_pct",

@@ -23,6 +23,7 @@ from core.stock_valuation import (
     summarize_audit,
 )
 from data.asset_codes import is_fund_code, normalize_code
+from data.hithink_feed import HithinkProvider
 from data.market_db import get_lake
 
 logger = logging.getLogger(__name__)
@@ -71,12 +72,15 @@ def universe_symbols() -> list[str]:
 
 
 class StockValuationService:
-    def __init__(self, lake=None, now_fn=None):
+    def __init__(self, lake=None, now_fn=None, *, dividend_service=None,
+                 hithink_client=None):
         self._lake = lake
         self._now_fn = now_fn
         self._reports_cache: dict[str, list[dict]] | None = None
         self._reports_sig: tuple = ()
         self._raw_cache: dict[str, tuple[float, pd.DataFrame | None]] = {}
+        self._dividend_service = dividend_service
+        self._hithink_client = hithink_client
 
     def _lake_obj(self):
         return self._lake if self._lake is not None else get_lake()
@@ -87,6 +91,25 @@ class StockValuationService:
         except Exception:  # noqa: BLE001
             now = datetime.now()
         return now.strftime("%Y-%m-%d %H:%M:%S")
+
+    def _dividend_svc(self):
+        if self._dividend_service is None:
+            from data.dividends import DividendService  # noqa: PLC0415
+            self._dividend_service = DividendService(lake=self._lake,
+                                                     now_fn=self._now_fn)
+        return self._dividend_service
+
+    def _hithink(self):
+        if self._hithink_client is None:
+            self._hithink_client = HithinkProvider()
+        return self._hithink_client
+
+    def _hithink_available(self) -> bool:
+        try:
+            fn = getattr(self._hithink(), "available", None)
+            return bool(fn()) if callable(fn) else True
+        except Exception:  # noqa: BLE001
+            return False
 
     # ---------------- 本地财报 / 不复权价 ----------------
     def report_quarters(self) -> list[str]:
@@ -271,6 +294,13 @@ class StockValuationService:
         else:
             pdate, close = self.price_on(sym, None)
             calc_date = pdate
+        if dividend_12m_ps is None:
+            try:
+                dividend_12m_ps = self._dividend_svc().dividend_12m_ps(
+                    sym, calc_date or None)
+            except Exception as exc:  # noqa: BLE001 —— 分红底稿异常不阻断 PE/PB/ROE
+                logger.debug("读取分红底稿失败 [%s]: %s", sym, exc)
+                dividend_12m_ps = None
         res = calc_stock_valuation(close, rep, calc_date or None,
                                    loss_as_na=loss_as_na,
                                    dividend_12m_ps=dividend_12m_ps)
@@ -367,34 +397,18 @@ class StockValuationService:
             out[sym] = {"pe": as_float(rec.get("pe")), "pb": as_float(rec.get("pb"))}
         return out, sources
 
-    def audit(self, symbols=None, asof=None) -> dict:
-        """自算 vs 外部快照对账；`symbols=None` 用自选+组合默认池。"""
-        dates = self.snapshot_dates()
-        if not dates:
-            summary = summarize_audit([])
-            return {"ok": False, "asof": "", "snapshot_source": "",
-                    "error": "本地暂无估值快照（valuation 分区为空）；先补 valuation_daily 或等待每日快照",
-                    "records": [], "summary": summary}
-        if asof is not None:
-            day = str(asof).strip()[:10]
-            if day not in dates:
-                return {"ok": False, "asof": day, "snapshot_source": "",
-                        "error": f"本地没有 {day} 的估值快照（现有：{dates[0]} ~ {dates[-1]}）",
-                        "records": [], "summary": summarize_audit([])}
-        else:
-            day = dates[-1]
-        ref_map, sources = self._load_valuation_snapshot(day)
-        # 本地 valuation 快照来自东财 ulist（市盈率-动态，不是 TTM）；PE 仅参考不参与判定
-        pe_comparable = not any("eastmoney_ulist" in s for s in sources)
-        pe_note = ("" if pe_comparable else
-                   "外部快照 PE 为东财动态市盈率（非 TTM），PE 误差仅作参考，"
-                   "validation_status 按已确认口径的 PB(LF) 判定")
+    @staticmethod
+    def _target_symbols(symbols) -> list[str]:
         raw_syms = list(symbols) if symbols is not None else universe_symbols()
         seen: list[str] = []
         for s in raw_syms:
             sym = _clean_symbol(s)
             if sym and sym not in seen:
                 seen.append(sym)
+        return seen
+
+    def _audit_records(self, seen: list[str], day: str, ref_map: dict[str, dict],
+                       *, pe_comparable: bool, pe_note: str) -> list[dict]:
         report_index = self._report_index()
         records = []
         for sym in seen:
@@ -411,14 +425,102 @@ class StockValuationService:
                 "pe_note": pe_note,
             }
             records.append(rec)
+        return records
+
+    def _audit_local(self, seen: list[str], asof=None) -> dict:
+        dates = self.snapshot_dates()
+        if not dates:
+            summary = summarize_audit([])
+            return {"ok": False, "asof": "", "snapshot_source": "", "benchmark": "local",
+                    "error": "本地暂无估值快照（valuation 分区为空）；先补 valuation_daily 或等待每日快照",
+                    "records": [], "summary": summary}
+        if asof is not None:
+            day = str(asof).strip()[:10]
+            if day not in dates:
+                return {"ok": False, "asof": day, "snapshot_source": "",
+                        "benchmark": "local",
+                        "error": f"本地没有 {day} 的估值快照（现有：{dates[0]} ~ {dates[-1]}）",
+                        "records": [], "summary": summarize_audit([])}
+        else:
+            day = dates[-1]
+        ref_map, sources = self._load_valuation_snapshot(day)
+        # 本地 valuation 快照来自东财 ulist（市盈率-动态，不是 TTM）；PE 仅参考不参与判定
+        pe_comparable = not any("eastmoney_ulist" in s for s in sources)
+        pe_note = ("" if pe_comparable else
+                   "外部快照 PE 为东财动态市盈率（非 TTM），PE 误差仅作参考，"
+                   "validation_status 按已确认口径的 PB(LF) 判定")
+        records = self._audit_records(seen, day, ref_map,
+                                      pe_comparable=pe_comparable, pe_note=pe_note)
         summary = summarize_audit(records)
         summary["benchmark_note"] = pe_note
         summary["snapshot_sources"] = sorted(sources)
+        summary["benchmark"] = "local"
         return {
             "ok": True, "asof": day, "snapshot_source": f"valuation/{day}.parquet",
-            "pe_comparable": pe_comparable, "benchmark_note": pe_note,
+            "benchmark": "local", "pe_comparable": pe_comparable,
+            "benchmark_note": pe_note,
             "target_count": len(seen), "records": records, "summary": summary,
         }
+
+    def _audit_hithink(self, seen: list[str], asof=None) -> dict:
+        """同花顺估值快照（PE TTM / PB MRQ）作同口径基准——可选增强路径。"""
+        if not seen:
+            return {"ok": False, "asof": "", "snapshot_source": "",
+                    "benchmark": "hithink", "error": "没有可对账的标的",
+                    "records": [], "summary": summarize_audit([])}
+        day = str(asof).strip()[:10] if asof is not None else ""
+        if len(day) != 10:
+            latest = ""
+            for sym in seen:
+                try:
+                    pdate, _px = self.price_on(sym, None)
+                except Exception:  # noqa: BLE001
+                    continue
+                if pdate and pdate > latest:
+                    latest = pdate
+            day = latest or datetime.now().strftime("%Y-%m-%d")
+        ref_map = self._hithink().fetch_valuation_snapshot(seen)
+        pe_note = ("同花顺估值快照（PE TTM / PB MRQ）与本地自算同日对账；"
+                   "PE/PB 均参与判定（可选增强数据源）")
+        records = self._audit_records(seen, day, ref_map,
+                                      pe_comparable=True, pe_note=pe_note)
+        summary = summarize_audit(records)
+        summary["benchmark_note"] = pe_note
+        summary["snapshot_sources"] = ["hithink_api"]
+        summary["benchmark"] = "hithink"
+        return {
+            "ok": True, "asof": day, "snapshot_source": "同花顺API 估值快照",
+            "benchmark": "hithink", "pe_comparable": True,
+            "benchmark_note": pe_note,
+            "target_count": len(seen), "records": records, "summary": summary,
+        }
+
+    def audit(self, symbols=None, asof=None, benchmark: str = "local") -> dict:
+        """自算 vs 外部基准对账；`symbols=None` 用自选+组合默认池。
+
+        `benchmark`：`local`（默认；本地 valuation 快照，东财动态 PE 仅参考、按 PB 判定）/
+        `hithink`（可选增强；同花顺估值快照 PE TTM/PB MRQ，PE/PB 共同判定）/
+        `auto`（配置了同花顺 Key 则优先 hithink，失败自动回退 local）。
+        """
+        mode = str(benchmark or "local").strip().lower()
+        seen = self._target_symbols(symbols)
+        want_hithink = mode in ("hithink", "ths", "同花顺") or (
+            mode == "auto" and self._hithink_available())
+        if want_hithink:
+            try:
+                return self._audit_hithink(seen, asof=asof)
+            except Exception as exc:  # noqa: BLE001 —— 可选增强失败不废常规路径
+                msg = f"同花顺对账失败：{str(exc)[:160]}"
+                if mode != "auto":
+                    return {"ok": False, "asof": str(asof or "")[:10],
+                            "snapshot_source": "", "benchmark": "hithink",
+                            "error": msg, "records": [],
+                            "summary": summarize_audit([])}
+                logger.warning("%s；回退本地估值快照对账", msg)
+                local = self._audit_local(seen, asof=asof)
+                local["benchmark_fallback_error"] = msg
+                return local
+        return self._audit_local(seen, asof=asof)
 
     # ---------------- 组合聚合辅助（供 IndexValuationService 调用） ----------------
     @staticmethod

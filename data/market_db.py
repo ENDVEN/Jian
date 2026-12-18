@@ -54,6 +54,8 @@ class DataLakeManager:
             # 3. 财务与基本面区 (Fundamentals)
             "fin_report": os.path.join(self.lake_root, "fundamentals", "report"),# 财报(资产负债表, 利润表, 现金流表)
             "valuation": os.path.join(self.lake_root, "fundamentals", "value"),  # 每日估值(PE, PB, PS, 股息率)
+            # ★2.51 / INDEX-VALUATION S3：A 股分红送转事件底稿（常规巨潮 / 可选同花顺）
+            "dividend_event": os.path.join(self.lake_root, "fundamentals", "dividends"),
             # ★2.47 / INDEX-VALUATION 阶段 B：本地个股自算估值历史（从启用日起按日积累）
             "stock_valuation_self": os.path.join(self.lake_root, "fundamentals", "self_valuation"),
             # ★2.49 / INDEX-VALUATION 阶段 C：国内指数本地自算历史（从启用日按日积累）

@@ -71,6 +71,7 @@ class TestIndexValuationSelfCore(unittest.TestCase):
         self.assertAlmostEqual(agg["pe_weight_pct"], 60.0)
         self.assertAlmostEqual(agg["pb_weight_pct"], 100.0)
         self.assertEqual(agg["source"], "self_calc")
+        self.assertEqual(agg["weight_basis"], "constituent_weight_fallback")
         self.assertEqual(set(INDEX_SELF_COLUMNS), set(SELF_HISTORY_COLUMNS))
         # 全部无权重 / 无结果 ⇒ 全 None，不填 0
         empty = aggregate_index_valuation(
@@ -82,6 +83,40 @@ class TestIndexValuationSelfCore(unittest.TestCase):
         self.assertIsNone(no_data["pb"])
         self.assertEqual(no_data["stock_count"], 1)
         self.assertIn("600519", no_data["missing_symbols"])
+
+    def test_aggregate_market_cap_weights_calibration_and_fallback(self):
+        consts = [
+            {"code": "600519.SH", "name": "A", "weight_pct": 60.0},
+            {"code": "000001.SZ", "name": "B", "weight_pct": 40.0},
+        ]
+        results = {
+            "600519": {"price": 10.0, "pe": 10.0, "pb": 1.0,
+                       "roe": 0.10, "xilv": 2.0},
+            "000001": {"price": 20.0, "pe": 20.0, "pb": 2.0,
+                       "roe": 0.20, "xilv": 4.0},
+        }
+        # 总股本：A=5 → 总市值 50；B=1 → 总市值 20（与成分权重 60/40 不同）
+        agg = aggregate_index_valuation(
+            consts, results, date="2026-12-17",
+            total_shares={"600519": 5.0, "000001": 1.0})
+        self.assertEqual(agg["weight_basis"], "market_cap")
+        # PE/PB 用总市值权重（50/70、20/70）加权调和平均
+        self.assertAlmostEqual(agg["pe"], 70.0 / (50.0 / 10.0 + 20.0 / 20.0))
+        self.assertAlmostEqual(agg["pb"], 70.0 / (50.0 / 1.0 + 20.0 / 2.0))
+        # ROE / 股息率仍用成分权重
+        self.assertAlmostEqual(agg["roe"], 0.10 * 0.6 + 0.20 * 0.4)
+        self.assertAlmostEqual(agg["xilv"], 2.0 * 0.6 + 4.0 * 0.4)
+        self.assertAlmostEqual(agg["pe_weight_pct"], 100.0)
+        self.assertAlmostEqual(agg["pb_weight_pct"], 100.0)
+        self.assertAlmostEqual(agg["covered_weight_pct"], 100.0)
+        # 总股本不全（缺 B）⇒ 明确回退成分权重口径，不静默混用
+        fb = aggregate_index_valuation(
+            consts, results, date="2026-12-17",
+            total_shares={"600519": 5.0})
+        self.assertEqual(fb["weight_basis"], "constituent_weight_fallback")
+        self.assertAlmostEqual(fb["pe"], 100.0 / (60.0 / 10.0 + 40.0 / 20.0))
+        self.assertAlmostEqual(fb["pb"], 100.0 / (60.0 / 1.0 + 40.0 / 2.0))
+        self.assertIn("总股本", fb["reason"])
 
     def test_compare_index_snapshot_statuses(self):
         calc = {"date": "2026-12-17", "pe": 10.0, "pb": 2.0, "roe": 0.12,
@@ -240,6 +275,63 @@ class TestIndexValuationSelfService(unittest.TestCase):
                                               asof="2026-12-17")
         self.assertEqual(out["000811.CSI"], "skipped")
         self.assertEqual(out["HSTECH.HI"], "no_constituents")
+
+    def test_total_shares_and_market_cap_weight_basis(self):
+        # 本地 valuation 快照（2026-12-17）与当日 raw 收盘 → 推导总股本 100 / 200
+        val = pd.DataFrame([
+            {"symbol": "600519", "date": "2026-12-17", "pe": 10.0, "pb": 3.75,
+             "total_mktcap": 3000.0, "source": "test", "fetched_at": "2026-12-17"},
+            {"symbol": "000001", "date": "2026-12-17", "pe": 10.0, "pb": 2.6,
+             "total_mktcap": 2600.0, "source": "test", "fetched_at": "2026-12-17"},
+        ])
+        self.assertTrue(self.lake.save_data("valuation", "2026-12-17", val))
+        svc = IndexValuationSelfService(lake=self.lake, now_fn=lambda: self.now)
+        shares = svc.total_shares_for(svc.load_constituents("000811.CSI"))
+        self.assertAlmostEqual(shares["600519"], 100.0)
+        self.assertAlmostEqual(shares["000001"], 200.0)
+        snap = svc.compute_snapshot("000811.CSI", "2026-12-17")
+        self.assertEqual(snap["weight_basis"], "market_cap")
+        # 总市值权重 3000 / 2600（而非成分权重 60 / 40）
+        weights = {"600519": 3000.0, "000001": 2600.0}
+        rs = {}
+        reports = svc._stock._report_index()
+        for sym in weights:
+            rs[sym] = svc._stock.calc_symbol(sym, "2026-12-17",
+                                             reports=reports.get(sym, []),
+                                             record=False)
+        pe_pairs = [(w, rs[s]["pe"]) for s, w in weights.items()]
+        pb_pairs = [(w, rs[s]["pb"]) for s, w in weights.items()]
+        self.assertAlmostEqual(
+            snap["pe"], sum(w for w, _ in pe_pairs) / sum(w / v for w, v in pe_pairs))
+        self.assertAlmostEqual(
+            snap["pb"], sum(w for w, _ in pb_pairs) / sum(w / v for w, v in pb_pairs))
+        # ROE 仍用成分权重（60/40），口径为个股 TTM ROE = EPS_TTM ÷ 每股净资产
+        def _ttm_roe(r):
+            return r["eps_ttm"] / r["net_assets_ps"]
+        roe_expected = _ttm_roe(rs["600519"]) * 0.6 + _ttm_roe(rs["000001"]) * 0.4
+        self.assertAlmostEqual(snap["roe"], roe_expected)
+
+    def test_constituent_scale_fallback_for_shares(self):
+        # 无 valuation 快照时：用成分缓存 scale ÷ price 近似总股本，仍可走总市值权重
+        cache = os.path.join(settings.USER_DATA_DIR, "index_detail", "constituents",
+                             "000811.CSI.json")
+        _atomic_write_json(cache, {
+            "ok": True, "code": "000811.CSI",
+            "fetched_at": "2026-12-17 18:00:00",
+            "stocks": [
+                {"code": "600519.SH", "name": "贵州茅台", "weight_pct": 60.0,
+                 "scale": "300亿", "price": 30.0},
+                {"code": "000001.SZ", "name": "平安银行", "weight_pct": 40.0,
+                 "scale": "260亿", "price": 13.0},
+            ],
+            "industries": [],
+        })
+        svc = IndexValuationSelfService(lake=self.lake, now_fn=lambda: self.now)
+        shares = svc.total_shares_for(svc.load_constituents("000811.CSI"))
+        self.assertAlmostEqual(shares["600519"], 300e8 / 30.0)
+        self.assertAlmostEqual(shares["000001"], 260e8 / 13.0)
+        snap = svc.compute_snapshot("000811.CSI", "2026-12-17")
+        self.assertEqual(snap["weight_basis"], "market_cap")
 
 
 if __name__ == "__main__":

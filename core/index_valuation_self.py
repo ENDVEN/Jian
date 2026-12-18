@@ -9,6 +9,11 @@
   PB = Σw / Σ(w/PB_i)（仅纳入 PB>0 成分）；ROE/股息率用**加权算术平均**（仅纳入非空成分）。
 - 指数 ROE 口径：优先用个股 TTM ROE = EPS_TTM ÷ 最新每股净资产（与整体法
   Σ净利润/Σ净资产近似；实测与参考站 21.4% 对齐到 0.1pp 内），缺失时回落最新报告期 ROE。
+- **权重校准（2026-12-18 实测）**：PE/PB 是市值/净资产整体法口径，优先用**总市值权重**
+  （价格 × 总股本；总股本来自本地 valuation 快照 total_mktcap ÷ 同日不复权收盘，
+  `weight_basis=market_cap`）；总股本不全时回退成分权重（`constituent_weight_fallback`）。
+  ROE / 股息率沿用**成分权重**加权算术平均（实测 ROE 0.94pp，比总市值权重更贴近外部底稿）；
+  实测 000811 20 日诊断：PE 中位误差 1.38%→0.15%、PB 4.91%→1.09%。
 - 每个指标单独记录纳入权重占比 `*_weight_pct`；核心 PE/PB/ROE 权重覆盖 < 99% ⇒ 当日
   判 pending（不拿少量成分冒充全指数）。
 - 亏损/负值成分在对应指标剔除，**不是填 0**；缺失成分不猜。
@@ -38,7 +43,7 @@ INDEX_SELF_COLUMNS = (
     "date", "pe", "pb", "xilv", "roe",
     "constituent_count", "stock_count", "pe_count", "pb_count", "roe_count",
     "xilv_count", "pe_weight_pct", "pb_weight_pct", "roe_weight_pct",
-    "xilv_weight_pct", "covered_weight_pct", "source", "fetched_at",
+    "xilv_weight_pct", "covered_weight_pct", "weight_basis", "source", "fetched_at",
 )
 
 MIN_SWITCH_DAYS = 20
@@ -91,12 +96,32 @@ def _metric_agg(metric: str, pairs: list[tuple[float, float]], total_weight: flo
     return value, count, cover_pct
 
 
+def _share_map(total_shares) -> dict[str, float]:
+    out: dict[str, float] = {}
+    if not isinstance(total_shares, dict):
+        return out
+    for key, val in total_shares.items():
+        if isinstance(val, dict):
+            code = constituent_six_code(val.get("code") or key)
+            num = as_float(val.get("total_shares") or val.get("shares"))
+        else:
+            code = constituent_six_code(key)
+            num = as_float(val)
+        if code and num is not None and num > 0:
+            out[code] = float(num)
+    return out
+
+
 def aggregate_index_valuation(constituents: list[dict] | None,
                               stock_results: dict | None, *,
-                              date: str = "", fetched_at: str = "") -> dict:
-    """按成分权重聚合个股自算结果 → 指数级 PE/PB/ROE（+可选股息率）。
+                              date: str = "", fetched_at: str = "",
+                              total_shares: dict | None = None) -> dict:
+    """按权重聚合个股自算结果 → 指数级 PE/PB/ROE（+可选股息率）。
 
-    `stock_results` 键可为 6 位代码或带后缀代码；缺数据成分不参与对应指标并计入覆盖率缺口。
+    · PE/PB：整体法，优先用**总市值权重**（结果里的 price × total_shares）加权调和平均；
+      总股本不全时回退成分权重（`weight_basis=constituent_weight_fallback`）；
+    · ROE/股息率：成分权重加权算术平均；
+    · `stock_results` 键可为 6 位代码或带后缀代码；缺数据成分不参与对应指标并计入覆盖率缺口。
     """
     rows = [dict(x) for x in (constituents or []) if isinstance(x, dict)]
     results = {}
@@ -107,7 +132,7 @@ def aggregate_index_valuation(constituents: list[dict] | None,
         if code:
             results[code] = val
 
-    items: list[tuple[str, str, float]] = []
+    items: list[dict] = []
     seen: set[str] = set()
     skipped_no_weight = 0
     for c in rows:
@@ -119,9 +144,34 @@ def aggregate_index_valuation(constituents: list[dict] | None,
             skipped_no_weight += 1
             continue
         seen.add(code)
-        items.append((code, str(c.get("name") or code), w))
+        items.append({"code": code, "name": str(c.get("name") or code),
+                      "w_const": w})
+    if items:
+        items.sort(key=lambda it: it["code"])
 
-    total_weight = sum(w for _c, _n, w in items)
+    total_const = sum(it["w_const"] for it in items)
+    shares = _share_map(total_shares)
+    use_mktcap = False
+    weights_pepb: dict[str, float] = {}
+    if items and shares:
+        cand: dict[str, float] = {}
+        ok = True
+        for it in items:
+            res = results.get(it["code"])
+            px = as_float(res.get("price")) if isinstance(res, dict) else None
+            sh = shares.get(it["code"])
+            if px is not None and px > 0 and sh is not None and sh > 0:
+                cand[it["code"]] = float(px) * float(sh)
+            else:
+                ok = False
+                break
+        if ok and cand and all(v > 0 for v in cand.values()):
+            use_mktcap = True
+            weights_pepb = cand
+    if not use_mktcap:
+        weights_pepb = {it["code"]: it["w_const"] for it in items}
+    total_pepb = sum(weights_pepb.values()) if weights_pepb else 0.0
+
     out = {
         "date": str(date or "")[:10],
         "pe": None, "pb": None, "xilv": None, "roe": None,
@@ -131,14 +181,15 @@ def aggregate_index_valuation(constituents: list[dict] | None,
         "pe_weight_pct": 0.0, "pb_weight_pct": 0.0,
         "roe_weight_pct": 0.0, "xilv_weight_pct": 0.0,
         "covered_weight_pct": 0.0,
+        "weight_basis": "market_cap" if use_mktcap else "constituent_weight_fallback",
         "source": SELF_INDEX_SOURCE,
         "fetched_at": str(fetched_at or ""),
         "missing_symbols": [],
         "reason": "",
     }
-    if not items or total_weight <= 0:
+    if not items or total_const <= 0:
         out["reason"] = "成分股或权重缺失"
-        out["missing_symbols"] = [c for _c, _n, _w in items]
+        out["missing_symbols"] = [it["code"] for it in items]
         return out
 
     covered_weight = 0.0
@@ -146,7 +197,9 @@ def aggregate_index_valuation(constituents: list[dict] | None,
     metric_pairs: dict[str, list[tuple[float, float]]] = {
         "pe": [], "pb": [], "roe": [], "xilv": [],
     }
-    for code, _name, weight in items:
+    for it in items:
+        code = it["code"]
+        w_const = float(it["w_const"])
         res = results.get(code)
         if not isinstance(res, dict):
             missing.append(code)
@@ -156,29 +209,43 @@ def aggregate_index_valuation(constituents: list[dict] | None,
             v = as_float(res.get(metric))
             if v is None or not math.isfinite(v):
                 continue
-            if metric in ("pe", "pb") and v <= 0:
+            if metric in ("pe", "pb"):
+                if v <= 0:
+                    continue
+                weight = weights_pepb.get(code, 0.0)
+            elif metric == "xilv":
+                if v < 0:
+                    continue
+                weight = w_const
+            else:
+                weight = w_const
+            if weight <= 0:
                 continue
             pairs.append((weight, float(v)))
             any_metric = True
         price_val = as_float(res.get("price"))
         usable = (price_val is not None and price_val > 0) if "price" in res else any_metric
         if usable:
-            covered_weight += weight
+            covered_weight += w_const
         else:
             missing.append(code)
 
     for metric in ("pe", "pb", "roe", "xilv"):
-        val, cnt, cov = _metric_agg(metric, metric_pairs[metric], total_weight)
+        total_w = total_pepb if metric in ("pe", "pb") else total_const
+        val, cnt, cov = _metric_agg(metric, metric_pairs[metric], total_w)
         out[metric] = val
         out[f"{metric}_count"] = cnt
         out[f"{metric}_weight_pct"] = round(cov, 4)
-    out["covered_weight_pct"] = round(covered_weight / total_weight * 100.0, 4)
+    out["covered_weight_pct"] = round(covered_weight / total_const * 100.0, 4)
     out["missing_symbols"] = sorted(missing)
     if missing:
         out["reason"] = f"{len(missing)} 只成分缺本地自算数据（不猜、不补 0）"
     if skipped_no_weight:
         out["reason"] = (out["reason"] + "；" if out["reason"] else "") + \
             f"{skipped_no_weight} 只成分缺权重已跳过"
+    if total_shares is not None and not use_mktcap:
+        out["reason"] = (out["reason"] + "；" if out["reason"] else "") + \
+            "总股本/价格不全，PE/PB 回退成分权重口径"
     return out
 
 
@@ -266,6 +333,7 @@ def compare_index_snapshot(calc: dict | None, ref: dict | None) -> dict:
         "pe_weight_pct": as_float(calc.get("pe_weight_pct")),
         "pb_weight_pct": as_float(calc.get("pb_weight_pct")),
         "roe_weight_pct": as_float(calc.get("roe_weight_pct")),
+        "weight_basis": str(calc.get("weight_basis") or ""),
         "source": str(calc.get("source") or SELF_INDEX_SOURCE),
     }
 
@@ -334,7 +402,8 @@ def summarize_index_audit(records: list[dict], *,
             "switch_median_pe_pb": SWITCH_MEDIAN_PE_PB,
             "switch_median_roe_pp": SWITCH_MEDIAN_ROE_PP,
         },
-        "warnings": (["xilv 自算缺失（需本地分红底稿）"] if xilv_missing else []),
+        "warnings": ([f"xilv 自算缺失 {xilv_missing}/{len(items)} 日（需本地分红底稿或当日缺价）"]
+                     if xilv_missing else []),
     }
 
 

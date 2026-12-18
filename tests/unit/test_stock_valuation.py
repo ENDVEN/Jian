@@ -15,6 +15,7 @@ from core.stock_valuation import (
     SELF_CALC_SOURCE, aggregate_portfolio_valuation, calc_stock_valuation,
     compare_to_reference, select_asof_report, summarize_audit, ttm_eps,
 )
+from data.dividends import DividendService
 from data.index_valuation_service import IndexValuationService
 from data.lake_schema import STOCK_VALUATION_SELF, schema_for
 from data.market_db import get_lake
@@ -24,7 +25,7 @@ from data.stock_valuation_service import (
 )
 from data.watchlist_store import WatchlistStore, make_entry
 from scripts.backfill_stock_valuation import (
-    _clean_symbols, backfill_fin_reports, quarter_ends,
+    _clean_symbols, backfill_dividends, backfill_fin_reports, quarter_ends,
 )
 
 
@@ -268,6 +269,68 @@ class TestStockValuationService(unittest.TestCase):
         self.assertEqual(rep["records"][0]["status"], "pending")
         self.assertIn("收盘", rep["records"][0]["reason"])
 
+    def test_dividend_yield_from_local_events_and_optional_hithink_audit(self):
+        # 本地分红底稿：2026-06-26 每股 0.6（近 12 月内）；2025-11-01 的 0.4 在窗外
+        div = DividendService(lake=self.lake)
+        self.assertTrue(div.save_events("600519", pd.DataFrame([
+            {"ex_date": "2025-11-01", "cash_div": 0.4, "stock_div": 0.0,
+             "transfer_div": 0.0, "symbol": "600519", "source": "test",
+             "fetched_at": "2026-12-18 10:00:00"},
+            {"ex_date": "2026-06-26", "cash_div": 0.6, "stock_div": 0.0,
+             "transfer_div": 0.0, "symbol": "600519", "source": "test",
+             "fetched_at": "2026-12-18 10:00:00"},
+        ]), source="cninfo_dividend", source_name="巨潮资讯"))
+        vals = self.svc.latest_valuations(["600519"], record=True)
+        r = vals["600519"]
+        self.assertAlmostEqual(r["xilv"], 0.6 / 30.0 * 100.0)
+        hist = self.svc.load_history("600519")
+        self.assertAlmostEqual(float(hist["xilv"].iloc[-1]), 0.6 / 30.0 * 100.0)
+        # 无底稿的标的不猜 0：保持 None
+        self.assertIsNone(self.svc.calc_symbol("000001")["xilv"])
+
+        class FakeHithink:
+            def __init__(self, fail=False):
+                self.fail = fail
+                self.calls = 0
+
+            def available(self):
+                return True
+
+            def fetch_valuation_snapshot(self, symbols):
+                self.calls += 1
+                if self.fail:
+                    raise RuntimeError("同花顺限流")
+                return {"600519": {"pe": 10.8, "pb": 3.75,
+                                   "source": "hithink_api"}}
+
+        fake = FakeHithink()
+        svc = StockValuationService(lake=self.lake, now_fn=lambda: self.now,
+                                    hithink_client=fake)
+        rep = svc.audit(["600519"], asof="2026-12-17", benchmark="hithink")
+        self.assertTrue(rep["ok"])
+        self.assertEqual(rep["benchmark"], "hithink")
+        self.assertTrue(rep["pe_comparable"])
+        rec = rep["records"][0]
+        self.assertEqual(rec["status"], "validated")
+        self.assertIsNotNone(rec["pe_rel"])      # TTM 基准下 PE 也参与判定
+        self.assertIsNotNone(rec["pb_rel"])
+        self.assertEqual(fake.calls, 1)
+        self.assertEqual(rep["summary"]["benchmark"], "hithink")
+
+        # auto：同花顺失败自动回退本地估值快照（常规路径不断档）
+        bad = FakeHithink(fail=True)
+        svc_bad = StockValuationService(lake=self.lake, now_fn=lambda: self.now,
+                                        hithink_client=bad)
+        auto = svc_bad.audit(["600519"], asof="2026-11-26", benchmark="auto")
+        self.assertTrue(auto["ok"])
+        self.assertEqual(auto["benchmark"], "local")
+        self.assertIn("同花顺", auto.get("benchmark_fallback_error", ""))
+        # 显式要求 hithink 失败 ⇒ 如实返回错误（不静默换源）
+        hard = svc_bad.audit(["600519"], asof="2026-11-26", benchmark="hithink")
+        self.assertFalse(hard["ok"])
+        self.assertEqual(hard["benchmark"], "hithink")
+        self.assertIn("同花顺", hard["error"])
+
     def test_index_service_watch_portfolio_self_calc(self):
         # 第二个标的有财报但净资产为负 & 亏损 → 组合聚合时应剔除
         bad = _reports("000001", net_assets_ps=-2.0, roe=None)
@@ -342,6 +405,20 @@ class TestStockValuationService(unittest.TestCase):
         self.assertEqual(len(res), 2)
         self.assertTrue(res[0]["skipped"])
         self.assertTrue(res[1]["ok"])
+
+        class FakeDivService:
+            def __init__(self):
+                self.calls = []
+
+            def refresh_symbols(self, symbols, *, force=False, max_age_hours=24):
+                self.calls.append((list(symbols), force))
+                return {"targets": len(symbols), "counts": {"ok": 1}}
+
+        fake_div = FakeDivService()
+        out = backfill_dividends(["600519", "000001"], lake=FakeLake(),
+                                 service=fake_div)
+        self.assertEqual(out["targets"], 2)
+        self.assertEqual(fake_div.calls, [(["600519", "000001"], False)])
 
 
 if __name__ == "__main__":

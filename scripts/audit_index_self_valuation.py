@@ -24,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from data.dividends import DividendService  # noqa: E402
 from data.index_valuation_self import IndexValuationSelfService  # noqa: E402
 
 
@@ -60,11 +61,34 @@ def main(argv=None) -> int:
     ap.add_argument("--min-days", type=int, default=20, help="主源切换最少连续交易日")
     ap.add_argument("--no-record", action="store_true",
                     help="非诊断模式只读审计，不写入当日自算历史")
+    ap.add_argument("--refresh-dividends", action="store_true",
+                    help="先刷新涉及成分股的分红底稿（常规巨潮；配置同花顺 Key 时优先同花顺）")
+    ap.add_argument("--dividend-source", default="auto",
+                    choices=("auto", "cninfo", "hithink"),
+                    help="分红底稿来源：auto / cninfo / hithink")
+    ap.add_argument("--force-dividends", action="store_true",
+                    help="忽略 24h 缓存有效期，强制重拉分红事件")
     ap.add_argument("--out", default="", help="完整报告 JSON 输出路径（可选）")
     args = ap.parse_args(argv)
 
     codes = [c.strip() for c in args.code.replace("，", ",").split(",") if c.strip()]
     svc = IndexValuationSelfService()
+    if args.refresh_dividends:
+        all_const: list[str] = []
+        for code in codes:
+            for c in svc.load_constituents(code):
+                sym = str(c.get("code") or c.get("symbol") or "").strip()
+                if sym and sym not in all_const:
+                    all_const.append(sym)
+        if all_const:
+            div_svc = DividendService(prefer=args.dividend_source)
+            res = div_svc.refresh_symbols(all_const, force=args.force_dividends)
+            print(json.dumps({
+                "dividends": res.get("counts"),
+                "by_source": res.get("by_source"),
+                "failed_samples": [r for r in (res.get("results") or [])
+                                   if not r.get("ok") and not r.get("skipped")][:5],
+            }, ensure_ascii=False, indent=2))
     reports = []
     for code in codes:
         rep = svc.audit(code, asof=args.asof or None,

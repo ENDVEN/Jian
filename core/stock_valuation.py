@@ -10,7 +10,8 @@
     与行模型 `fmt_roe` 的 0.125 ⇒ 12.50% 约定一致，展示时标注报告期）。
   · 亏损（EPS_TTM ≤ 0）与净资产为负/缺失 ⇒ 对应 PE/PB 记 None（「—」），
     组合聚合时剔除并重新归一权重；不填 0、不拿负值冒充可比估值。
-  · 股息率（近 12 月）暂不本地自算（缺本地分红底稿）⇒ None；不用外部快照冒充。
+  · 股息率（近 12 月）= 过去 12 个月内除权除息日（ex_date）的每股现金分红合计 ÷ 不复权收盘 ×100；
+    分红底稿缺失 ⇒ None（「—」）；底稿确认无分红 ⇒ 0.0；不用外部快照冒充。
   · 历史时点口径：只使用 `report_date <= 日期` 且（有公告日时）`announce_date <= 日期`
     的财报，避免“当时还不知道的未来财报”污染历史。
 """
@@ -27,14 +28,15 @@ __all__ = [
     "SELF_CALC_SOURCE", "SELF_CALC_LABEL", "SELF_CALC_NOTE",
     "STOCK_MATCH_TOLERANCE", "STOCK_MISMATCH_TOLERANCE",
     "MIN_SELF_HISTORY_POINTS", "report_date_str", "select_asof_report",
-    "ttm_eps", "calc_stock_valuation", "aggregate_portfolio_valuation",
-    "compare_to_reference", "summarize_audit",
+    "ttm_eps", "trailing_12m_dividend_ps", "calc_stock_valuation",
+    "aggregate_portfolio_valuation", "compare_to_reference", "summarize_audit",
 ]
 
 SELF_CALC_SOURCE = "self_calc"
 SELF_CALC_LABEL = "自算"
 SELF_CALC_NOTE = ("本地自算：PE(TTM)=不复权收盘÷EPS_TTM（上年报+本期累计−去年同期）；"
                   "PB=不复权收盘÷最新报告期每股净资产；ROE=最新报告期ROE；"
+                  "股息率=近12月每股现金分红÷不复权收盘（需本地分红底稿）；"
                   "亏损/净资产为负显示「—」")
 # 初始对账门槛（待 P0 试点校准；写入审计报告，不静默放宽）
 STOCK_MATCH_TOLERANCE = 0.05      # 相对误差 ≤5% ⇒ 视为一致
@@ -120,6 +122,52 @@ def ttm_eps(reports, target_report_date) -> float | None:
     if annual_key not in eps_map or same_prev_key not in eps_map:
         return None
     return eps_map[annual_key] + eps_map[target] - eps_map[same_prev_key]
+
+
+def trailing_12m_dividend_ps(events, as_of_date=None) -> float | None:
+    """近 12 个月每股现金分红合计（按除权除息日 ex_date 落窗，含端点）。
+
+    输入事件可为 DataFrame/list[dict]（列/键 `ex_date`、`cash_div`）。
+    · as_of_date 缺失 ⇒ 用事件最新 ex_date 作为基准日；
+    · 非法日期事件跳过；空事件 ⇒ 0.0（调用方需区分“底稿确认无分红”与“底稿缺失”）；
+    · 同一天重复事件按最后一条去重（源数据应按 ex_date 唯一）；非现金分红不计入。
+    """
+    if events is None:
+        return 0.0
+    if isinstance(events, pd.DataFrame):
+        raw = events.to_dict("records")
+    elif isinstance(events, (list, tuple)):
+        raw = [dict(x) for x in events if isinstance(x, dict)]
+    else:
+        return 0.0
+    by_date: dict[str, float] = {}
+    for rec in raw:
+        day = report_date_str(rec.get("ex_date") or rec.get("date"))
+        if len(day) != 10:
+            continue
+        cash = as_float(rec.get("cash_div"))
+        if cash is None or cash < 0:
+            continue
+        by_date[day] = float(cash)
+    if not by_date:
+        return 0.0
+    as_of = report_date_str(as_of_date)
+    if len(as_of) != 10:
+        as_of = max(by_date)
+    try:
+        end_ts = pd.Timestamp(as_of)
+        start_ts = end_ts - pd.DateOffset(years=1)
+    except Exception:  # noqa: BLE001
+        return None
+    total = 0.0
+    for day, cash in by_date.items():
+        try:
+            ts = pd.Timestamp(day)
+        except Exception:  # noqa: BLE001
+            continue
+        if start_ts < ts <= end_ts:
+            total += cash
+    return float(total)
 
 
 def calc_stock_valuation(price, reports, as_of_date=None, *,

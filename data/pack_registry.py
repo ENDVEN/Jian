@@ -165,6 +165,17 @@ _ASSETS = (
         merge_policy="by_date",
     ),
     AssetDef(
+        "dividend_event", "分红送转事件", "public_market", "parquet_symbol",
+        "lake", "fundamentals/dividends", zone="dividend_event",
+        sidecars=(".meta.json",),
+        publishable="review", default_include=False, pack_group="addon",
+        sources=("巨潮资讯（常规）", "同花顺API（可选增强）"),
+        source_note="A 股分红送转事件（每股现金分红/送股/转增，按除权除息日落盘）；"
+                    "逐行来源见 source 列；同花顺可选路径获取的数据打包前请按来源说明复核。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage", date_col="ex_date",
+    ),
+    AssetDef(
         "macro_eco", "宏观经济", "public_market", "parquet_symbol",
         "lake", "macro/economy", zone="macro_eco",
         publishable="allowed", default_include=True,

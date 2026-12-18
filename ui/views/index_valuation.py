@@ -377,21 +377,23 @@ class IndexValuationView(QWidget):
         if key == "zuhe":
             self.lbl_tb_title.setText("我的自建组合")
             self.lbl_tb_note.setText(f"· 共 {counts} 个" + (f" · 筛选出 {visible} 个" if query else ""))
-            self.lbl_tb_right.setText("复用同一表结构；估值来自本地个股自算聚合（需不复权日线 + 季度财报）")
+            self.lbl_tb_right.setText("复用同一表结构；估值来自本地个股自算聚合（需不复权日线 + 季度财报 + 分红底稿）")
             self.lbl_foot_note.setText(
                 "组合口径：组合来自本软件「组合」数据（portfolio_store）；PE/PB 为成员自算加权调和平均、"
-                "ROE 为加权平均，亏损/净资产为负成员在对应指标剔除并重新归一权重；现金不计入估值指标。"
+                "ROE/股息率为加权平均，亏损/净资产为负成员在对应指标剔除并重新归一权重；现金不计入估值指标。"
+                "股息率=近12月每股现金分红÷不复权收盘（常规走巨潮底稿，配置同花顺 API 时优先可选增强源）；"
                 "分位需自算历史按日积累（≥20 个交易日后展示），不足显示「—」，不填 0、不与外部指数分位混算。")
             self.model.set_empty_text("暂无自建组合（在「组合」页面创建后显示）")
         elif key == "zx":
             self.lbl_tb_title.setText("我的自选")
             self.lbl_tb_note.setText(f"· {counts} 只（复用现有自选股列表）"
                                      + (f" · 筛选出 {visible} 只" if query else ""))
-            self.lbl_tb_right.setText("复用现有自选列表；个股 PE/PB/ROE 来自本地自算（分位自启用日积累）")
+            self.lbl_tb_right.setText("复用现有自选列表；个股 PE/PB/ROE/股息率来自本地自算（分位自启用日积累）")
             self.lbl_foot_note.setText(
-                "自选口径：复用现有自选股列表（已适配 ETF 搜索/加自选/当日涨跌）；个股 PE(TTM)/PB(LF)/ROE "
-                "来自本地自算（不复权收盘 + 季度财报），缺失显示「—」；自算分位需按日积累，"
-                "不足 20 个交易日显示「—」；ETF/LOF 暂不适用个股估值口径。")
+                "自选口径：复用现有自选股列表（已适配 ETF 搜索/加自选/当日涨跌）；个股 PE(TTM)/PB(LF)/ROE/股息率 "
+                "来自本地自算（不复权收盘 + 季度财报 + 分红底稿），缺失显示「—」；分红底稿常规无需配置（巨潮资讯），"
+                "配置同花顺 API 时优先同花顺；自算分位需按日积累，不足 20 个交易日显示「—」；"
+                "ETF/LOF 暂不适用个股估值口径。")
             self.model.set_empty_text("暂无自选股（在行情工作台添加自选后显示）")
         else:
             self.lbl_tb_title.setText(f"{label}指数")
