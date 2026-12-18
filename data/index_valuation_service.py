@@ -17,9 +17,9 @@ import os
 import tempfile
 from datetime import date, datetime, timedelta
 
-from core.index_valuation import as_float, compute_ytd_return, weighted_ytd
+from core.index_valuation import as_float, compute_ytd_return, main_metric, weighted_ytd
 from core.index_valuation_detail import (
-    align_row_with_context, build_percentile_context,
+    align_row_with_context, build_percentile_context, percentile_rank,
 )
 from core.stock_valuation import SELF_CALC_SOURCE
 from data import index_registry
@@ -35,6 +35,10 @@ from data.index_valuation_history import (
 )
 from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore
+from data.portfolio_valuation_self import (
+    PortfolioValuationSelfService, ZONE_PORTFOLIO_VALUATION_SELF,
+    portfolio_file_id,
+)
 from data.stock_valuation_service import (
     StockValuationService, ZONE_STOCK_VALUATION_SELF,
 )
@@ -176,6 +180,7 @@ class IndexValuationService:
         self._align_cache: dict[str, tuple[tuple, dict]] = {}
         self._rows_cache: dict[str, tuple[tuple, list[dict]]] = {}
         self._stock_val: StockValuationService | None = None
+        self._portfolio_val: PortfolioValuationSelfService | None = None
 
     def _now(self, now: datetime | None = None) -> datetime:
         if now is not None:
@@ -402,7 +407,162 @@ class IndexValuationService:
             return []
         rows = [dict(row) for row in snap.get("rows") or []
                 if key in (row.get("category_keys") or ())]
-        return self._align_percentiles(rows)
+        return self._apply_primary_sources(self._align_percentiles(rows))
+
+    # ---------------- 主源状态（阶段 C：人工确认切换后读本地自算） ----------------
+    def _read_primary_state(self, code: str) -> dict:
+        try:
+            from data.index_valuation_self import read_primary_state  # noqa: PLC0415
+            return read_primary_state(self._lake_obj(), code)
+        except Exception:  # noqa: BLE001
+            return {}
+
+    @staticmethod
+    def _self_state_summary(st: dict) -> dict:
+        return {
+            "primary_source": str(st.get("primary_source") or "external"),
+            "label": "",
+            "switch_date": str(st.get("switch_date") or ""),
+            "fallback": bool(st.get("fallback")),
+            "fallback_reason": str(st.get("fallback_reason") or ""),
+            "confirmed_at": str(st.get("confirmed_at") or ""),
+            "last_audit_date": str(st.get("last_audit_date") or ""),
+            "last_audit_at": str(st.get("last_audit_at") or ""),
+            "validation_status": str(st.get("validation_status") or ""),
+            "trailing_validated_days": int(st.get("trailing_validated_days") or 0),
+        }
+
+    def maintenance_meta(self) -> dict:
+        """自算后台维护最近一次回执（只读本地元数据，供页面 hover）。"""
+        try:
+            from data.self_calc_maintenance import SelfCalcMaintenanceService  # noqa: PLC0415
+            return SelfCalcMaintenanceService(
+                lake=self._lake_obj(), now_fn=self._now_fn).load_meta()
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def pilot_primary_overview(self, codes=None) -> list[dict]:
+        """试点/已切换指数的主源状态摘要（只读本地；供页面 hover 与脚本）。"""
+        try:
+            from data.index_valuation_self import (  # noqa: PLC0415
+                ZONE_INDEX_VALUATION_SELF, pilot_codes, read_primary_state,
+                primary_source_label,
+            )
+        except Exception:  # noqa: BLE001
+            return []
+        lake = self._lake_obj()
+        out = []
+        for code in pilot_codes(codes):
+            code = str(code or "").strip()
+            if not code:
+                continue
+            st = read_primary_state(lake, code)
+            info = self._self_state_summary(st)
+            info["code"] = code
+            info["label"] = primary_source_label(st)
+            try:
+                df = lake.load_data(ZONE_INDEX_VALUATION_SELF, code)
+                info["self_days"] = int(len(df)) if df is not None and not df.empty else 0
+                info["self_last_date"] = (str(df["date"].max())[:10]
+                                          if info["self_days"] and "date" in df.columns else "")
+            except Exception:  # noqa: BLE001
+                info["self_days"] = 0
+                info["self_last_date"] = ""
+            out.append(info)
+        return out
+
+    def _apply_primary_sources(self, rows: list[dict]) -> list[dict]:
+        """已人工确认切换为自算主源的指数：主表行改用本地自算最新值（外部继续校验/兜底）。
+
+        · 自算最新日 >= 快照数据日 ⇒ 用自算值覆盖 PE/PB/股息率/ROE，分位按同一份本地历史
+          对自算值重算；`source` 改为「本地自算 · 外部校验」；
+        · 自算最新日滞后于外部快照（数据补齐失败）⇒ 沿用外部值并标注，等待自动回退/补齐；
+        · 外部主源（含自动回退）⇒ 保持外部值；仅附带 `primary_source_label` 便于 hover 溯源。
+        """
+        lake = self._lake_obj()
+        out = []
+        for row in rows or []:
+            row = dict(row)
+            code = str(row.get("code") or "").strip()
+            if not code or str(row.get("kind") or "index") != "index":
+                out.append(row)
+                continue
+            st = self._read_primary_state(code)
+            if not st:
+                out.append(row)
+                continue
+            if (str(st.get("primary_source") or "external") != "self_calc"
+                    and not st.get("fallback") and not st.get("last_audit_at")):
+                out.append(row)
+                continue
+            info = self._self_state_summary(st)
+            try:
+                from core.index_valuation_self import primary_source_label  # noqa: PLC0415
+                info["label"] = primary_source_label(st)
+            except Exception:  # noqa: BLE001
+                info["label"] = str(st.get("primary_source") or "external")
+            row["primary_state"] = info
+            if info["primary_source"] == "self_calc":
+                latest = {}
+                try:
+                    from data.index_valuation_self import ZONE_INDEX_VALUATION_SELF  # noqa: PLC0415
+                    df = lake.load_data(ZONE_INDEX_VALUATION_SELF, code)
+                    if df is not None and not df.empty and "date" in df.columns:
+                        df = df.copy()
+                        df["date"] = df["date"].astype(str).str.slice(0, 10)
+                        df = df.sort_values("date")
+                        latest = df.iloc[-1].to_dict()
+                except Exception:  # noqa: BLE001
+                    latest = {}
+                self_date = str(latest.get("date") or "")[:10]
+                snap_date = str(row.get("update_time") or "")[:10]
+                self_vals = {k: as_float(latest.get(k)) for k in ("pe", "pb", "xilv", "roe")}
+                if latest and self_date and (not snap_date or self_date >= snap_date) \
+                        and any(v is not None for v in self_vals.values()):
+                    row.update(self_vals)
+                    row["not_applicable"] = False
+                    row["stale"] = False
+                    row["update_time"] = self_date
+                    row["source"] = info["label"]
+                    row["valuation_source"] = SELF_CALC_SOURCE
+                    row["primary_source"] = "self_calc"
+                    row["primary_source_label"] = info["label"]
+                    row["primary_switch_date"] = info["switch_date"]
+                    # 分位按本地历史（外部底稿）对自算值重算；样本不足则置空（不混用旧快照分位）
+                    try:
+                        mtime, hist = self._history_entry(code)
+                        if hist is not None and len(hist):
+                            ctx = self._percentile_context(code, mtime, hist)
+                            series = (ctx or {}).get("series") or {}
+                            new_src = {}
+                            for metric in ("pe", "pb", "xilv"):
+                                val = self_vals.get(metric)
+                                vals = ((series.get(metric) or {}).get("vals") or [])
+                                pct = (percentile_rank(val, vals)
+                                       if (val is not None and len(vals) >= 20) else None)
+                                row[f"{metric}_pct"] = pct
+                                new_src[metric] = "history" if pct is not None else "missing"
+                            row["pct_source"] = new_src
+                            row["pct_source_main"] = new_src.get(
+                                main_metric(row), "")
+                            row["pct_recalc"] = {}
+                    except Exception:  # noqa: BLE001
+                        pass
+                elif latest and self_date:
+                    row["primary_source"] = "external"
+                    row["primary_source_label"] = "外部源（自算主源数据滞后，沿用外部）"
+                    row["primary_fallback"] = "self_lag"
+                else:
+                    row["primary_source"] = "external"
+                    row["primary_source_label"] = "外部源（自算主源无最新值，沿用外部）"
+                    row["primary_fallback"] = "self_missing"
+            else:
+                row["primary_source"] = "external"
+                row["primary_source_label"] = info["label"]
+                if info["fallback"]:
+                    row["primary_fallback"] = "auto_fallback"
+            out.append(row)
+        return out
 
     # ---------------- 主列表分位对齐（★2.46 / 与详情头卡同 helper） ----------------
     def _history_entry(self, code: str):
@@ -568,6 +728,12 @@ class IndexValuationService:
             self._stock_val = StockValuationService(lake=self._lake_obj())
         return self._stock_val
 
+    def _portfolio_valuation_service(self) -> PortfolioValuationSelfService:
+        if self._portfolio_val is None:
+            self._portfolio_val = PortfolioValuationSelfService(
+                lake=self._lake_obj(), now_fn=self._now_fn)
+        return self._portfolio_val
+
     @staticmethod
     def _apply_self_calc_row(row: dict, res: dict | None) -> dict:
         """把个股自算结果填入行模型；无任何有效指标时保持占位不变。"""
@@ -682,7 +848,13 @@ class IndexValuationService:
                     str(m.get("name") or ""))
                    for m in (p.get("members") or []) if isinstance(m, dict)))
             for p in items)
-        sig = (port_sig, self._valuation_data_signature(all_syms))
+        lake = self._lake_obj()
+        hist_sig = tuple(
+            (str(p.get("id") or ""),
+             self._safe_mtime(lake, ZONE_PORTFOLIO_VALUATION_SELF,
+                              portfolio_file_id(p.get("id") or "")))
+            for p in items)
+        sig = (port_sig, self._valuation_data_signature(all_syms), hist_sig)
         hit = self._rows_cache.get("zuhe")
         if hit is not None and hit[0] == sig:
             return copy.deepcopy(hit[1])
@@ -730,18 +902,29 @@ class IndexValuationService:
                     r = vals.get(normalize_code(sym) or sym) or {}
                     if r.get("date"):
                         used_dates.append(str(r["date"]))
+                update_time = max(used_dates) if used_dates else ""
                 row["not_applicable"] = False
                 row["valuation_source"] = SELF_CALC_SOURCE
                 row["source"] = SELF_CALC_SOURCE
-                row["update_time"] = max(used_dates) if used_dates else ""
+                row["update_time"] = update_time
                 row["stale"] = False
+                # 组合级自算历史（按日幂等）+ 组合自身分位（≥20 个交易日才展示）
+                pid = str(p.get("id") or "")
+                psvc = self._portfolio_valuation_service()
+                rec_status = psvc.record_snapshot(pid, update_time, agg)
+                enriched = psvc.with_percentiles(pid, agg)
+                for pct_key in ("pe_pct", "pb_pct", "xilv_pct"):
+                    row[pct_key] = enriched.get(pct_key)
                 row["valuation_detail"] = {
                     "components": int(agg.get("components") or 0),
                     "pe_count": int(agg.get("pe_count") or 0),
                     "pb_count": int(agg.get("pb_count") or 0),
                     "roe_count": int(agg.get("roe_count") or 0),
                     "xilv_count": int(agg.get("xilv_count") or 0),
-                    "reason": "组合自算：亏损/净资产为负成员在对应指标剔除并重新归一权重",
+                    "history_n": int(enriched.get("history_n") or 0),
+                    "history_record": rec_status,
+                    "reason": "组合自算：亏损/净资产为负成员在对应指标剔除并重新归一权重"
+                              "（组合分位按组合自身自算历史重算，≥20 个交易日才展示）",
                 }
             rows.append(row)
         self._rows_cache["zuhe"] = (sig, copy.deepcopy(rows))

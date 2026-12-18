@@ -19,56 +19,24 @@ import json
 import os
 import sys
 import time
-from datetime import date, datetime
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from data.asset_codes import is_fund_code, normalize_code  # noqa: E402
-from data.dividends import (  # noqa: E402
-    DIVIDEND_TTL_HOURS, DividendService,
-)
 from data.fundamentals import latest_report_date  # noqa: E402
 from data.market_db import get_lake  # noqa: E402
+from data.self_calc_maintenance import (  # noqa: E402
+    backfill_dividends, backfill_fin_reports, backfill_raw_daily, quarter_ends,
+)
 from data.stock_valuation_service import (  # noqa: E402
     StockValuationService, universe_symbols,
 )
 
 __all__ = ["quarter_ends", "backfill_fin_reports", "backfill_raw_daily",
            "backfill_dividends", "run_backfill", "main"]
-
-_QUARTERS = ((3, 31), (6, 30), (9, 30), (12, 31))
-
-
-def _quarter_end_for(d: date) -> date:
-    for m, day in _QUARTERS:
-        if (d.month, d.day) <= (m, day):
-            return date(d.year, m, day)
-    return date(d.year, 12, 31)
-
-
-def quarter_ends(end_date, count: int = 6) -> list[str]:
-    """从 end_date 所在报告期往前取 count 个季度末（升序 YYYY-MM-DD）。"""
-    try:
-        ts = datetime.strptime(str(end_date)[:10], "%Y-%m-%d").date()
-    except Exception:  # noqa: BLE001
-        ts = date.today()
-    cur = _quarter_end_for(ts)
-    out = []
-    for _ in range(max(1, int(count))):
-        out.append(cur.strftime("%Y-%m-%d"))
-        y, m, _d = cur.year, cur.month, cur.day
-        # 上一个季度末
-        if m == 3:
-            cur = date(y - 1, 12, 31)
-        elif m == 6:
-            cur = date(y, 3, 31)
-        elif m == 9:
-            cur = date(y, 6, 30)
-        else:
-            cur = date(y, 9, 30)
-    return sorted(set(out))
 
 
 def _clean_symbols(items) -> list[str]:
@@ -80,62 +48,6 @@ def _clean_symbols(items) -> list[str]:
         seen.add(sym)
         out.append(sym)
     return out
-
-
-def backfill_fin_reports(quarters: list[str], *, lake=None, sync=None,
-                         skip_existing: bool = True) -> list[dict]:
-    lake = lake or get_lake()
-    if sync is None:
-        from data.sync_service import MarketSyncService
-        sync = MarketSyncService()
-    results = []
-    for q in quarters:
-        if skip_existing and lake.exists("fin_report", q):
-            results.append({"quarter": q, "ok": True, "skipped": True,
-                            "message": "本地已有财报，跳过"})
-            continue
-        try:
-            res = sync.refresh_fin_report(q)
-        except Exception as exc:  # noqa: BLE001
-            res = {"ok": False, "reason": "exception", "message": str(exc)}
-        out = dict(res or {})
-        out["quarter"] = q
-        results.append(out)
-    return results
-
-
-def backfill_raw_daily(symbols: list[str], *, lake=None, sync=None,
-                       min_date: str = "20100101") -> list[dict]:
-    lake = lake or get_lake()
-    if sync is None:
-        from data.sync_service import MarketSyncService
-        sync = MarketSyncService()
-    from data.sync_service import ZONE_KLINE_RAW
-    results = []
-    for sym in symbols:
-        try:
-            res = sync.refresh_one(str(sym), zone=ZONE_KLINE_RAW,
-                                   min_date=min_date)
-        except Exception as exc:  # noqa: BLE001
-            res = {"ok": False, "symbol": sym, "reason": "exception",
-                   "message": str(exc)}
-        out = dict(res or {})
-        out["symbol"] = str(sym)
-        results.append(out)
-    return results
-
-
-def backfill_dividends(symbols: list[str], *, lake=None, prefer: str = "auto",
-                       force: bool = False,
-                       max_age_hours: float = DIVIDEND_TTL_HOURS,
-                       service=None, providers=None,
-                       hithink_client=None) -> dict:
-    """刷新目标池分红底稿（常规巨潮 / 可选同花顺优先；单只失败不阻断）。"""
-    svc = service or DividendService(
-        lake=lake or get_lake(), prefer=prefer, providers=providers,
-        hithink_client=hithink_client)
-    return svc.refresh_symbols(symbols, force=force,
-                               max_age_hours=max_age_hours)
 
 
 def run_backfill(symbols=None, *, limit: int = 0, offset: int = 0,

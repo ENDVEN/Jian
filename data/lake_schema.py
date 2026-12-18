@@ -26,7 +26,7 @@ from dataclasses import dataclass
 __all__ = ['ZoneSchema', 'SCHEMA', 'DAILY', 'ETF_DAILY', 'FUTURES_DAILY',
            'ETF_SHARE_DAILY', 'INDEX_VALUATION', 'INDEX_VALUATION_HISTORY',
            'DIVIDEND_EVENT', 'STOCK_VALUATION_SELF', 'INDEX_VALUATION_SELF',
-           'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
+           'PORTFOLIO_VALUATION_SELF', 'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
 
 
 @dataclass(frozen=True)
@@ -93,6 +93,14 @@ DIVIDEND_EVENT = ZoneSchema(
     optional=('cash_div', 'stock_div', 'transfer_div', 'source', 'fetched_at'),
 )
 
+# ★2.52 / INDEX-VALUATION S3 收尾：组合本地自算估值历史（per-portfolio parquet，按日幂等追加）
+PORTFOLIO_VALUATION_SELF = ZoneSchema(
+    zone='portfolio_valuation_self',
+    required=('date', 'portfolio_id'),
+    optional=('pe', 'pb', 'xilv', 'roe', 'components', 'pe_count', 'pb_count',
+              'roe_count', 'xilv_count', 'source', 'fetched_at'),
+)
+
 # ★2.47 / INDEX-VALUATION 阶段 B：本地个股自算估值历史（per-symbol parquet，按日幂等追加）
 STOCK_VALUATION_SELF = ZoneSchema(
     zone='stock_valuation_self',
@@ -120,6 +128,7 @@ SCHEMA = {
     'index_valuation': INDEX_VALUATION,
     'index_valuation_history': INDEX_VALUATION_HISTORY,
     'dividend_event': DIVIDEND_EVENT,
+    'portfolio_valuation_self': PORTFOLIO_VALUATION_SELF,
     'stock_valuation_self': STOCK_VALUATION_SELF,
     'index_valuation_self': INDEX_VALUATION_SELF,
     # 指数日线：无 `amount`（实测 29 个文件都没有）⇒ 显式登记为 optional，不许当 required

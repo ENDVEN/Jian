@@ -33,8 +33,9 @@ verified: auto
 | `core/formula/tokens.py` | 通达信(兼容类 Pine)公式方言的 词法分析器 (Lexer)。 | 3 | 69 |
 | `core/index_regimes.py` | 参数稳健性研究（§7-B15）· 上证指数切块（SW-2）。 | 21 | 293 |
 | `core/index_valuation.py` | 指数估值纯计算（★2.43 / INDEX-VALUATION）。 | 24 | 279 |
-| `core/index_valuation_detail.py` | 指数详情页纯计算（★2.46 / INDEX-VALUATION S2）。 | 37 | 772 |
-| `core/index_valuation_self.py` | 指数估值自算 · 纯计算与对账判定（★2.49 / INDEX-VALUATION 阶段 C 试点）。 | 11 | 382 |
+| `core/index_valuation_detail.py` | 指数详情页纯计算（★2.46 / INDEX-VALUATION S2）。 | 37 | 774 |
+| `core/index_valuation_quality.py` | 指数估值历史/快照 · 异常值清洗（★2.52 / INDEX-VALUATION S3 收尾）。 | 3 | 115 |
+| `core/index_valuation_self.py` | 指数估值自算 · 纯计算与对账判定（★2.49 / INDEX-VALUATION 阶段 C 试点）。 | 18 | 553 |
 | `core/indicators.py` | — | 1 | 71 |
 | `core/param_sweep.py` | 参数稳健性研究（§7-B15）· 编排层（SW-3）。 | 10 | 277 |
 | `core/portfolio_coverage.py` | 组合成分覆盖时间轴 —— **纯计算**（零 Qt、零 IO）。 | 7 | 129 |
@@ -88,16 +89,16 @@ verified: auto
 | `data/hub_migration.py` | ƒ 函数总库的**一次性资产收编**（★1.61 / §7-B16 · H1 · 方案书 `docs/plans/done/HUB.md` §3）。 | 4 | 97 |
 | `data/index_registry.py` | 指数估值注册表（★2.43 / INDEX-VALUATION P0）。 | 4 | 244 |
 | `data/index_valuation_detail.py` | 指数详情数据服务（★2.46 / INDEX-VALUATION S2）。 | 12 | 551 |
-| `data/index_valuation_feed.py` | 指数估值快照取数（★2.43 / INDEX-VALUATION P0）。 | 10 | 308 |
-| `data/index_valuation_history.py` | 指数估值本地历史（★2.44 / INDEX-VALUATION 阶段 A）。 | 10 | 272 |
-| `data/index_valuation_self.py` | 国内指数自算与逐日对账（★2.49 / INDEX-VALUATION 阶段 C 试点）。 | 2 | 372 |
-| `data/index_valuation_service.py` | 指数估值服务门面（★2.43 / 2.44 阶段 A）：取数、快照+历史、状态与分类行。 | 9 | 695 |
+| `data/index_valuation_feed.py` | 指数估值快照取数（★2.43 / INDEX-VALUATION P0）。 | 10 | 318 |
+| `data/index_valuation_history.py` | 指数估值本地历史（★2.44 / INDEX-VALUATION 阶段 A）。 | 12 | 340 |
+| `data/index_valuation_self.py` | 国内指数自算与逐日对账（★2.49 / INDEX-VALUATION 阶段 C 试点）。 | 6 | 517 |
+| `data/index_valuation_service.py` | 指数估值服务门面（★2.43 / 2.44 阶段 A）：取数、快照+历史、状态与分类行。 | 9 | 871 |
 | `data/industry_store.py` | M2 结果表「细分行业」本地缓存 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 79 |
-| `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 136 |
+| `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 144 |
 | `data/library_crypto.py` | 函数库迁移包的可选密码加密（AES-256-GCM + PBKDF2-HMAC-SHA256）。 | 7 | 120 |
 | `data/library_io.py` | 函数总库迁移包的 IO/落盘层（P2）：读取、备份、批量写入。 | 10 | 157 |
 | `data/library_transfer.py` | 函数总库迁移包的**纯逻辑层**（P1 · 零 Qt / 零 IO）。 | 32 | 568 |
-| `data/market_db.py` | — | 3 | 308 |
+| `data/market_db.py` | — | 3 | 311 |
 | `data/market_store.py` | 统一读门面（★2.05 / DATA-PLATFORM P1）。 | 1 | 50 |
 | `data/net_env.py` | 行情取数的**网络环境策略**（★v6.72）—— **地址族**与**代理指纹**两件事的唯一出处。 | 11 | 175 |
 | `data/pack_adapters.py` | 离线数据包 · 存储适配器（DATA-PACK DP1）。 | 15 | 214 |
@@ -105,11 +106,12 @@ verified: auto
 | `data/pack_common.py` | 离线数据包 · 公共类型与小工具（DATA-PACK DP1 拆件）。 | 17 | 161 |
 | `data/pack_import.py` | 离线数据包 · 导入执行/备份回滚（DATA-PACK DP1 拆件）。 | 5 | 267 |
 | `data/pack_plan.py` | 离线数据包 · 导入计划（DATA-PACK DP1 拆件）。 | 3 | 196 |
-| `data/pack_registry.py` | 离线数据包 · 数据资产登记表（DATA-PACK DP1 · 单一真源）。 | 6 | 273 |
+| `data/pack_registry.py` | 离线数据包 · 数据资产登记表（DATA-PACK DP1 · 单一真源）。 | 6 | 274 |
 | `data/pack_state.py` | 离线数据包 · 安装状态 / 备份目录 / 原子落盘（DATA-PACK DP1）。 | 12 | 165 |
 | `data/pack_verify.py` | 离线数据包 · 校验（DATA-PACK DP1 拆件）。 | 5 | 362 |
 | `data/planner.py` | 数据补全计划器（★2.09 / DATA-PLATFORM P3-2）。 | 4 | 126 |
 | `data/portfolio_store.py` | 🧺 组合的**存储层**（★1.85 / §7-B17 P0）。 | 7 | 221 |
+| `data/portfolio_valuation_self.py` | 组合本地自算估值历史与分位（★2.52 / INDEX-VALUATION S3 收尾）。 | 2 | 125 |
 | `data/provider_caps.py` | 匿名 / 登录能力表（★2.06 / DATA-PLATFORM P2）。 | 5 | 57 |
 | `data/provider_registry.py` | Provider 能力注册表（★2.06 / DATA-PLATFORM P2）。 | 2 | 44 |
 | `data/provider_router.py` | 历史取数 provider 顺序（★2.06 / DATA-PLATFORM P2）。 | 3 | 33 |
@@ -120,6 +122,7 @@ verified: auto
 | `data/scan_store.py` | M2 / M3 的**会话内存缓存**（§7-B1/B2 主案 D3 · v6.35） | 14 | 406 |
 | `data/scan_strategy_store.py` | M2/M3「筛选方案」本地持久化 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 104 |
 | `data/scheduler.py` | 按 provider/channel 的调度器内核（★2.09 / DATA-PLATFORM P3-3）。 | 5 | 226 |
+| `data/self_calc_maintenance.py` | 指数/个股估值自算 · 补数据与后台维护（★2.52 / INDEX-VALUATION S3 收尾）。 | 6 | 457 |
 | `data/sina_history.py` | 新浪 A 股日线原始接口（容错直取）—— 下载可靠性修复。 | 8 | 236 |
 | `data/sina_market.py` | 新浪批量报价（★2.06 / DATA-PLATFORM P2 备源）。 | 5 | 95 |
 | `data/stock_action_audit.py` | P5 A 股除权事件只读审计（巨潮事件源）。 | 11 | 385 |
@@ -138,10 +141,10 @@ verified: auto
 | `scripts/analyze_index_regimes.py` | 上证指数切块 · 离线脚本（§7-B15 SW-2 · 方案书 §11 决议 3）。 | 1 | 73 |
 | `scripts/audit_corporate_actions.py` | P5 除权除息只读审计（不联网、不写盘）。 | 1 | 47 |
 | `scripts/audit_etf_actions.py` | ETF 除权事件只读试点（不写盘、不联网落库）。 | 1 | 62 |
-| `scripts/audit_index_self_valuation.py` | 指数估值自算对账工具（★2.49 / INDEX-VALUATION 阶段 C 试点）。 | 2 | 98 |
+| `scripts/audit_index_self_valuation.py` | 指数估值自算对账工具（★2.49 / INDEX-VALUATION 阶段 C 试点）。 | 2 | 144 |
 | `scripts/audit_stock_actions.py` | A 股除权事件只读审计（巨潮源，不写盘）。 | 1 | 99 |
-| `scripts/backfill_index_valuation_history.py` | 指数估值历史回填工具（★2.44 / INDEX-VALUATION 阶段 A · 手动分批运行）。 | 1 | 57 |
-| `scripts/backfill_stock_valuation.py` | 个股自算估值数据补齐与对账工具（★2.47 / INDEX-VALUATION 阶段 B）。 | 8 | 250 |
+| `scripts/backfill_index_valuation_history.py` | 指数估值历史回填工具（★2.44 / INDEX-VALUATION 阶段 A · 手动分批运行）。 | 1 | 66 |
+| `scripts/backfill_stock_valuation.py` | 个股自算估值数据补齐与对账工具（★2.47 / INDEX-VALUATION 阶段 B）。 | 3 | 173 |
 | `scripts/bench_data.py` | 数据下载 / 存储布局基准（★2.05 / DATA-PLATFORM P0）。 | 19 | 460 |
 | `scripts/bootstrap_history.py` | 一次性全历史 bootstrap（★2.06 / DATA-PLATFORM P2）。 | 1 | 147 |
 | `scripts/build_data_pack.py` | 离线数据包构建 CLI（DATA-PACK DP1）。 | 3 | 108 |
@@ -176,6 +179,7 @@ verified: auto
 | `tests/ui_smoke/test_offline_pack_ui.py` | — | 2 | 236 |
 | `tests/ui_smoke/test_portfolio_etf.py` | — | 2 | 68 |
 | `tests/ui_smoke/test_scan_queue.py` | — | 2 | 49 |
+| `tests/ui_smoke/test_self_calc_maintenance_ui.py` | 自算后台维护 Worker 冒烟（★2.52 / INDEX-VALUATION S3 收尾）。 | 2 | 64 |
 | `tests/ui_smoke/test_sweep_ux.py` | — | 1 | 238 |
 | `tests/ui_smoke/test_theme_ui.py` | 主题运行时 UI 冒烟（★THEME-DARK T1–T4）：QSS/富文本翻译、设置页切换、可扩展主题。 | 2 | 118 |
 | `tests/ui_smoke/test_watchlist_etf.py` | 自选股（Watchlist）ETF 适配测试（★2.43）。 | 5 | 115 |
@@ -209,13 +213,15 @@ verified: auto
 | `tests/unit/test_hithink_feed.py` | 同花顺可选 API 客户端单测（★2.51 S3；全部离线打桩）。 | 4 | 140 |
 | `tests/unit/test_index_valuation.py` | 指数估值 · 纯计算 / 注册表 / 快照 Provider / 服务（★2.43）。 | 8 | 644 |
 | `tests/unit/test_index_valuation_detail.py` | 指数详情 · 纯计算 / 数据服务 / 主列表分位对齐单测（★2.46）。 | 8 | 687 |
-| `tests/unit/test_index_valuation_self.py` | 国内指数自算与逐日对账（阶段 C 试点）纯计算 / 服务单测（★2.49）。 | 3 | 315 |
+| `tests/unit/test_index_valuation_quality.py` | 指数估值历史异常值清洗单测（★2.52；恒生科技 2023-05-02 ROE 哨兵问题）。 | 2 | 180 |
+| `tests/unit/test_index_valuation_self.py` | 国内指数自算与逐日对账（阶段 C 试点）纯计算 / 服务单测（★2.49）。 | 3 | 474 |
 | `tests/unit/test_library_crypto.py` | — | 2 | 38 |
 | `tests/unit/test_library_io.py` | — | 5 | 119 |
 | `tests/unit/test_library_transfer.py` | — | 5 | 148 |
 | `tests/unit/test_market_store.py` | — | 1 | 75 |
 | `tests/unit/test_planner.py` | — | 2 | 46 |
 | `tests/unit/test_portfolio_and_merge.py` | 组合统计 / 横截面增量续接的纯函数测试（★2.04 / B1 第三层）。 | 7 | 112 |
+| `tests/unit/test_portfolio_valuation_self.py` | 组合自算估值历史与分位单测（★2.52 / INDEX-VALUATION S3 收尾）。 | 1 | 84 |
 | `tests/unit/test_provider_caps.py` | — | 2 | 35 |
 | `tests/unit/test_quality.py` | — | 3 | 51 |
 | `tests/unit/test_range_detail_logic.py` | 区间详情重构 · 纯逻辑单测（预设上限/匹配 + 组合覆盖/缺失 + 调仓时间戳）。 | 4 | 93 |
@@ -223,10 +229,11 @@ verified: auto
 | `tests/unit/test_scan_and_texts.py` | 缓存键 / 数据版本 / 批量耗时文案 / 交易日定稿的纯函数测试（★2.04 / B1 第二层）。 | 3 | 102 |
 | `tests/unit/test_scheduler.py` | — | 1 | 82 |
 | `tests/unit/test_scheduler_gate.py` | — | 1 | 19 |
+| `tests/unit/test_self_calc_maintenance.py` | 自算补数据维护服务单测（★2.52 / INDEX-VALUATION S3 收尾；全部离线打桩）。 | 6 | 211 |
 | `tests/unit/test_sina_history.py` | — | 2 | 98 |
 | `tests/unit/test_sina_market.py` | — | 1 | 54 |
 | `tests/unit/test_stock_action_audit.py` | — | 2 | 187 |
-| `tests/unit/test_stock_valuation.py` | 本地个股估值自算（阶段 B）纯计算 / 数据服务 / 自选组合接入单测（★2.47）。 | 3 | 392 |
+| `tests/unit/test_stock_valuation.py` | 本地个股估值自算（阶段 B）纯计算 / 数据服务 / 自选组合接入单测（★2.47）。 | 3 | 444 |
 | `tests/unit/test_tencent_market.py` | — | 1 | 27 |
 | `tests/unit/test_theme_system.py` | 主题系统单测（★THEME-DARK T1–T4）：注册表 / 可扩展主题 / 旧配色翻译。 | 2 | 119 |
 | `tests/unit/test_theme_tokens.py` | 主题 token 单测：浅/深两套齐全，关键文字对比度达标（★2.30 / THEME-DARK T0）。 | 1 | 49 |
@@ -257,7 +264,7 @@ verified: auto
 | `ui/dialogs/watchlist_picker.py` | 从自选股里挑选 → 批量移入某个分组（§7-B8 R2 的**第二种添加入口**）。 | 1 | 98 |
 | `ui/download_hub.py` | 全局后台下载调度器 (v1.43 · §7-B11) —— 把"下载任务"的归属从**弹窗**搬到**主窗口**。 | 3 | 586 |
 | `ui/download_jobs.py` | 下载任务的"数据与判据"件（★v6.70 / §4 体积债：从 `ui/download_hub.py` 拆出）。 | 3 | 183 |
-| `ui/main_window.py` | — | 2 | 1237 |
+| `ui/main_window.py` | — | 2 | 1306 |
 | `ui/settings_registry.py` | 设置项的**唯一真源**（★v6.73 / §7-B13 · S2 路径表 **S2-0**）。 | 44 | 671 |
 | `ui/theme.py` | 全局主题系统（★2.30 / THEME-DARK T0–T4）。 | 22 | 608 |
 | `ui/theme_runtime.py` | 主题运行时（★THEME-DARK T1–T4）：把 `ui.theme` 的令牌落到 Qt 应用。 | 11 | 246 |
@@ -270,8 +277,8 @@ verified: auto
 | `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 1037 |
 | `ui/views/etf_flow.py` | 国家队跟踪（宽基 ETF 份额专题）· 页面（★2.30 / 按 design/2.30-etf-flow-ui 重设计）。 | 3 | 1471 |
 | `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 131 |
-| `ui/views/index_detail.py` | 指数估值 · 指数详情页（★2.46 / INDEX-VALUATION S2）。 | 2 | 632 |
-| `ui/views/index_valuation.py` | 指数估值（★2.43 / INDEX-VALUATION）· 交易系统子分类主列表。 | 1 | 531 |
+| `ui/views/index_detail.py` | 指数估值 · 指数详情页（★2.46 / INDEX-VALUATION S2）。 | 2 | 633 |
+| `ui/views/index_valuation.py` | 指数估值（★2.43 / INDEX-VALUATION）· 交易系统子分类主列表。 | 1 | 559 |
 | `ui/views/param_sweep.py` | 🧪 参数研究 —— 页面装配（§7-B15 SW-5/6/7 · 薄壳 · ★v6.86 视觉返工版）。 | 1 | 402 |
 | `ui/views/portfolio_view.py` | 🧺 组合页（★1.85 / §7-B17 · **P0 已交付 + P1 净值/持仓**）。 | 2 | 1678 |
 | `ui/views/records.py` | — | 1 | 347 |
@@ -349,7 +356,7 @@ verified: auto
 | `ui/widgets/index_detail_parts.py` | 指数详情页视觉组件与 token 化 QSS（★2.46 / INDEX-VALUATION S2）。 | 9 | 529 |
 | `ui/widgets/index_detail_tables.py` | 指数详情页数据表（★2.46 / INDEX-VALUATION S2）。 | 5 | 253 |
 | `ui/widgets/index_val_parts.py` | 指数估值 · 视觉组件与 token 化 QSS（★2.43 / INDEX-VALUATION）。 | 11 | 475 |
-| `ui/widgets/index_val_table.py` | 指数估值 · 主表（QTableView + QAbstractTableModel + Delegate，★2.43）。 | 8 | 639 |
+| `ui/widgets/index_val_table.py` | 指数估值 · 主表（QTableView + QAbstractTableModel + Delegate，★2.43）。 | 8 | 653 |
 | `ui/widgets/indicator_panes.py` | 行情页「内置副图」的内容构建（v6.8 从当时的 `ui/views/market.py` 搬出，SRP）。 | 2 | 38 |
 | `ui/widgets/kpi_card.py` | 小号 KPI 卡的**唯一实现**（★R1：从 `scan_result` 抽出来，给参数研究页共用）。 | 3 | 49 |
 | `ui/widgets/layer_model.py` | 配方库 / 图层的**单一真源**（v6.24 · §7-B8 R13/R5）—— **零 Qt、纯数据 + 纯规则**。 | 4 | 337 |
@@ -397,17 +404,17 @@ verified: auto
 | `ui/widgets/watch_row_delegate.py` | 自选清单的**行绘制**（v6.24 · §7-B8 R15 / 2b 余项）：`名称 · 代码（右对齐）· 涨跌列`。 | 3 | 116 |
 | `ui/widgets/watch_sort_list.py` | 自选清单的**拖拽排序列表**（v6.24 · §7-B8 R15）—— 用"三道闸"防误触。 | 1 | 70 |
 | `ui/widgets/yearly_review.py` | — | 1 | 126 |
-| `ui/workers.py` | 全 app 的 QThread 门面（★2.04 / P2 拆件后只做再导出）。 | 0 | 68 |
+| `ui/workers.py` | 全 app 的 QThread 门面（★2.04 / P2 拆件后只做再导出）。 | 0 | 69 |
 | `ui/workers_backtest.py` | 回测 / 参数扫描 / 组合池化类 QThread（★2.04 / P2 拆件）。 | 3 | 152 |
 | `ui/workers_core.py` | 任务竞态守卫（★2.04 / P2 拆件）。 | 1 | 34 |
 | `ui/workers_download.py` | 批量下载 / 网络自检 / 缓存清理 / 更新检查类 QThread（★2.04 / P2 拆件）。 | 7 | 648 |
 | `ui/workers_etf_flow.py` | 宽基 ETF 份额专题 · 后台刷新线程（★2.30 / ETF-FLOW-TOPIC M1）。 | 3 | 91 |
 | `ui/workers_imports.py` | 期货交割单解析 worker（★2.04 / P2 拆件）。 | 1 | 28 |
-| `ui/workers_index.py` | 指数估值 · 后台刷新线程（★2.43 / INDEX-VALUATION）。 | 2 | 33 |
+| `ui/workers_index.py` | 指数估值 · 后台刷新线程（★2.43 / INDEX-VALUATION）。 | 3 | 80 |
 | `ui/workers_pack.py` | 离线数据包后台任务（DATA-PACK DP2/DP3）—— QThread 只允许出现在 ui/workers*.py。 | 4 | 140 |
 | `ui/workers_repair.py` | 数据修复 Worker（P5）。线程只做调度，闸门/备份/替换全在 data/repair.py。 | 1 | 34 |
 | `ui/workers_scan.py` | 扫描 / 成分股 / 就绪度 / 日历类 QThread（★2.04 / P2 拆件）。 | 8 | 241 |
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 396 个 .py 文件。
+> 共 403 个 .py 文件。

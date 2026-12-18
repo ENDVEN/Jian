@@ -10,8 +10,10 @@ import pandas as pd
 
 from config import settings
 from core.index_valuation_self import (
-    INDEX_SELF_COLUMNS, aggregate_index_valuation, compare_index_snapshot,
-    constituent_six_code, summarize_index_audit, switch_decision,
+    INDEX_SELF_COLUMNS, aggregate_index_valuation, apply_audit_to_primary_state,
+    apply_manual_confirm, apply_manual_revert, compare_index_snapshot,
+    constituent_six_code, default_primary_state, primary_source_label,
+    summarize_index_audit, switch_decision,
 )
 from data.index_valuation_detail import _atomic_write_json
 from data.index_valuation_history import (
@@ -169,6 +171,76 @@ class TestIndexValuationSelfCore(unittest.TestCase):
         high = [dict(r, pe_rel=0.04, pb_rel=0.04) for r in recs]
         self.assertFalse(summarize_index_audit(high)["switch_ready"])
 
+    def test_primary_state_confirm_gate_and_auto_fallback(self):
+        recs = [{"date": f"2026-11-{i + 1:02d}", "status": "validated",
+                 "pe_rel": 0.01, "pb_rel": 0.01, "roe_diff_pp": 0.2}
+                for i in range(20)]
+        summary = summarize_index_audit(recs)
+        st = default_primary_state("000811.CSI")
+        self.assertEqual(st["primary_source"], "external")
+        self.assertEqual(primary_source_label(st), "外部源 · 本地缓存")
+        # 外部主源即使达标也只更新审计字段，绝不自动切
+        st2 = apply_audit_to_primary_state(st, summary, recs,
+                                           now="2026-12-18 10:00:00",
+                                           code="000811.CSI")
+        self.assertEqual(st2["primary_source"], "external")
+        self.assertEqual(st2["trailing_validated_days"], 20)
+        # 未确认 ⇒ 拒绝；confirm 门未满足也拒绝
+        ok, st_no, reason = apply_manual_confirm(st2, summarize_index_audit(recs[:19]),
+                                                 now="2026-12-18 10:00:01",
+                                                 code="000811.CSI")
+        self.assertFalse(ok)
+        self.assertIn("连续", reason)
+        self.assertEqual(st_no["primary_source"], "external")
+        ok, st3, reason = apply_manual_confirm(
+            st2, summary, now="2026-12-18 10:00:02", code="000811.CSI",
+            switch_date="2026-12-17")
+        self.assertTrue(ok)
+        self.assertEqual(reason, "")
+        self.assertEqual(st3["primary_source"], "self_calc")
+        self.assertEqual(st3["switch_date"], "2026-12-17")
+        self.assertEqual(primary_source_label(st3), "本地自算 · 外部校验")
+        self.assertEqual(st3["history"][-1]["action"], "confirm_switch")
+        self.assertEqual(switch_decision(summary, st3)["primary_source"], "self_calc")
+        self.assertEqual(switch_decision(summary, st3)["recommended_primary_source"],
+                         "self_calc")
+        # 主动自算主源继续 validated ⇒ 保持
+        kept = apply_audit_to_primary_state(st3, summary, recs,
+                                            now="2026-12-18 11:00:00",
+                                            code="000811.CSI")
+        self.assertEqual(kept["primary_source"], "self_calc")
+        self.assertFalse(kept["fallback"])
+        # 最新校验日 mismatch ⇒ 立即自动回退外部并记事件
+        bad_recs = recs + [{"date": "2026-12-18", "status": "mismatch",
+                            "pe_rel": 0.5, "pb_rel": 0.01, "roe_diff_pp": 0.2}]
+        bad_sum = summarize_index_audit(bad_recs)
+        fell = apply_audit_to_primary_state(kept, bad_sum, bad_recs,
+                                            now="2026-12-18 11:05:00",
+                                            code="000811.CSI")
+        self.assertEqual(fell["primary_source"], "external")
+        self.assertTrue(fell["fallback"])
+        self.assertIn("mismatch", fell["fallback_reason"])
+        self.assertEqual(primary_source_label(fell), "外部源 · 自算异常已回退")
+        self.assertEqual(fell["history"][-1]["action"], "auto_fallback")
+        self.assertEqual(fell["history"][-1]["from"], "self_calc")
+        self.assertEqual(switch_decision(bad_sum, fell)["recommended_primary_source"],
+                         "external")
+        self.assertEqual(switch_decision(bad_sum, fell)["primary_source"], "external")
+        # 最新 pending（未通过）也回退
+        pend_recs = recs + [{"date": "2026-12-18", "status": "pending",
+                             "pe_rel": None, "pb_rel": 0.01, "roe_diff_pp": 0.2}]
+        fell2 = apply_audit_to_primary_state(
+            kept, summarize_index_audit(pend_recs), pend_recs,
+            now="2026-12-18 11:06:00", code="000811.CSI")
+        self.assertEqual(fell2["primary_source"], "external")
+        self.assertIn("pending", fell2["fallback_reason"])
+        # 人工 revert（从自算主源）也可随时回退 + 记历史
+        reverted = apply_manual_revert(st3, now="2026-12-18 11:10:00",
+                                       reason="测试回退")
+        self.assertEqual(reverted["primary_source"], "external")
+        self.assertFalse(reverted["fallback"])
+        self.assertEqual(reverted["history"][-1]["action"], "manual_revert")
+
 
 class TestIndexValuationSelfService(unittest.TestCase):
     def setUp(self):
@@ -310,6 +382,99 @@ class TestIndexValuationSelfService(unittest.TestCase):
             return r["eps_ttm"] / r["net_assets_ps"]
         roe_expected = _ttm_roe(rs["600519"]) * 0.6 + _ttm_roe(rs["000001"]) * 0.4
         self.assertAlmostEqual(snap["roe"], roe_expected)
+
+    def test_primary_state_service_confirm_fallback_revert_and_table_override(self):
+        # 20 个交易日 raw/自算/外源均 validated → 满足切换门槛
+        dates = [d.strftime("%Y-%m-%d")
+                 for d in pd.bdate_range(end="2026-12-17", periods=20)]
+        for sym, px in (("600519", 30.0), ("000001", 13.0)):
+            raw = pd.DataFrame({
+                "date": dates, "open": [px] * len(dates),
+                "high": [px] * len(dates), "low": [px] * len(dates),
+                "close": [px] * len(dates), "volume": [1000.0] * len(dates),
+            })
+            self.assertTrue(self.lake.save_data("kline_daily_raw", sym, raw))
+        base_snap = self.svc.compute_snapshot("000811.CSI", dates[-1])
+        code = "000811.CSI"
+        # 自算 20 日逐日记录
+        for day in dates:
+            snap_day = dict(base_snap, date=day)
+            self.assertEqual(self.svc.record_snapshot(code, day, snap_day)["status"],
+                             "added")
+        # 外源历史与自算同日误差 0.5%（≤5%）；xilv 同时留空避免无底稿 warning 干扰
+        ext_rows = []
+        for day in dates:
+            ext_rows.append({
+                "date": day, "pe": base_snap["pe"] * 1.005,
+                "pb": base_snap["pb"] * 1.005, "xilv": None,
+                "roe": base_snap["roe"], "close": 6000.0,
+                "source": "参考站历史接口", "fetched_at": "2026-12-18 10:00:00",
+            })
+        ext = pd.DataFrame(ext_rows)[HISTORY_COLUMNS]
+        self.assertTrue(self.lake.save_data(ZONE_INDEX_VALUATION_HISTORY, code, ext))
+
+        rep = self.svc.audit(code, asof=dates[-1], record=False)
+        self.assertTrue(rep["summary"]["switch_ready"])
+        self.assertEqual(rep["primary_state"]["primary_source"], "external")
+        # 不给 confirm 标志：拒绝且不切
+        denied = self.svc.confirm_switch(code, confirm=False, asof=dates[-1])
+        self.assertFalse(denied["ok"])
+        self.assertEqual(self.svc.load_primary_state(code)["primary_source"],
+                         "external")
+        # 人工确认 → 切自算主源并持久化
+        ok = self.svc.confirm_switch(code, confirm=True, asof=dates[-1])
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["primary_state"]["primary_source"], "self_calc")
+        self.assertEqual(ok["primary_state"]["switch_date"], dates[-1])
+        fresh = IndexValuationSelfService(lake=self.lake, now_fn=lambda: self.now)
+        st = fresh.load_primary_state(code)
+        self.assertEqual(st["primary_source"], "self_calc")
+        self.assertEqual(st["history"][-1]["action"], "confirm_switch")
+        self.assertEqual(fresh.primary_status(code)["label"], "本地自算 · 外部校验")
+
+        # 主表行改用本地自算值 + 本地历史重算分位 + 来源标签
+        from data.index_valuation_service import IndexValuationService
+        row = {"kind": "index", "code": code, "name": "细分有色",
+               "recommand": "pb", "pe": base_snap["pe"] * 1.2,
+               "pb": base_snap["pb"] * 1.2, "xilv": None, "roe": 0.5,
+               "pe_pct": 50.0, "pb_pct": 50.0, "xilv_pct": None,
+               "update_time": dates[-1], "source": "参考站接口",
+               "not_applicable": False, "stale": False}
+        ivs = IndexValuationService(lake=self.lake, now_fn=lambda: self.now)
+        got = ivs._apply_primary_sources([row])[0]
+        self.assertEqual(got["primary_source"], "self_calc")
+        self.assertEqual(got["valuation_source"], "self_calc")
+        self.assertEqual(got["source"], "本地自算 · 外部校验")
+        self.assertAlmostEqual(got["pe"], base_snap["pe"])
+        self.assertAlmostEqual(got["pb"], base_snap["pb"])
+        self.assertIsNotNone(got["pb_pct"])
+        overview = ivs.pilot_primary_overview([code])
+        self.assertEqual(overview[0]["primary_source"], "self_calc")
+
+        # 外源最新日变 mismatch → 自动回退外部并持久化
+        ext_bad = ext.copy()
+        ext_bad.loc[ext_bad["date"] == dates[-1], "pe"] = base_snap["pe"] * 1.5
+        self.assertTrue(self.lake.save_data(ZONE_INDEX_VALUATION_HISTORY, code,
+                                            ext_bad[HISTORY_COLUMNS]))
+        rep2 = fresh.audit(code, asof=dates[-1], record=False)
+        st2 = fresh.load_primary_state(code)
+        self.assertEqual(st2["primary_source"], "external")
+        self.assertTrue(st2["fallback"])
+        self.assertEqual(st2["history"][-1]["action"], "auto_fallback")
+        self.assertEqual(rep2["primary_source_label"], "外部源 · 自算异常已回退")
+        got2 = ivs._apply_primary_sources([dict(row)])[0]
+        self.assertEqual(got2["primary_source"], "external")
+        self.assertEqual(got2["primary_fallback"], "auto_fallback")
+
+        # 人工 revert 路径（先恢复外源为可校验再确认后 revert）
+        self.assertTrue(self.lake.save_data(ZONE_INDEX_VALUATION_HISTORY, code, ext))
+        ok2 = fresh.confirm_switch(code, confirm=True, asof=dates[-1])
+        self.assertTrue(ok2["ok"])
+        rev = fresh.revert_primary(code, reason="测试人工回退")
+        self.assertTrue(rev["ok"])
+        self.assertEqual(fresh.load_primary_state(code)["primary_source"], "external")
+        self.assertEqual(fresh.load_primary_state(code)["history"][-1]["action"],
+                         "manual_revert")
 
     def test_constituent_scale_fallback_for_shares(self):
         # 无 valuation 快照时：用成分缓存 scale ÷ price 近似总股本，仍可走总市值权重

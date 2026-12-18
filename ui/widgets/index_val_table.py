@@ -112,7 +112,8 @@ def row_tooltip(row: dict | None, key: str) -> str:
                          f"PB 有效 {detail.get('pb_count', 0)} 只 · "
                          f"股息率有效 {detail.get('xilv_count', 0)} 只 · "
                          f"截至 {row.get('update_time') or '—'}")
-            lines.append("自算分位需从启用日按日积累（≥20 个交易日后展示），不与外部指数分位混排")
+            lines.append(f"组合自算历史 {int(detail.get('history_n') or 0)} 日 · "
+                         "分位按组合自身自算历史重算（≥20 个交易日后展示），不与外部指数分位混排")
         else:
             lines.append("用户自建组合：暂无本地自算估值数据（需补不复权日线、季度财报与分红底稿）")
     elif kind == "watch":
@@ -152,6 +153,19 @@ def row_tooltip(row: dict | None, key: str) -> str:
                 lines.append("本地历史重算与快照分位差超限（>5pp），已回退快照分位")
             elif src.get(main) == "snapshot":
                 lines.append("本地暂无可用历史，分位使用快照值")
+        label = str(row.get("primary_source_label") or "").strip()
+        if label:
+            ps = row.get("primary_state") or {}
+            line = f"主源：{label}"
+            if row.get("primary_source") == "self_calc":
+                line += "（本地自算提供主值，外部源每日校验/兜底；分位沿用本地历史底稿）"
+            elif row.get("primary_fallback") == "auto_fallback":
+                line += "（自算校验异常，已自动回退外部源）"
+            elif row.get("primary_fallback") in ("self_lag", "self_missing"):
+                line += "（自算最新值滞后/缺失，临时沿用外部源）"
+            if ps.get("switch_date"):
+                line += f" · 切换日 {ps.get('switch_date')}"
+            lines.append(line)
     return "\n".join(lines)
 
 

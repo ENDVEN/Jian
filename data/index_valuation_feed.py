@@ -17,6 +17,7 @@ import pandas as pd
 import requests
 
 from core.index_valuation import as_float
+from core.index_valuation_quality import sanitize_metric_value
 from data import index_registry
 
 logger = logging.getLogger(__name__)
@@ -260,6 +261,8 @@ def normalize_snapshot_rows(api_blocks, registry_rows=None, *,
         def _metric(key: str):
             if not raw or not_applicable:
                 return None
+            if key in ("pe", "pb", "xilv", "roe"):
+                return sanitize_metric_value(key, raw.get(key))
             return as_float(raw.get(key))
 
         row = {
@@ -285,6 +288,10 @@ def normalize_snapshot_rows(api_blocks, registry_rows=None, *,
             "source": source,
             "fetched_at": stamp,
         }
+        # 与历史表一致的占位 0 规则：核心指标全空且股息率=0 ⇒ 股息率也是占位，不冒充“无分红”
+        if (row["xilv"] == 0 and row["pe"] is None and row["pb"] is None
+                and row["roe"] is None):
+            row["xilv"] = None
         out.append(row)
     return out
 
@@ -319,13 +326,13 @@ def rows_from_frame(df: pd.DataFrame | None) -> list[dict]:
             "kind": _as_text(rec.get("kind")) or "index",
             "category_keys": tuple(cats),
             "recommand": _as_text(rec.get("recommand")).lower(),
-            "pe": as_float(rec.get("pe")),
+            "pe": sanitize_metric_value("pe", rec.get("pe")),
             "pe_pct": as_float(rec.get("pe_pct")),
-            "pb": as_float(rec.get("pb")),
+            "pb": sanitize_metric_value("pb", rec.get("pb")),
             "pb_pct": as_float(rec.get("pb_pct")),
-            "xilv": as_float(rec.get("xilv")),
+            "xilv": sanitize_metric_value("xilv", rec.get("xilv")),
             "xilv_pct": as_float(rec.get("xilv_pct")),
-            "roe": as_float(rec.get("roe")),
+            "roe": sanitize_metric_value("roe", rec.get("roe")),
             "ytd": as_float(rec.get("ytd")),
             "insufficient": _as_bool(rec.get("insufficient")),
             "start_date": _as_text(rec.get("start_date")),
@@ -336,6 +343,9 @@ def rows_from_frame(df: pd.DataFrame | None) -> list[dict]:
             "source": _as_text(rec.get("source")),
             "fetched_at": _as_text(rec.get("fetched_at")),
         }
+        if (row["xilv"] == 0 and row["pe"] is None and row["pb"] is None
+                and row["roe"] is None):
+            row["xilv"] = None
         out.append(row)
     return out
 

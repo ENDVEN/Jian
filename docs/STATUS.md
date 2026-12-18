@@ -17,11 +17,11 @@ verified: 2026-12-18
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.51**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.51 指数估值 双路径数据源 股息率底稿 PB校准` |
-| 推送 | ⬜ 本版已提交、待推送 |
-| 工作区 | ✅ 无未提交改动（**2.51 已提交：指数估值 S3 收尾——双路径数据源 + 股息率底稿 + PB/PE 总市值权重校准，已过用户 2 轮实机测试/未 push**）—— **双路径数据源**：常规路径（用户无需配置）走巨潮分红 + 新浪/东财行情财报；可选增强新增 `data/hithink_feed.py`（同花顺估值快照 PE TTM/PB MRQ、除权除息事件；凭据永不回显；未配置 Key 不发请求），分红底稿优先同花顺失败回退巨潮，个股对账 `benchmark=local|hithink|auto`（同花顺基准下 PE/PB 共同判定，auto 失败回退本地）。**分红底稿**：新增 `core/dividend.py`、`data/dividends.py`、分区 `dividend_event`（`fundamentals/dividends` + `.meta.json` sidecar；空事件写 meta 区分确认无分红 0.0 与无底稿 None），个股自算接入近 12 月股息率并写入 `stock_valuation_self` 与自选/组合行。**指数校准**：`aggregate_index_valuation(..., total_shares=...)` 优先总市值权重（整体法）加权调和平均 PE/PB（`weight_basis=market_cap`），总股本不全显式回退成分权重；ROE/股息率沿用成分权重；`000811.CSI` 20 日诊断 PE 中位 0.15% / PB 1.09% / ROE 0.94pp / 股息率 0.036pp（19 validated/1 pending/0 mismatch，50 只成分底稿 THS 49 + 巨潮 1）；实际 2026-12-17 自算快照已更新为 validated；9 只真实自选/组合池 THS 基准 9/9 validated（PE 中位 0.32%、PB 0.59%、股息率 9/9）；主源仍外部（实际 20 交易日积累继续）。脚本新增分红刷新与对账基准参数；unit **396 / 0**（+17）、integration **3 / 0**、ui_smoke 离屏 **89 / 0**；`check_docs.py` 全过；未重跑旧全量冒烟。 |
-| 最近三版 | `2.51` 指数估值 双路径数据源 股息率底稿 PB校准 · `2.50` 指数估值 分类切换提速 缓存向量化 · `2.49` 指数估值 自算试点 关联基金 多行业 |
+| 版本 | **2.52**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.52 指数估值 主源切换 自算扩面 异常清洗` |
+| 推送 | ✅ 已推送 origin/main |
+| 工作区 | ✅ 无未提交改动（**2.52 已提交并推送 origin/main（2026-12-19，待后续实机验收）**）：主源切换状态机（`<code>.primary.json` sidecar；连续 20 交易日 + 人工确认才可切自算，异常自动回退外部/可人工 revert；主表自算覆盖与来源标签）、阶段 C 扩面（`PILOT_CODES` 加 000300.SH，覆盖不足不写自算历史；`--prepare` 批次补数，真机小批量实测 11s 补 2 只 raw/2 只分红）、组合自算历史+≥20 日分位（`portfolio_valuation_self` 分区）、自算后台维护服务+Worker+主窗口自动调度（`SelfCalcMaintenanceWorker`、`JIAN_AUTO_SELF_CALC`、自动单次限额 raw 25/分红 60/财报 1、可取消且关窗等待 25s）、**历史异常值清洗**（用户反馈恒生科技 2023-05-02 ROE 异常：根因参考站上游 -287920% 哨兵；新增 `core/index_valuation_quality.py` 入口/读取/渲染三层拦截 + `--sanitize-cache` 修复，本机 190 只中 15 只受影响已写回干净文件）。unit **409 / 0**、integration **3 / 0**、ui_smoke 离屏 **91 / 0**；000300 全量自算底稿补齐/20 日积累/DP3/境外/F10 已记录到 `plans/active/INDEX-VALUATION.md`「最低优先级/暂缓（0 影响）」；详见该文件 S3 收尾二批段。 |
+| 最近三版 | `2.52` 指数估值 主源切换 自算扩面 异常清洗 · `2.51` 指数估值 双路径数据源 股息率底稿 PB校准 · `2.50` 指数估值 分类切换提速 缓存向量化 |
 
 ---
 
@@ -49,6 +49,8 @@ verified: 2026-12-18
 > 2026-12-18 2.49 已提交（阶段 C 指数自算试点 + 关联基金/多行业 + 双击交互，待用户实机验收/未 push）：unit **379 / 0**（+6 阶段 C 自算/对账/试点记录 + 关联基金数据层/缓存/多行业等）、integration **3 / 0**、ui_smoke **89 / 0**（+关联基金标签与双击、组合页定位、多行业切换、成分股确认窗等）；旧冒烟 chart **1080 / 0**、overlay **1292 / 2**（既有基线）；离线 full 包已本地构建+校验通过（待人工上传 Releases）。
 
 > 2026-12-18 2.51 已提交（指数估值 S3 收尾，已过用户 2 轮实机测试/未 push）：双路径数据源（常规巨潮分红 + 可选同花顺 API：估值快照 TTM 对账 / 除权除息优先源）；`data/hithink_feed.py`、`core/dividend.py`、`data/dividends.py` + 新分区 `dividend_event`；个股自算接入近 12 月股息率；指数自算 PE/PB 改用总市值权重校准（000811 20 日诊断 PE 中位 0.15%、PB 1.09%、ROE 0.94pp、股息率 0.036pp；19 validated/1 pending/0 mismatch）；真实 9 只自选/组合池 THS 基准 9/9 validated（PE 中位 0.32%、PB 0.59%）；unit **396 / 0**（+17）、integration **3 / 0**、ui_smoke 离屏 **89 / 0**；主源仍外部（实际 20 交易日积累继续）。
+
+> 2026-12-19 2.52 已提交并推送 origin/main（指数估值 S3 收尾二批 + 历史异常清洗，待后续实机验收）：主源切换状态机（人工确认 + 自动回退外部 + 主表自算覆盖/来源标签）、阶段 C 扩面（`PILOT_CODES` 加 000300.SH + `--prepare` 批量补数；000300 真机小批量实测 11s）、组合自算历史与 ≥20 日分位（`portfolio_valuation_self` 分区）、自算后台维护服务/Worker/主窗口自动调度（`SelfCalcMaintenanceWorker`、`JIAN_AUTO_SELF_CALC`、限额与取消）、历史异常值清洗（恒生科技 2023-05-02 ROE -287920% 上游哨兵：三层拦截 + `--sanitize-cache`，本机 15 只受影响写回干净缓存）；unit **409 / 0**、integration **3 / 0**、ui_smoke 离屏 **91 / 0**；000300 自算试点补齐暂缓（raw 47/300、分红 80/300，对现有功能 0 影响）、实际 20 日积累/DP3/境外/F10 已记入 `plans/active/INDEX-VALUATION.md` 最低优先级/暂缓栏；主源仍外部。
 
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/done/TEST-HARNESS.md` §4；连跑 10/10 通过。

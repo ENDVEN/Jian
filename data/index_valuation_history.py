@@ -19,6 +19,9 @@ import time
 import pandas as pd
 
 from core.index_valuation import as_float
+from core.index_valuation_quality import (
+    sanitize_history_frame, sanitize_metric_value,
+)
 from data import index_registry
 
 logger = logging.getLogger(__name__)
@@ -26,8 +29,10 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "ZONE_INDEX_VALUATION_HISTORY", "HISTORY_COLUMNS", "HISTORY_METRICS",
     "load_history", "append_snapshot_history", "normalize_history_series",
-    "backfill_history", "history_summary",
+    "backfill_history", "history_summary", "sanitize_history_cache",
 ]
+
+_WARNED_SANITIZED: set[str] = set()
 
 ZONE_INDEX_VALUATION_HISTORY = "index_valuation_history"
 HISTORY_COLUMNS = ["date", "pe", "pb", "xilv", "roe", "close", "source", "fetched_at"]
@@ -50,8 +55,8 @@ def _day_str(value) -> str:
     return ""
 
 
-def _clean_frame(df) -> pd.DataFrame:
-    """读出来的历史表统一列/日期/排序；坏表返回空表。"""
+def _clean_frame_base(df) -> pd.DataFrame:
+    """统一列/日期/数值/排序（不做异常值清洗）；坏表返回空表。"""
     if df is None or len(df) == 0:
         return pd.DataFrame(columns=HISTORY_COLUMNS)
     out = pd.DataFrame(df).copy()
@@ -76,16 +81,34 @@ def _clean_frame(df) -> pd.DataFrame:
     return out[HISTORY_COLUMNS].reset_index(drop=True)
 
 
+def _clean_frame(df, *, return_report: bool = False):
+    """结构规整 + 指标极端值清洗（入口/读取统一兜底，不造数只置空）。"""
+    base = _clean_frame_base(df)
+    if len(base) == 0:
+        report = {"dropped": {"pe": 0, "pb": 0, "xilv": 0, "roe": 0},
+                  "placeholder_xilv": 0, "total": 0, "samples": []}
+        return (base, report) if return_report else base
+    cleaned, report = sanitize_history_frame(base, return_report=True)
+    out = cleaned[HISTORY_COLUMNS].reset_index(drop=True)
+    return (out, report) if return_report else out
+
+
 def load_history(lake, code: str) -> pd.DataFrame:
-    """读某只指数的本地历史（缺失/坏文件 ⇒ 空表，不抛错）。"""
+    """读某只指数的本地历史（缺失/坏文件 ⇒ 空表；指标极端值读取时清洗）。"""
     code = str(code or "").strip()
     if not code:
         return pd.DataFrame(columns=HISTORY_COLUMNS)
     try:
-        return _clean_frame(lake.load_data(ZONE_INDEX_VALUATION_HISTORY, code))
+        out, report = _clean_frame(
+            lake.load_data(ZONE_INDEX_VALUATION_HISTORY, code), return_report=True)
     except Exception as exc:  # noqa: BLE001
         logger.warning("读取指数历史失败 [%s]: %s", code, exc)
         return pd.DataFrame(columns=HISTORY_COLUMNS)
+    if report.get("total") and code not in _WARNED_SANITIZED:
+        _WARNED_SANITIZED.add(code)
+        logger.warning("指数历史 %s 过滤异常值：%s（样例 %s）", code,
+                       report.get("dropped"), (report.get("samples") or [])[:2])
+    return out
 
 
 def _same_val(a, b) -> bool:
@@ -115,7 +138,12 @@ def append_snapshot_history(lake, rows, fetched_at: str | None = None) -> dict:
         day = _day_str(row.get("update_time")) or stamp_day
         if not day:
             continue
-        vals = {k: as_float(row.get(k)) for k in HISTORY_METRICS}
+        vals = {k: sanitize_metric_value(k, row.get(k))
+                for k in HISTORY_METRICS}
+        # 与历史表一致的“整行占位 0”规则：三个核心指标全空且股息率=0 ⇒ 不落占位 0
+        if (vals.get("xilv") == 0 and vals.get("pe") is None
+                and vals.get("pb") is None and vals.get("roe") is None):
+            vals["xilv"] = None
         if all(v is None for v in vals.values()):
             continue
         by_code[code] = {
@@ -301,3 +329,49 @@ def history_summary(lake, sample_limit: int = 12) -> dict:
             if d > latest:
                 latest = d
     return {"codes": len(codes), "latest_date": latest, "sampled": sampled}
+
+
+def sanitize_history_cache(lake, codes=None) -> dict:
+    """一次性把本地历史文件里的极端异常值物理清洗（原子写；无异常不改文件）。
+
+    用于修复历史已落盘的坏值（读路径虽已兜底清洗，但物理清理后分位/导出/后续快照合并
+    都基于干净底稿）。返回 `{codes, affected, saved, dropped, details}`。
+    """
+    zone = ZONE_INDEX_VALUATION_HISTORY
+    if codes is None:
+        try:
+            target = list(lake.list_zone(zone))
+        except Exception:  # noqa: BLE001
+            target = []
+    else:
+        target = [str(c).strip() for c in codes if str(c).strip()]
+    dropped = {"pe": 0, "pb": 0, "xilv": 0, "roe": 0, "placeholder_xilv": 0}
+    done = saved = 0
+    affected = 0
+    details = []
+    for code in target:
+        try:
+            raw = lake.load_data(zone, code)
+        except Exception:  # noqa: BLE001
+            raw = None
+        if raw is None or len(raw) == 0:
+            continue
+        done += 1
+        base = _clean_frame_base(raw)
+        cleaned, report = sanitize_history_frame(base, return_report=True)
+        if not report.get("total"):
+            continue
+        affected += 1
+        for k, v in (report.get("dropped") or {}).items():
+            dropped[k] = dropped.get(k, 0) + int(v)
+        dropped["placeholder_xilv"] += int(report.get("placeholder_xilv") or 0)
+        if lake.save_data(zone, code, cleaned[HISTORY_COLUMNS].reset_index(drop=True)):
+            saved += 1
+        details.append({
+            "code": code,
+            "dropped": report.get("dropped"),
+            "placeholder_xilv": int(report.get("placeholder_xilv") or 0),
+            "samples": (report.get("samples") or [])[:5],
+        })
+    return {"codes": done, "affected": affected, "saved": saved,
+            "dropped": dropped, "details": details}

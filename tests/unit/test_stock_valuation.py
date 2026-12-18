@@ -20,6 +20,9 @@ from data.index_valuation_service import IndexValuationService
 from data.lake_schema import STOCK_VALUATION_SELF, schema_for
 from data.market_db import get_lake
 from data.portfolio_store import PortfolioStore, members_from_entries, new_portfolio
+from data.portfolio_valuation_self import (
+    PORTFOLIO_SELF_COLUMNS, ZONE_PORTFOLIO_VALUATION_SELF, portfolio_file_id,
+)
 from data.stock_valuation_service import (
     ZONE_STOCK_VALUATION_SELF, StockValuationService,
 )
@@ -381,6 +384,56 @@ class TestStockValuationService(unittest.TestCase):
         # 自选/组合估值写入了自算历史分区
         self.assertTrue(self.lake.exists(ZONE_STOCK_VALUATION_SELF, "600519"))
         self.assertEqual(schema_for(ZONE_STOCK_VALUATION_SELF), STOCK_VALUATION_SELF)
+        # 组合级自算历史（1 日）已落独立分区；分位不足 20 日保持 None
+        pid = str(ps.list()[0].get("id"))
+        pfile = portfolio_file_id(pid)
+        self.assertTrue(self.lake.exists(ZONE_PORTFOLIO_VALUATION_SELF, pfile))
+        phist = self.lake.load_data(ZONE_PORTFOLIO_VALUATION_SELF, pfile)
+        self.assertEqual(list(phist.columns), list(PORTFOLIO_SELF_COLUMNS))
+        self.assertEqual(len(phist), 1)
+        self.assertEqual(c1["valuation_detail"]["history_n"], 1)
+        self.assertIsNone(c1["pe_pct"])
+
+    def test_portfolio_self_percentiles_after_20_days(self):
+        # 构造 1 个成员组合；预置 19 日组合自算历史，调用 _portfolio_rows 后满 20 日 ⇒ 组合分位可用
+        good = _reports("600519")
+        for rd in ("2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"):
+            rows = [{**r, "source": "test", "fetched_at": "2026-10-25"}
+                    for r in good if r["report_date"] == rd]
+            self.assertTrue(self.lake.save_data("fin_report", rd, pd.DataFrame(rows)))
+        raw = pd.DataFrame({
+            "date": ["2026-12-17"], "open": [30.0], "high": [30.0],
+            "low": [30.0], "close": [30.0], "volume": [1000.0],
+        })
+        self.assertTrue(self.lake.save_data("kline_daily_raw", "600519", raw))
+        ps = PortfolioStore()
+        pf = new_portfolio("分位组合", members=[
+            {"symbol": "600519", "name": "贵州茅台", "weight": 100.0},
+        ], cash=0.0)
+        ps.save(pf)
+        pid = str(pf.get("id"))
+        prior_days = [d.strftime("%Y-%m-%d")
+                      for d in pd.bdate_range(end="2026-12-16", periods=19)]
+        rows_hist = []
+        for i, day in enumerate(prior_days):
+            rows_hist.append({
+                "date": day, "portfolio_id": pid,
+                "pe": 10.0 + i * 0.01, "pb": 3.7 + i * 0.001,
+                "xilv": None, "roe": 0.125,
+                "components": 1, "pe_count": 1, "pb_count": 1,
+                "roe_count": 1, "xilv_count": 0,
+                "source": "self_calc", "fetched_at": "2026-12-16 10:00:00",
+            })
+        self.assertTrue(self.lake.save_data(
+            ZONE_PORTFOLIO_VALUATION_SELF, portfolio_file_id(pid),
+            pd.DataFrame(rows_hist)[list(PORTFOLIO_SELF_COLUMNS)]))
+        svc = IndexValuationService(lake=self.lake)
+        combos = svc.list_category("zuhe")
+        c1 = next(r for r in combos if r["name"] == "分位组合")
+        self.assertEqual(c1["valuation_detail"]["history_n"], 20)
+        self.assertIsNotNone(c1["pe_pct"])
+        self.assertIsNotNone(c1["pb_pct"])
+        self.assertIsNone(c1["xilv_pct"])      # 无股息率不猜分位
 
     def test_script_helpers(self):
         self.assertEqual(quarter_ends("2026-09-30", 5),

@@ -8,21 +8,30 @@
   · 与外部历史底稿（`index_valuation_history`）逐日对账，输出误差与切换门槛；
   · 提供 `diagnostic` 模式（静态当前权重回溯最近 N 个交易日，仅用于试点校验公式/覆盖，
     **不计入**连续 20 交易日主源切换积累，也不写入产品自算历史）。
-【纪律】不自动切主源；主源切换必须“连续 ≥20 个交易日 validated + 人工确认”，
-  外部历史底稿继续作为校验与回退基准；所有缺失写 None，不填 0。
+【纪律】不自动切主源；主源切换必须“连续 ≥20 个交易日 validated + 人工确认”
+  （`confirm_switch(confirm=True)` / 脚本 `--confirm-switch`），外部历史底稿继续作为校验与
+  回退基准；已切自算主源后若校验异常自动回退外部（`<code>.primary.json` 状态 sidecar，原子写）；
+  所有缺失写 None，不填 0。试点 `PILOT_CODES=("000811.CSI","000300.SH")`，可用环境变量
+  `JIAN_INDEX_SELF_PILOTS` 覆盖；覆盖不足不写入自算历史，避免半成品污染积累。
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
+import tempfile
 from datetime import datetime
 
 import pandas as pd
 
 from core.index_valuation import as_float
 from core.index_valuation_self import (
-    INDEX_SELF_COLUMNS, MIN_SWITCH_DAYS, SELF_INDEX_SOURCE,
-    aggregate_index_valuation, compare_index_snapshot, constituent_six_code,
-    summarize_index_audit, switch_decision,
+    INDEX_SELF_COLUMNS, MIN_SWITCH_DAYS, MIN_WEIGHT_COVERAGE_PCT,
+    PRIMARY_EXTERNAL, PRIMARY_SELF, SELF_INDEX_SOURCE,
+    aggregate_index_valuation, apply_audit_to_primary_state,
+    apply_manual_confirm, apply_manual_revert, compare_index_snapshot,
+    constituent_six_code, default_primary_state, normalize_primary_state,
+    primary_source_label, summarize_index_audit, switch_decision,
 )
 from data.asset_codes import normalize_code
 from data.index_valuation_detail import IndexValuationDetailService
@@ -34,14 +43,73 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "ZONE_INDEX_VALUATION_SELF", "SELF_INDEX_COLUMNS", "SELF_HISTORY_COLUMNS",
-    "PILOT_CODES", "IndexValuationSelfService",
+    "PILOT_CODES", "pilot_codes", "read_primary_state", "write_primary_state",
+    "IndexValuationSelfService",
 ]
 
 ZONE_INDEX_VALUATION_SELF = "index_valuation_self"
 SELF_HISTORY_COLUMNS = list(INDEX_SELF_COLUMNS)
 SELF_INDEX_COLUMNS = tuple(INDEX_SELF_COLUMNS)
-# 阶段 C 试点先只落有本地成分缓存+底稿的代表指数；验证通过/补齐底稿后再扩表。
-PILOT_CODES = ("000811.CSI",)
+# 阶段 C 试点：000811.CSI（细分有色，已有实际积累）+ 000300.SH（沪深300 宽基代表）。
+# 可用环境变量 `JIAN_INDEX_SELF_PILOTS`（逗号分隔）临时覆盖；无本地成分缓存/底稿时自动跳过。
+PILOT_CODES = ("000811.CSI", "000300.SH")
+
+
+def pilot_codes(codes=None) -> list[str]:
+    if codes is not None:
+        out = [str(c or "").strip() for c in codes]
+        return [c for c in out if c]
+    env = str(os.environ.get("JIAN_INDEX_SELF_PILOTS") or "").strip()
+    if env:
+        return [c.strip() for c in env.replace("，", ",").split(",") if c.strip()]
+    return list(PILOT_CODES)
+
+
+def _state_path(lake, code: str) -> str:
+    safe = "".join(ch if (ch.isalnum() or ch in "._-") else "_"
+                   for ch in str(code or "").strip())
+    return os.path.join(lake.folder_of(ZONE_INDEX_VALUATION_SELF),
+                        f"{safe}.primary.json")
+
+
+def read_primary_state(lake, code: str) -> dict:
+    """读指数主源状态 sidecar（缺失/坏文件 ⇒ 默认外部主源；只读不联网）。"""
+    code = str(code or "").strip()
+    if lake is None or not code:
+        return default_primary_state(code)
+    try:
+        with open(_state_path(lake, code), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        data = None
+    return normalize_primary_state(data, code=code)
+
+
+def write_primary_state(lake, code: str, state: dict) -> bool:
+    code = str(code or "").strip()
+    if lake is None or not code:
+        return False
+    st = normalize_primary_state(state, code=code)
+    st["code"] = code
+    path = _state_path(lake, code)
+    folder = os.path.dirname(path)
+    try:
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".primary_", suffix=".tmp", dir=folder)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(st, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+        return True
+    except OSError as exc:
+        logger.warning("写入指数主源状态失败 [%s]: %s", code, exc)
+        return False
 
 
 def _clean_date(value) -> str:
@@ -298,9 +366,9 @@ class IndexValuationSelfService:
         return {"status": status if ok else "error", "row": rec}
 
     def record_pilot_snapshots(self, codes=None, asof=None) -> dict:
-        """每日刷新后为试点指数幂等记录当日自算快照（无成分缓存/无数据则跳过，不报错）。"""
+        """每日刷新后为试点指数幂等记录自算快照并更新对账/主源状态（无缓存/覆盖不足则跳过）。"""
         out: dict[str, str] = {}
-        for code in (codes if codes is not None else PILOT_CODES):
+        for code in pilot_codes(codes):
             code = str(code or "").strip()
             if not code:
                 continue
@@ -308,12 +376,98 @@ class IndexValuationSelfService:
                 if not self.load_constituents(code):
                     out[code] = "no_constituents"
                     continue
-                res = self.record_snapshot(code, asof=asof)
+                snap = self.compute_snapshot(code, asof)
+                if not any(snap.get(k) is not None for k in ("pe", "pb", "roe", "xilv")):
+                    out[code] = "empty"
+                    continue
+                cov = as_float(snap.get("covered_weight_pct"))
+                if cov is None or cov < MIN_WEIGHT_COVERAGE_PCT:
+                    # 成分数据覆盖不足不写入自算历史（避免把半成品 pending 混进积累；
+                    # 补齐数据后再开始正式积累；切换门槛只认 validated 日）
+                    out[code] = "low_coverage"
+                    continue
+                res = self.record_snapshot(code, asof, snap)
+                self.audit(code, asof=asof, record=False)
                 out[code] = str(res.get("status") or "empty")
             except Exception as exc:  # noqa: BLE001
                 logger.warning("试点指数自算记录失败 [%s]: %s", code, exc)
                 out[code] = "error"
         return out
+
+    # ---------------- 主源切换状态（连续 20 日 + 人工确认 + 自动回退） ----------------
+    def load_primary_state(self, code: str) -> dict:
+        return read_primary_state(self._lake_obj(), code)
+
+    def save_primary_state(self, code: str, state: dict) -> bool:
+        return write_primary_state(self._lake_obj(), str(code or "").strip(), state)
+
+    def primary_status(self, code: str) -> dict:
+        """当前主源状态 + 最近自算行 + 人话标签（只读本地）。"""
+        code = str(code or "").strip()
+        st = self.load_primary_state(code)
+        hist = self.load_history(code)
+        latest = hist.iloc[-1].to_dict() if len(hist) else {}
+        return {
+            "code": code,
+            "primary_source": str(st.get("primary_source") or PRIMARY_EXTERNAL),
+            "label": primary_source_label(st),
+            "fallback": bool(st.get("fallback")),
+            "state": st,
+            "latest_date": str(latest.get("date") or ""),
+            "latest": latest,
+        }
+
+    def update_primary_state(self, code: str, summary: dict,
+                             records: list[dict]) -> dict:
+        code = str(code or "").strip()
+        old = self.load_primary_state(code)
+        new = apply_audit_to_primary_state(
+            old, summary, records, now=self._now_str(), code=code)
+        if new != old:
+            self.save_primary_state(code, new)
+        return new
+
+    def confirm_switch(self, code: str, *, confirm: bool = False, asof=None,
+                       min_days: int = MIN_SWITCH_DAYS) -> dict:
+        """人工确认将主源切到本地自算：仅当连续 ≥min_days 个交易日 validated 且达标。
+
+        `confirm=True` 必须由显式人工动作传入；本方法绝不会在后台自动调用。
+        """
+        code = str(code or "").strip()
+        cur = self.load_primary_state(code)
+        if not confirm:
+            return {"ok": False, "code": code, "primary_state": cur,
+                    "reason": "切换主源需要人工确认（confirm=True）；不会自动切换"}
+        if str(cur.get("primary_source") or "") == PRIMARY_SELF:
+            return {"ok": True, "code": code, "primary_state": cur,
+                    "already": True, "reason": "当前主源已是本地自算"}
+        rep = self.audit(code, asof=asof, record=True, min_days=min_days)
+        summary = rep.get("summary") or {}
+        records = rep.get("records") or []
+        switch_date = ""
+        if records:
+            switch_date = str(records[-1].get("date") or "")[:10]
+        cur_after = self.load_primary_state(code)
+        ok, st, reason = apply_manual_confirm(
+            cur_after, summary, now=self._now_str(), code=code,
+            switch_date=switch_date or str(rep.get("asof") or ""))
+        if not ok:
+            return {"ok": False, "code": code, "primary_state": st,
+                    "summary": summary, "reason": reason}
+        self.save_primary_state(code, st)
+        return {"ok": True, "code": code, "primary_state": st,
+                "summary": summary, "switch_date": st.get("switch_date") or "",
+                "reason": "已人工确认切换为本地自算主源（外部转每日校验/兜底）"}
+
+    def revert_primary(self, code: str, reason: str = "用户手动回退外部源") -> dict:
+        """人工回退外部源（随时可用；记录切换历史）。"""
+        code = str(code or "").strip()
+        st = apply_manual_revert(self.load_primary_state(code),
+                                 now=self._now_str(), reason=reason)
+        self.save_primary_state(code, st)
+        return {"ok": True, "code": code, "primary_state": st,
+                "label": primary_source_label(st),
+                "reason": reason}
 
     # ---------------- 对账（实际积累 / 诊断回溯） ----------------
     def _external_by_date(self, code: str) -> dict[str, dict]:
@@ -381,11 +535,14 @@ class IndexValuationSelfService:
             summary["manual_confirmation_required"] = True
             summary.setdefault("warnings", []).append(
                 "diagnostic_static_weights：静态当前权重回溯仅用于试点校验，不计入连续交易日门槛")
-        decision = switch_decision(summary)
-        if diagnostic:
+            decision = switch_decision(summary)
             decision["ready"] = False
             decision["recommended_primary_source"] = "external"
             decision["reason"] = "诊断回溯不计入主源切换门槛；保持外部源为主，等待实际每日积累"
+            primary_state = None
+        else:
+            primary_state = self.update_primary_state(code, summary, records)
+            decision = switch_decision(summary, primary_state)
         return {
             "code": code,
             "asof": _clean_date(asof),
@@ -397,4 +554,7 @@ class IndexValuationSelfService:
             "records": records,
             "summary": summary,
             "switch_decision": decision,
+            "primary_state": primary_state,
+            "primary_source_label": (primary_source_label(primary_state)
+                                     if primary_state is not None else ""),
         }

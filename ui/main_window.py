@@ -1,4 +1,5 @@
 # ui/main_window.py
+import json
 import logging
 import os
 from collections.abc import Mapping
@@ -166,6 +167,7 @@ class JianMainWindow(QMainWindow):
         self._hub_offset = (0, 0)
         self._startup_check_worker = None
         self._index_valuation_auto_worker = None
+        self._self_calc_maintenance_worker = None
         self._prefetch_day = ""
         
         central_widget = QWidget()
@@ -380,6 +382,7 @@ class JianMainWindow(QMainWindow):
             return
         # ★2.44 阶段 A：指数估值打开即用+自动日更（按服务自身 17:00 定稿/重试判据触发）
         self._maybe_auto_index_valuation()
+        self._maybe_auto_self_calc_maintenance()
         today = now.date().isoformat()
         if self._prefetch_day == today:
             return
@@ -394,6 +397,77 @@ class JianMainWindow(QMainWindow):
             return
         self._maybe_auto_daily_snapshot()
         self._maybe_auto_index_valuation()
+        self._maybe_auto_self_calc_maintenance()
+
+    @staticmethod
+    def _self_calc_maintenance_disabled() -> bool:
+        return (os.environ.get("JIAN_AUTO_DAILY", "1") == "0"
+                or os.environ.get("JIAN_AUTO_SELF_CALC", "1") == "0")
+
+    def _maybe_auto_self_calc_maintenance(self) -> None:
+        """自算数据日常维护（分红/财报/raw/成分 + 自算记录）。
+
+        · 独立后台线程；与下载队列/指数估值刷新互斥（任一在跑则跳过，避免抢额度/写冲突）；
+        · 受 `JIAN_AUTO_DAILY=0` 与 `JIAN_AUTO_SELF_CALC=0` 控制；自动执行单次有上限；
+        · 失败不弹框，只写日志，旧缓存保留；手动补数入口见脚本与指数估值页说明。
+        """
+        if self._self_calc_maintenance_disabled() or self._exiting:
+            return
+        w = getattr(self, "_self_calc_maintenance_worker", None)
+        if w is not None and w.isRunning():
+            return
+        iw = getattr(self, "_index_valuation_auto_worker", None)
+        if iw is not None and iw.isRunning():
+            return
+        try:
+            if self.downloads.is_busy() or self.downloads.has_unfinished():
+                return
+            from data.self_calc_maintenance import SelfCalcMaintenanceService
+            svc = SelfCalcMaintenanceService()
+            if not svc.auto_due():
+                return
+            from ui.workers import SelfCalcMaintenanceWorker
+            worker = SelfCalcMaintenanceWorker(svc, auto=True, parent=self)
+            worker.finished.connect(self._on_self_calc_maintenance_done)
+            worker.failed.connect(self._on_self_calc_maintenance_failed)
+            worker.progress.connect(self._on_self_calc_maintenance_progress)
+            self._self_calc_maintenance_worker = worker
+            worker.start()
+        except Exception as e:  # noqa: BLE001 —— 后台维护失败不打断 UI
+            logger.warning("自算后台维护启动失败（忽略）：%s", e)
+
+    def _on_self_calc_maintenance_progress(self, text: str) -> None:
+        logger.debug("自算维护进度：%s", text)
+
+    def _on_self_calc_maintenance_done(self, res) -> None:
+        w = self._self_calc_maintenance_worker
+        if w is not None and w.isRunning():
+            w.wait(500)
+        self._self_calc_maintenance_worker = None
+        if isinstance(res, dict):
+            logger.info("自算后台维护完成：%s", json.dumps(
+                {k: res.get(k) for k in ("ok", "targets", "elapsed_s")},
+                ensure_ascii=False))
+        ts = self._built_pages.get("trading_system")
+        page = getattr(ts, "index_valuation_view", None) if ts is not None else None
+        if page is not None and not getattr(page, "is_refreshing", lambda: False)():
+            try:
+                page._suppress_auto = True
+                page.refresh_page()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("自算维护后刷新指数估值页失败（忽略）：%s", e)
+            finally:
+                try:
+                    page._suppress_auto = False
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _on_self_calc_maintenance_failed(self, reason: str) -> None:
+        w = self._self_calc_maintenance_worker
+        if w is not None and w.isRunning():
+            w.wait(500)
+        self._self_calc_maintenance_worker = None
+        logger.warning("自算后台维护失败（旧缓存保留）：%s", reason)
 
     def _maybe_auto_index_valuation(self) -> None:
         """★2.44 阶段 A：指数估值后台自动更新（不阻塞首屏；失败保留旧缓存）。
@@ -1181,7 +1255,8 @@ class JianMainWindow(QMainWindow):
                     logger.warning(f"取消后台线程失败({type(thread).__name__}): {e}")
             if on_wait is not None:
                 on_wait()                 # ★v6.70 §9-F①：等之前先把“正在停止…”画出来
-            if thread.wait(timeout_ms):
+            wait_ms = int(getattr(thread, 'cancel_wait_ms', timeout_ms) or timeout_ms)
+            if thread.wait(wait_ms):
                 continue
             # ★2.11：没有 cancel() 的 worker 不能等在 3s 后带着运行线程被销毁。
             #   摘掉 parent 并持有引用，跟 DownloadHub.shutdown 超时路径同一手法。

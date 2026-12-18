@@ -30,6 +30,7 @@ from data.index_valuation_self import IndexValuationSelfService  # noqa: E402
 
 def _brief(report: dict) -> dict:
     summ = report.get("summary") or {}
+    pst = report.get("primary_state") or {}
     return {
         "code": report.get("code"),
         "diagnostic": report.get("diagnostic"),
@@ -45,6 +46,11 @@ def _brief(report: dict) -> dict:
         "xilv_pp": summ.get("xilv_pp"),
         "trailing_validated_days": summ.get("trailing_validated_days"),
         "switch_ready": summ.get("switch_ready"),
+        "primary_source": pst.get("primary_source"),
+        "primary_source_label": report.get("primary_source_label"),
+        "switch_date": pst.get("switch_date"),
+        "fallback": pst.get("fallback"),
+        "fallback_reason": pst.get("fallback_reason"),
         "warnings": summ.get("warnings"),
         "switch_decision": report.get("switch_decision"),
         "sample_records": (report.get("records") or [])[-3:],
@@ -63,17 +69,44 @@ def main(argv=None) -> int:
                     help="非诊断模式只读审计，不写入当日自算历史")
     ap.add_argument("--refresh-dividends", action="store_true",
                     help="先刷新涉及成分股的分红底稿（常规巨潮；配置同花顺 Key 时优先同花顺）")
+    ap.add_argument("--prepare", action="store_true",
+                    help="先自动补齐该指数自算输入：成分股缓存(缺失/过期)/最近6季财报/raw日线/分红底稿（联网）")
+    ap.add_argument("--prepare-max-raw", type=int, default=0,
+                    help="--prepare 时本次最多补多少只 raw 日线（0=不限；首次大指数建议分批）")
+    ap.add_argument("--prepare-max-dividends", type=int, default=0,
+                    help="--prepare 时本次最多刷新多少只分红底稿（0=不限）")
+    ap.add_argument("--prepare-max-reports", type=int, default=0,
+                    help="--prepare 时本次最多补多少个缺失财报季度（0=不限）")
     ap.add_argument("--dividend-source", default="auto",
                     choices=("auto", "cninfo", "hithink"),
                     help="分红底稿来源：auto / cninfo / hithink")
     ap.add_argument("--force-dividends", action="store_true",
                     help="忽略 24h 缓存有效期，强制重拉分红事件")
+    ap.add_argument("--confirm-switch", action="store_true",
+                    help="人工确认：满足连续达标门槛后把该指数主源切为本地自算（外部转校验/兜底）")
+    ap.add_argument("--revert-switch", action="store_true",
+                    help="人工回退：把该指数主源切回外部源（并记录切换历史）")
     ap.add_argument("--out", default="", help="完整报告 JSON 输出路径（可选）")
     args = ap.parse_args(argv)
 
     codes = [c.strip() for c in args.code.replace("，", ",").split(",") if c.strip()]
     svc = IndexValuationSelfService()
-    if args.refresh_dividends:
+    prepared = False
+    if args.prepare and codes:
+        from data.self_calc_maintenance import SelfCalcMaintenanceService
+        maint = SelfCalcMaintenanceService(dividend_prefer=args.dividend_source)
+        prep = maint.run(
+            codes=codes, fetch_constituents=True, fetch_reports=True,
+            fetch_raw=True, refresh_dividends=True,
+            force=args.force_dividends,
+            max_raw=max(0, int(args.prepare_max_raw)),
+            max_dividends=max(0, int(args.prepare_max_dividends)),
+            max_reports=max(0, int(args.prepare_max_reports)),
+            record_stock_history=False, record_pilot=False, update_meta=False)
+        prepared = True
+        print(json.dumps({"prepare": prep}, ensure_ascii=False, indent=2,
+                         default=str))
+    if args.refresh_dividends and not prepared:
         all_const: list[str] = []
         for code in codes:
             for c in svc.load_constituents(code):
@@ -91,6 +124,19 @@ def main(argv=None) -> int:
             }, ensure_ascii=False, indent=2))
     reports = []
     for code in codes:
+        if args.revert_switch:
+            rev = svc.revert_primary(code, reason="用户通过脚本人工回退外部源")
+            print(json.dumps({"revert_switch": rev}, ensure_ascii=False, indent=2))
+        if args.confirm_switch:
+            cres = svc.confirm_switch(
+                code, confirm=True, asof=args.asof or None,
+                min_days=max(1, int(args.min_days)))
+            if not cres.get("ok") and "primary_state" in cres:
+                cres = dict(cres, primary_state={
+                    k: v for k, v in (cres.get("primary_state") or {}).items()
+                    if k != "history"})
+            print(json.dumps({"confirm_switch": cres}, ensure_ascii=False,
+                             indent=2, default=str))
         rep = svc.audit(code, asof=args.asof or None,
                         lookback_days=max(0, int(args.lookback_days)),
                         record=not args.no_record,

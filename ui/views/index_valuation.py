@@ -326,6 +326,33 @@ class IndexValuationView(QWidget):
             lines.append("校验状态：" + ("外部源（待自算校验）" if val == "external_only" else val))
         if snap.get("history_last_date"):
             lines.append(f"本地历史：截至 {snap.get('history_last_date')}")
+        try:
+            overview = self._service.pilot_primary_overview()
+        except Exception:  # noqa: BLE001
+            overview = []
+        for item in overview or []:
+            code = str(item.get("code") or "")
+            if not code:
+                continue
+            label = str(item.get("label") or "")
+            if not label or (not item.get("self_days") and item.get("primary_source") == "external"
+                             and not item.get("last_audit_at")):
+                continue
+            extra = f"连续达标 {int(item.get('trailing_validated_days') or 0)} 日"
+            if item.get("self_last_date"):
+                extra += f" · 自算截至 {item.get('self_last_date')}"
+            if item.get("fallback"):
+                extra += f" · 已回退：{str(item.get('fallback_reason') or '')[:40]}"
+            lines.append(f"自算试点 {code}：{label}（{extra}）")
+        try:
+            mmeta = self._service.maintenance_meta() or {}
+            if mmeta.get("last_attempt_at"):
+                ok_txt = "成功" if mmeta.get("last_attempt_ok") else "失败（旧缓存保留）"
+                lines.append(
+                    f"自算数据维护：{mmeta.get('last_attempt_at')} · {ok_txt}"
+                    f" · 目标 {int(mmeta.get('last_targets') or 0)} 只")
+        except Exception:  # noqa: BLE001
+            pass
         if self._refreshing:
             lines.append("正在后台更新…")
         self.chip_source.setToolTip("\n".join(lines))
@@ -413,7 +440,8 @@ class IndexValuationView(QWidget):
                 "估值等级按主指标（荐PB→PB、荐股息→股息率、否则PE） · 分位着色动态跟随当前排序列："
                 "PE/PB 低分位绿、高分位红，股息率反向（越便宜越绿、越贵越红）；点击 ROE / 今年收益则清除"
                 "分位着色 · 分位默认按本地历史重算，与快照差异超 5 个百分点回退快照 · "
-                "涨跌沿用本软件约定（绿涨红跌，+/− 同步标注） · 估值数据仅供内部研究，不构成投资建议。")
+                "涨跌沿用本软件约定（绿涨红跌，+/− 同步标注） · 自算主源需连续 ≥20 个交易日校验通过并人工确认，"
+                "切换后外部源继续每日校验/兜底，校验异常自动回退外部；主源状态见悬停上方的来源 chip 与行提示 · 估值数据仅供内部研究，不构成投资建议。")
             self.model.set_empty_text(
                 "本地暂无指数估值数据；后台会自动更新，也可点击右上角「更新数据」"
                 if not (self._snapshot or {}).get("ok") else "暂无指数")

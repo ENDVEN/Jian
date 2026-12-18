@@ -23,6 +23,7 @@ import pandas as pd
 from core.index_valuation import (
     BAND_LABELS, as_float, band_from_expensive_pct, main_metric,
 )
+from core.index_valuation_quality import sanitize_history_frame
 
 __all__ = [
     "PERCENTILE_DIFF_LIMIT", "MIN_HISTORY_POINTS", "BOND_LOOKBACK_DAYS",
@@ -133,6 +134,7 @@ def _clean(history) -> pd.DataFrame:
         out = out.sort_values("date")
     if out["date"].duplicated().any():
         out = out.drop_duplicates("date", keep="last")
+    out = sanitize_history_frame(out)
     return out.reset_index(drop=True)
 
 

@@ -21,7 +21,9 @@
   为匹配、≥3.0pp 为 mismatch；股息率（若可用）≤0.20pp 匹配、≥0.50pp mismatch；
   核心指标缺失或覆盖不足 ⇒ pending。
 - 主源切换门槛（用户已拍板）：连续 ≥20 个交易日 validated + 人工确认；这里只给出
-  `switch_ready` 判定，不自动切换。外部历史底稿仅作为并行校验/回退基准。
+  `switch_ready` 判定与主源状态纯函数（`apply_audit_to_primary_state` 只在主动自算主源
+  校验异常时自动回退外部；`apply_manual_confirm` 必须显式人工确认，永不自动切到自算）。
+  外部历史底稿仅作为并行校验/回退基准。
 """
 from __future__ import annotations
 
@@ -34,6 +36,10 @@ __all__ = [
     "PE_PB_MATCH_REL", "PE_PB_MISMATCH_REL", "ROE_MATCH_PP", "ROE_MISMATCH_PP",
     "XILV_MATCH_PP", "XILV_MISMATCH_PP", "MIN_WEIGHT_COVERAGE_PCT",
     "SWITCH_MEDIAN_PE_PB", "SWITCH_MEDIAN_ROE_PP",
+    "PRIMARY_EXTERNAL", "PRIMARY_SELF", "SWITCH_FALLBACK_LOOKBACK",
+    "SWITCH_HISTORY_LIMIT", "primary_source_label", "default_primary_state",
+    "normalize_primary_state", "apply_audit_to_primary_state",
+    "apply_manual_confirm", "apply_manual_revert",
     "constituent_six_code", "aggregate_index_valuation",
     "compare_index_snapshot", "summarize_index_audit", "switch_decision",
 ]
@@ -56,6 +62,10 @@ XILV_MISMATCH_PP = 0.50
 MIN_WEIGHT_COVERAGE_PCT = 99.0
 SWITCH_MEDIAN_PE_PB = 0.03
 SWITCH_MEDIAN_ROE_PP = 1.0
+PRIMARY_EXTERNAL = "external"
+PRIMARY_SELF = SELF_INDEX_SOURCE
+SWITCH_FALLBACK_LOOKBACK = 3     # 主动自算主源时，最近几个校验日出现异常即回退
+SWITCH_HISTORY_LIMIT = 50        # 切换/回退事件保留条数（滚动）
 
 
 def constituent_six_code(value) -> str:
@@ -407,15 +417,195 @@ def summarize_index_audit(records: list[dict], *,
     }
 
 
-def switch_decision(summary: dict | None) -> dict:
-    """根据汇总给出主源建议（**不自动切换**；切换需人工确认 + 记录切换日）。"""
+def primary_source_label(state: dict | None) -> str:
+    """当前主源人话标签（主列表/详情/回执展示用）。"""
+    st = state if isinstance(state, dict) else {}
+    if str(st.get("primary_source") or PRIMARY_EXTERNAL) == PRIMARY_SELF:
+        return "本地自算 · 外部校验"
+    if st.get("fallback"):
+        return "外部源 · 自算异常已回退"
+    return "外部源 · 本地缓存"
+
+
+def default_primary_state(code: str = "") -> dict:
+    return {
+        "schema": 1,
+        "code": str(code or ""),
+        "primary_source": PRIMARY_EXTERNAL,
+        "confirmed_at": "",
+        "switch_date": "",
+        "last_audit_at": "",
+        "last_audit_date": "",
+        "validation_status": "",
+        "trailing_validated_days": 0,
+        "fallback": False,
+        "fallback_at": "",
+        "fallback_reason": "",
+        "history": [],
+    }
+
+
+def normalize_primary_state(state: dict | None, code: str = "") -> dict:
+    out = default_primary_state(code)
+    if not isinstance(state, dict):
+        return out
+    for key in ("schema", "code", "primary_source", "confirmed_at", "switch_date",
+                "last_audit_at", "last_audit_date", "validation_status",
+                "trailing_validated_days", "fallback", "fallback_at",
+                "fallback_reason"):
+        if key in state and state.get(key) is not None:
+            out[key] = state.get(key)
+    out["code"] = str(out.get("code") or code)
+    if str(out.get("primary_source") or "") not in (PRIMARY_EXTERNAL, PRIMARY_SELF):
+        out["primary_source"] = PRIMARY_EXTERNAL
+    out["schema"] = 1
+    out["fallback"] = bool(out.get("fallback"))
+    try:
+        out["trailing_validated_days"] = int(out.get("trailing_validated_days") or 0)
+    except (TypeError, ValueError):
+        out["trailing_validated_days"] = 0
+    hist = state.get("history")
+    out["history"] = [dict(x) for x in (hist or [])
+                      if isinstance(x, dict)][-SWITCH_HISTORY_LIMIT:]
+    return out
+
+
+def _append_switch_history(state: dict, event: dict) -> None:
+    hist = list(state.get("history") or [])
+    hist.append(dict(event))
+    state["history"] = hist[-SWITCH_HISTORY_LIMIT:]
+
+
+def apply_audit_to_primary_state(state: dict | None, summary: dict | None,
+                                 records: list[dict] | None, *,
+                                 now: str = "", code: str = "") -> dict:
+    """对账后更新主源状态；仅主动自算主源发生异常时**自动回退**外部源并记事件。
+
+    · 外部主源：只刷新审计字段，**绝不自动切到自算**（必须人工确认）；
+    · 自算主源：缺失校验记录 / 最近校验日非 validated / 最近窗口出现 mismatch /
+      中位误差超阈值 ⇒ 立即回退外部源（`fallback=True`，记录原因与历史分段）。
+    """
+    st = normalize_primary_state(state, code=code or str((state or {}).get("code") or ""))
+    s = dict(summary or {})
+    recs = [dict(r) for r in (records or []) if isinstance(r, dict)
+            and not r.get("diagnostic")]
+    recs.sort(key=lambda r: str(r.get("date") or ""))
+    latest = recs[-1] if recs else None
+
+    st["last_audit_at"] = str(now or st.get("last_audit_at") or "")
+    if latest is not None:
+        st["last_audit_date"] = str(latest.get("date") or "")[:10]
+    st["validation_status"] = str(s.get("overall_status") or
+                                  (latest or {}).get("status") or "")
+    st["trailing_validated_days"] = int(s.get("trailing_validated_days") or 0)
+
+    if st["primary_source"] != PRIMARY_SELF:
+        return st
+
+    reasons: list[str] = []
+    recent = recs[-SWITCH_FALLBACK_LOOKBACK:]
+    if not recent:
+        reasons.append("缺少外部校验记录")
+    else:
+        if any(str(r.get("status") or "") == "mismatch" for r in recent):
+            reasons.append(f"近 {len(recent)} 个校验日出现 mismatch")
+        if str(latest.get("status") or "") != "validated":
+            reasons.append(f"最新校验日状态 {latest.get('status') or 'pending'}（未通过）")
+    if not bool(s.get("median_ok")):
+        reasons.append("误差中位数超过切换阈值")
+    if not reasons:
+        return st
+
+    reason_text = "；".join(dict.fromkeys(reasons))
+    old = st["primary_source"]
+    st["primary_source"] = PRIMARY_EXTERNAL
+    st["fallback"] = True
+    st["fallback_at"] = str(now or st.get("last_audit_at") or "")
+    st["fallback_reason"] = reason_text
+    _append_switch_history(st, {
+        "at": str(now or ""),
+        "date": str((latest or {}).get("date") or st.get("last_audit_date") or ""),
+        "action": "auto_fallback",
+        "from": old,
+        "to": PRIMARY_EXTERNAL,
+        "reason": reason_text,
+    })
+    return st
+
+
+def apply_manual_confirm(state: dict | None, summary: dict | None, *,
+                         now: str = "", code: str = "",
+                         switch_date: str = "") -> tuple[bool, dict, str]:
+    """人工确认切换主源为自算；门槛未满足则拒绝（不静默切）。"""
+    st = normalize_primary_state(state, code=code or str((state or {}).get("code") or ""))
+    s = dict(summary or {})
+    if st["primary_source"] == PRIMARY_SELF:
+        return False, st, "当前主源已是本地自算（外部每日校验）"
+    if not bool(s.get("switch_ready")):
+        trailing = int(s.get("trailing_validated_days") or 0)
+        min_days = int(s.get("min_days") or MIN_SWITCH_DAYS)
+        if trailing < min_days:
+            msg = f"连续 validated 仅 {trailing} 日（需 ≥{min_days} 日）"
+        elif not bool(s.get("median_ok")):
+            msg = "PE/PB/ROE 误差中位未达到切换阈值"
+        elif int((s.get("counts") or {}).get("mismatch") or 0) > 0:
+            msg = "校验窗口内存在 mismatch"
+        else:
+            msg = "尚未满足主源切换门槛"
+        return False, st, msg
+    old = st["primary_source"]
+    st["primary_source"] = PRIMARY_SELF
+    st["confirmed_at"] = str(now or "")
+    st["switch_date"] = str(switch_date or st.get("last_audit_date") or now or "")[:10]
+    st["fallback"] = False
+    st["fallback_reason"] = ""
+    _append_switch_history(st, {
+        "at": str(now or ""), "date": st["switch_date"],
+        "action": "confirm_switch", "from": old, "to": PRIMARY_SELF,
+        "reason": "人工确认切换为本地自算主源（外部转每日校验/兜底）",
+    })
+    return True, st, ""
+
+
+def apply_manual_revert(state: dict | None, *, now: str = "",
+                        reason: str = "用户手动回退外部源") -> dict:
+    st = normalize_primary_state(state)
+    old = st["primary_source"]
+    if old == PRIMARY_EXTERNAL and not st.get("fallback"):
+        return st
+    st["primary_source"] = PRIMARY_EXTERNAL
+    st["fallback"] = False
+    st["fallback_reason"] = ""
+    _append_switch_history(st, {
+        "at": str(now or ""), "date": str(st.get("last_audit_date") or ""),
+        "action": "manual_revert", "from": old, "to": PRIMARY_EXTERNAL,
+        "reason": str(reason or ""),
+    })
+    return st
+
+
+def switch_decision(summary: dict | None, state: dict | None = None) -> dict:
+    """根据汇总与当前主源状态给出建议（**不自动切换**；切换需人工确认 + 记录切换日）。"""
     s = dict(summary or {})
     ready = bool(s.get("switch_ready"))
+    st = normalize_primary_state(state) if isinstance(state, dict) else None
+    if st is not None and st.get("primary_source") == PRIMARY_SELF:
+        return {
+            "ready": ready,
+            "manual_confirmation_required": True,
+            "primary_source": PRIMARY_SELF,
+            "recommended_primary_source": PRIMARY_SELF,
+            "reason": "当前主源为本地自算（外部每日校验/兜底）；若校验异常将自动回退外部源",
+        }
+    fallback = bool(st and st.get("fallback"))
     return {
         "ready": ready,
         "manual_confirmation_required": True,
-        "recommended_primary_source": SELF_INDEX_SOURCE if ready else "external",
-        "reason": ("连续达标且中位误差通过：可申请人工确认切主源（外部转校验/兜底）"
-                   if ready else
-                   "尚未满足连续达标/误差门槛：保持外部源为主，自算继续并行积累与校验"),
+        "primary_source": PRIMARY_EXTERNAL,
+        "recommended_primary_source": SELF_INDEX_SOURCE if ready else PRIMARY_EXTERNAL,
+        "reason": (str(st.get("fallback_reason") or "自算校验异常，已回退外部源；待连续达标后可人工确认")
+                   if fallback else
+                   ("连续达标且中位误差通过：可申请人工确认切主源（外部转校验/兜底）"
+                    if ready else
+                    "尚未满足连续达标/误差门槛：保持外部源为主，自算继续并行积累与校验")),
     }

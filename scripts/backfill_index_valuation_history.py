@@ -24,7 +24,9 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from data import index_registry  # noqa: E402
+from data.index_valuation_history import sanitize_history_cache  # noqa: E402
 from data.index_valuation_service import IndexValuationService  # noqa: E402
+from data.market_db import get_lake  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -35,6 +37,8 @@ def main(argv=None) -> int:
     parser.add_argument("--metrics", default="pe,pb,xilv,roe",
                         help="回填指标，逗号分隔（默认 pe,pb,xilv,roe）")
     parser.add_argument("--years", type=int, default=10, help="历史年数（默认 10）")
+    parser.add_argument("--sanitize-cache", action="store_true",
+                        help="只清洗本地已有历史文件的极端异常值（不联网），可配合 --codes 指定指数")
     args = parser.parse_args(argv)
 
     if args.codes.strip():
@@ -43,6 +47,11 @@ def main(argv=None) -> int:
         all_codes = [r["code"] for r in index_registry.all_indices()]
         start = max(0, int(args.offset))
         codes = all_codes[start:start + max(1, int(args.limit))]
+    if args.sanitize_cache:
+        target = codes if args.codes.strip() else None
+        res = sanitize_history_cache(get_lake(), codes=target)
+        print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
+        return 0 if (res.get("codes", 0) >= 0) else 1
     metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip()) or ("pe",)
 
     svc = IndexValuationService()
