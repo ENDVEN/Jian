@@ -226,16 +226,22 @@ class TradingSystemView(QWidget):
 
     def _on_tab_changed(self, idx: int) -> None:
         w = self.tabs.widget(idx)
-        if w is not None and hasattr(w, "refresh_page") and idx >= 0:
+        if w is not None and idx >= 0:
             # ★构造页签时会发一次 currentChanged，子页在其 __init__ 里已 refresh_page() ——
             # 这里再调一次 = 同一批 parquet 全量读两遍（用户实测"点交易系统卡一下"）。
             if getattr(w, "_skip_next_tab_refresh", False):
                 setattr(w, "_skip_next_tab_refresh", False)
                 return
-            try:
-                w.refresh_page()
-            except Exception:  # noqa: BLE001
-                pass
+            # ★2026-12-19：切回已建页时优先走轻量 refresh_on_show（数据签名未变则跳过），
+            # 避免每次从指数估值切回国家队跟踪都同步重算概览/结构/走势（~0.9-1.3s 卡顿）。
+            fn = getattr(w, "refresh_on_show", None)
+            if not callable(fn):
+                fn = getattr(w, "refresh_page", None) if hasattr(w, "refresh_page") else None
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def set_order(self, order: list[str], persist: bool = True) -> None:
         self._rebuild_tabs([str(x) for x in order])
@@ -259,11 +265,15 @@ class TradingSystemView(QWidget):
 
     def refresh_page(self) -> None:
         w = self.tabs.currentWidget()
-        if w is not None and hasattr(w, "refresh_page"):
-            try:
-                w.refresh_page()
-            except Exception:  # noqa: BLE001
-                pass
+        if w is not None:
+            fn = getattr(w, "refresh_on_show", None)
+            if not callable(fn):
+                fn = getattr(w, "refresh_page", None) if hasattr(w, "refresh_page") else None
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def apply_theme(self) -> None:
         """主题切换预留：刷新容器与子页 token 化样式。"""

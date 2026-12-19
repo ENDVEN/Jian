@@ -130,6 +130,15 @@ QPushButton#EtfPrimaryBtn:disabled {{ background: {c['border_strong']}; border-c
 QPushButton#EtfGhostBtn {{ background: {c['surface']}; color: {c['text_secondary']}; border: 1px solid {c['border']};
     border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; }}
 QPushButton#EtfGhostBtn:hover {{ border-color: {c['accent_border']}; color: {c['accent']}; }}
+QPushButton#EtfGhostBtn:checked {{ background: {c['accent_soft']}; border-color: {c['accent_border']}; color: {c['accent']}; }}
+QPushButton#EtfGhostBtn:disabled {{ color: {c['faint']}; border-color: {c['border']}; }}
+QLabel#EtfCostSnap {{ font-size: 12px; color: {c['muted']}; }}
+QCheckBox#EtfCostToggle {{ color: {c['muted']}; font-size: 11.5px; spacing: 4px; }}
+QCheckBox#EtfCostToggle::indicator {{ width: 13px; height: 13px; border: 1px solid {c['border_strong']};
+    border-radius: 3px; background: {c['surface']}; }}
+QCheckBox#EtfCostToggle::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
+QCheckBox#EtfCostToggle:disabled {{ color: {c['faint']}; }}
+QLabel#IdxLegendText {{ font-size: 11px; color: {c['faint']}; }}
 QPushButton#EtfLinkBtn {{ border: 0; background: transparent; color: {c['accent']}; font-size: 12px;
     font-weight: 600; padding: 4px 2px; }}
 QPushButton#EtfLinkBtn:hover {{ text-decoration: underline; }}

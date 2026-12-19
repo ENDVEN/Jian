@@ -24,7 +24,7 @@ from core.etf_cost_metrics import (
     COST_CONFIDENCE_RULES, COST_ROUND_RULES, COST_RULES_VERSION,
     apply_cost_confidence, apply_round_overrides, compute_exit_behavior,
     compute_round_cost, detect_pool_rounds, exit_position_vs_history,
-    pool_daily_flow, prepare_etf_flow_frame,
+    pool_daily_flow, prepare_etf_flow_frame, rounds_from_partition,
 )
 from data import index_registry
 from data.etf_flow_store import (
@@ -37,10 +37,14 @@ from data.market_db import get_lake
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "load_cost_page_data", "save_round_boundary_override",
+    "load_cost_page_data", "save_round_boundary_override", "save_round_partition",
     "reset_round_boundaries", "cost_pool_signature",
     "invalidate_cost_cache",
+    "BENCHMARK_NAME", "BENCHMARK_CODE",
 ]
+
+BENCHMARK_NAME = "中证全指"
+BENCHMARK_CODE = "000985.CSI"
 
 _CONTEXT_CACHE: dict = {"key": None, "value": None}
 _RESULT_CACHE: dict[tuple, dict] = {}
@@ -208,6 +212,33 @@ def _load_index_data(etf_df: pd.DataFrame, pool, as_of: str = "") -> dict:
             out[group] = {"series": fb, "code": "", "source": "group_nav_fallback"}
         else:
             out[group] = {"series": pd.Series(dtype=float), "code": code, "source": "missing"}
+    return out
+
+
+def _load_benchmark(lake, as_of: str = "") -> dict:
+    """中证全指日线收盘点位（本地指数估值历史；缺失返回空序列，不伪造）。"""
+    out = {"name": BENCHMARK_NAME, "code": BENCHMARK_CODE,
+           "source": "missing", "series": []}
+    try:
+        hist = load_index_history(lake, BENCHMARK_CODE)
+        if hist is None or len(hist) == 0 or "close" not in hist.columns:
+            return out
+        h = hist.copy()
+        h["date"] = h["date"].astype(str).str.slice(0, 10)
+        if as_of:
+            h = h.loc[h["date"] <= str(as_of)[:10]]
+        cl = pd.to_numeric(h["close"], errors="coerce")
+        ok = cl.notna() & (cl > 0)
+        if not ok.any():
+            return out
+        h = h.loc[ok, ["date"]].copy()
+        h["close"] = cl[ok].astype(float).round(4)
+        h = h.drop_duplicates("date", keep="last").sort_values("date")
+        out["series"] = [{"date": str(r.date)[:10], "close": float(r.close)}
+                         for r in h.itertuples(index=False)]
+        out["source"] = "index_valuation_history"
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("中证全指基准读取失败：%s", exc)
     return out
 
 
@@ -439,7 +470,8 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
                 rule[k] = rules[k]
     lake = get_lake()
     cmap = _index_code_map()
-    idx_codes = sorted({cmap.get(str(e.get("index") or ""), "") for e in enabled} - {""})
+    idx_codes = sorted(({cmap.get(str(e.get("index") or ""), "") for e in enabled} - {""})
+                       | {BENCHMARK_CODE})
     ov_meta = load_round_overrides()
     sig = _fmt_sig(pool)
     ctx_key = (
@@ -464,11 +496,28 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
             ov_pool_sig = str(ov_meta.get("pool_sig") or "")
             ov_rule = str(ov_meta.get("rule_version") or "")
             overrides = ov_meta.get("overrides") if isinstance(ov_meta.get("overrides"), list) else []
+            raw_partition = ov_meta.get("rounds") if isinstance(ov_meta.get("rounds"), list) else []
             if ov_rule and ov_rule != str(rule["version"]):
                 overrides = []
+                raw_partition = []
             if ov_pool_sig and ov_pool_sig != sig:
                 overrides = []
-            if overrides:
+                raw_partition = []
+            manual_partition = False
+            if raw_partition:
+                norm_part = [
+                    {"start": str(x.get("start") or "")[:10],
+                     "end": str(x.get("end") or "")[:10]}
+                    for x in raw_partition
+                    if isinstance(x, dict) and x.get("start") and x.get("end")
+                ]
+                if norm_part:
+                    built = rounds_from_partition(daily, norm_part, rule)
+                    built_rounds = [dict(r) for r in (built.get("rounds") or [])]
+                    if built_rounds:
+                        rounds = built_rounds
+                        manual_partition = True
+            if overrides and not manual_partition:
                 rounds = apply_round_overrides(rounds, overrides)
             data_date = str(etf_df["date"].max())[:10]
             history_start = str(etf_df["date"].min())[:10]
@@ -477,6 +526,7 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
                     pool, as_of or data_date, rule["version"],
                     "暂无足够的全池份额历史，无法生成轮次", daily=daily, etf_df=etf_df)
             index_data = _load_index_data(etf_df, enabled, as_of or "")
+            benchmark = _load_benchmark(lake, as_of or data_date)
             completed = [r for r in rounds if r.get("completed")]
             exit_beh = compute_exit_behavior(completed, etf_df)
             usable = int(exit_beh.get("usable_rounds") or 0)
@@ -491,14 +541,16 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
             }
             manual_flag = bool(ov_rule == str(rule["version"])
                                and (not ov_pool_sig or ov_pool_sig == sig)
-                               and overrides)
+                               and (manual_partition or overrides))
             ctx = {
                 "pool": pool, "rules": rule, "rule_version": rule["version"],
                 "as_of": as_of or data_date, "data_date": data_date,
                 "history_start": history_start, "etf_df": etf_df, "daily": daily,
                 "rounds": rounds, "rounds_auto": rounds_auto,
                 "overrides": overrides, "manual_flag": manual_flag,
+                "manual_partition": manual_partition,
                 "index_data": index_data, "exit_behavior": exit_beh,
+                "benchmark": benchmark,
                 "curve": _curve_payload(daily), "split_events": _split_events(etf_df),
                 "pool_sig": sig, "ctx_key": ctx_key,
             }
@@ -533,15 +585,16 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
         exit_pos = exit_position_vs_history(cost.get("cost_dev_nav"), exit_beh)
         rounds_view = []
         auto_by_idx = {int(r.get("index") or 0): r for r in (ctx.get("rounds_auto") or [])}
+        manual_partition = bool(ctx.get("manual_partition"))
         for r in rounds:
             rr = dict(r)
             auto_rec = auto_by_idx.get(int(r.get("index") or 0))
-            if auto_rec is not None:
+            if not manual_partition and auto_rec is not None:
                 rr["auto_start"] = auto_rec.get("start")
                 rr["auto_end"] = auto_rec.get("end")
                 rr["auto_peak"] = auto_rec.get("peak")
             if ctx["manual_flag"]:
-                rr["manual"] = bool(r.get("manual")) or any(
+                rr["manual"] = bool(r.get("manual")) or manual_partition or any(
                     int(o.get("round_index") or 0) == int(r.get("index") or 0)
                     for o in ctx["overrides"] if isinstance(o, dict))
             rr["is_selected"] = int(r.get("index") or 0) == sel_idx
@@ -558,6 +611,7 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
             "data_date": ctx["data_date"],
             "history_start": ctx["history_start"],
             "rounds": rounds_view,
+            "auto_rounds": [dict(r) for r in (ctx.get("rounds_auto") or [])],
             "selected_round": selected_view,
             "selected_index": sel_idx,
             "active_round": next((r for r in rounds_view if not r.get("completed")), None),
@@ -565,8 +619,12 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
             "exit_behavior": exit_beh,
             "exit_position": exit_pos,
             "curve": ctx["curve"],
+            "benchmark": ctx.get("benchmark") or {
+                "name": BENCHMARK_NAME, "code": BENCHMARK_CODE,
+                "source": "missing", "series": []},
             "split_events": ctx["split_events"],
             "manual_override_active": ctx["manual_flag"],
+            "manual_partition": manual_partition,
             "pool_sig": ctx["pool_sig"],
             "point_sources": {k: {"code": v.get("code"), "source": v.get("source")}
                               for k, v in ctx["index_data"].items()},
@@ -581,6 +639,43 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
             "pool": pool, "cost": {}, "exit_behavior": {}, "exit_position": {},
             "curve": [], "split_events": [], "rule_version": rule["version"],
         }
+
+
+def save_round_partition(rounds, pool=None,
+                         rule_version: str = COST_RULES_VERSION) -> dict:
+    """保存完整轮次分区（v2 覆盖；轮次数量可变、支持拆分/合并后的区间列表）。
+
+    只写 `etf_flow_round_overrides.json`（原子写、池签名/规则版本隔离），不改池配置与
+    原始份额数据；区间须按时间升序且不重叠（交界处共享边界日）。
+    """
+    pool = list(pool) if pool is not None else load_pool()
+    sig = _fmt_sig(pool)
+    items = []
+    for rec in rounds or []:
+        if not isinstance(rec, dict):
+            continue
+        s = str(rec.get("start") or "")[:10]
+        e = str(rec.get("end") or "")[:10]
+        if not s or not e or s > e:
+            return {"ok": False, "reason": "轮次边界无效（需 start ≤ end）"}
+        items.append({"start": s, "end": e})
+    if not items:
+        return {"ok": False, "reason": "轮次列表不能为空"}
+    items.sort(key=lambda x: x["start"])
+    for i in range(1, len(items)):
+        if items[i]["start"] < items[i - 1]["end"]:
+            return {"ok": False, "reason": "轮次区间存在重叠"}
+    payload = {
+        "version": 2,
+        "rule_version": str(rule_version),
+        "pool_sig": sig,
+        "rounds": items,
+        "updated_at": _now(),
+    }
+    ok = save_round_overrides(payload)
+    invalidate_cost_cache()
+    return {"ok": bool(ok), "payload": payload,
+            "reason": "" if ok else "写入轮次覆盖配置失败"}
 
 
 def save_round_boundary_override(round_index: int, start: str, end: str,

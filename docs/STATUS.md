@@ -17,10 +17,11 @@ verified: 2026-12-19
 
 | 项 | 值 |
 |---|---|
-| 版本 | **2.55**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
-| HEAD | 本版提交（`git log -1`）· `2.55 成本跟踪 页面 初版` |
+| 版本 | **2.56**（`version.json` / `config/settings.py` / commit 首词 三处一致） |
+| HEAD | 本版提交（`git log -1`）· `2.56 成本跟踪 日线图 分位带 切页提速` |
 | 推送 | ⬜ 本版已提交、待推送 |
 | 工作区 | ✅ 无未提交改动（**2.55 已提交（未 push）：成本跟踪 页面 初版；非最终定档，存在待修问题，后续继续优化**）：`core/etf_cost_metrics.py` 增加单 ETF 局部证据→组内/全池共振置信度（`apply_cost_confidence`/`COST_CONFIDENCE_RULES`；局部明确封顶 0.80、组内 +0.08/全池 +0.10、share_only 只进观察/宽区间）、轮次边界置信度四因子、核心/宽成本与区间、`apply_round_overrides`；新增 `data/etf_flow_cost_service.py`（只读本地、上下文/结果缓存、指数点位历史+2组归一化 fallback、上一轮出货净流出/回流、出金三种展示、as-of 不泄漏未来）+ `etf_flow_round_overrides.json` 存储；新增成本页组件 `ui/widgets/etf_cost_parts.py` 与边界弹窗 `ui/dialogs/etf_flow_round_editor.py`，`etf_flow_specs.py` 页签顺序改为 `概览/资金走势/成本跟踪/资金结构/成分明细/数据来源`，`ui/views/etf_flow.py` 集成只读成本页（成本页隐藏编辑池、无成员编辑入口、懒加载）与调整轮次弹窗；Qt 对照截图 `design/2.53-etf-cost-tracking/qt-light-main.png` / `qt-dark-main.png` / `qt-light-boundary.png`；验证：unit **417 / 0**（+8）、integration **3 / 0**、ui_smoke 离屏 **92 / 0**（+1）；真实数据 12 轮/当前轮 2026-07-03 起/9 次拆分自动调整/指数点位 9 组历史源 + 2 组 fallback；成本服务首次 4.2s、缓存 0.001s、轮次切换 ~1.1s（待后续优化）。**2026-12-19 实机反馈优化（已随 2.55 提交）**：轮次时间轴日期叠字/乱码修复（两行裁剪+短年月）；轮次条下新增全池累计净流入日线窗口（点击轮次聚焦、滚轮缩放、拖动平移、双击回焦、选中轮色带+视图外方向提示+底部全览条）；精简页面文案/KPI 脚注/说明行；成员展开页改纯 QWidget 行布局（无嵌套滚动、全部铺开）并按样式稿调色；Qt 截图已更新。**2.54 已提交（未 push）：P0 原型 + P1 核心初版，默认值 8%/30%/20 交易日与出金三种展示已确认；2.53 已提交（未 push）：方案+样式稿；2.52 已推送**。 |
+| 未提交优化 | **2026-12-19 第二轮（工作区，待实机验收/提交）**：成本跟踪净流出轮次空态原因说明（当前价值/成本偏离/双口径/回流比例）；出金收益改「建仓阶段 → 出货阶段」口径（R10 +11.9%/R11 +48.9%，等权中位 +4.0%、金额加权 +36.3%）；轮次置信度因子 v2（规模/广度/持续度/证据质量，R11 87/R12 88）与边界置信度口径更新；日线叠加中证全指 000985.CSI（可勾选开关）；调整轮次底层重写（v2 分区 rounds_from_partition、保存 v2、缩放平移/全览/拖动分界/双击拆分/合并、轮次数量可变）；unit **420 / 0**、integration **3 / 0**、ui_smoke **92 / 0**。**第三轮（工作区）**：日线图 ROE 风格改造（左上快照注释/图例/5档分位色带/右上紧凑叠加复选框）；指数估值→国家队跟踪切换卡顿修复（`refresh_on_show` 数据签名未变跳过重算，实测 1.36s→0.001~0.002s）；全量 ui_smoke **93 / 0**（新增切换与图表断言；test_etf_flow_ui 12/0）；**CI 修复**：移除 `TrendLegendItem` 的 `QGraphicsOpacityEffect`（Qt 6.11.2 绘制原生崩溃风险，改颜色透明度）并在 ui_smoke CI 开 `PYTHONFAULTHANDLER=1` |
 | 最近三版 | `2.55` 成本跟踪 页面 初版 · `2.54` 成本跟踪 核心 默认值 · `2.53` 成本跟踪 方案样式 确认 |
 
 ---
@@ -54,6 +55,8 @@ verified: 2026-12-19
 
 > 2026-12-19 2.53 已提交（未 push，方案+样式）：国家队跟踪「成本跟踪（测算持仓成本）」方案与样式稿；用户已确认样式稿无需改版；下一步先跑 2018+ 长历史原型数据校准默认参数，再开始 P1+ 开发。
 
+> 2026-12-19 成本跟踪第二轮（工作区待验收）：unit **420 / 0**（+3）、integration **3 / 0**、ui_smoke **92 / 0**（+成本页基准开关/弹窗缩放拆分合并/拖动分界/v2 保存断言）；旧 overlay 全量本次运行 180s 超时且为既有 2 项失败（数据水位 `000004`、`param_sweep.py` 402 行基线），非本轮引入。
+>
 > ⚠ **已知假红**：本机有下载在跑时（数据湖 parquet 的 mtime 每几秒变），两条"缓存命中"断言必红（§11.5-79）。**先停下载再跑**。
 > ✅ **fastfail 已收口**（2026-11-03）：根因 = `ReadinessFlow.start()` 覆盖 `self._probe` 时旧 `ReadinessWorker` 仍在运行 ⇒ 引用归零 ⇒ QThread 析构 ⇒ `0xC0000409`。修法见 `plans/done/TEST-HARNESS.md` §4；连跑 10/10 通过。
 > ✅ **退出挂死已复现并收口**（2026-11-03 / 2.22）：退出时仍有 **2 个 `ScanWorker`**；`os._exit` 卡在 `ExitProcess`、主线程持 GIL（watchdog 也跑不起来）⇒ 冒烟改 `TerminateProcess` 硬退出；2 个 `ScanWorker` 来源已定位并修复（数据管理页切区覆盖旧线程），overlay/chart 退出均 QThread 0 个。
@@ -67,7 +70,7 @@ verified: 2026-12-19
 | 计划 | 状态 | 已完成 | 剩余 / 待做 |
 |---|---|---|---|
 | [`active/ETF-FLOW-TOPIC.md`](plans/active/ETF-FLOW-TOPIC.md) | **M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（工作区，待实机验收）** | 交易系统一级导航 + 可排序子分类；国家队跟踪页（仪表/四指标卡/满宽双榜/核心池速览前 6；`QTableView+model+delegate` 明细；来源卡片）；P0/P1 + 刷新/回补 worker + 合并写份额保留旧历史；**松烟·墨青配色（v2 高对比 token）**；**历史回看 B/C + 批量历史回补（方案 B）**；**signal_v4 两层模型**；**M2 资金结构 20 日全景（独立页签）+ 资金走势（归一化分组折线、分组可编辑持久化）** | 实机验收；④ 估值量价、⑤ 历史研究已整体移除（后续另议）；全局深色 S2-3 排在 DATA-PACK 后 |
-| [`active/ETF-COST-TRACKING.md`](plans/active/ETF-COST-TRACKING.md) | **样式稿已通过；默认阈值已确认（8%/30%/20 交易日；出金三种一起展示）；2.53 方案样式 + 2.54 P1 核心提交（未 push）；P1/P2/P3 Qt 初版工作区未提交，待实机验收** | 完成：局部证据/共振置信度、全池轮次、净申赎份额单位法 NAV/VWAP、指数点/核心/宽区间、成员只读、历史出金三种展示、当前浮盈位置、轮次覆盖存储、成本页（页签顺序/只读/懒加载）、调整轮次弹窗（窗景+可拖手柄+轮次列表）、深浅 token 与 Qt 对照截图；unit 417/0、integration 3/0、ui_smoke 92/0 | 下一步：用户实机验收 UI 细节/交互并微调（含默认置信度展示、轮次切换性能 ~1.1s 优化）；确认后再提交推送 |
+| [`active/ETF-COST-TRACKING.md`](plans/active/ETF-COST-TRACKING.md) | **样式稿已通过；默认阈值已确认（8%/30%/20 交易日；出金三种一起展示）；2.53 方案样式 + 2.54 P1 核心 + 2.55 P1/P2/P3 成本页初版已提交（未 push）；2026-12-19 第二轮优化工作区未提交，待实机验收** | 完成：局部证据/共振置信度、全池轮次、净申赎份额单位法 NAV/VWAP、指数点/核心/宽区间、成员只读、历史出金阶段口径、当前浮盈位置、轮次覆盖 v2 分区存储、成本页（页签顺序/只读/懒加载）、调整轮次弹窗（缩放平移/全览/拖动分界/双击拆分/合并/轮次数量可变）、中证全指叠加开关、置信度 v2、深浅 token 与 Qt 对照截图；unit 420/0、integration 3/0、ui_smoke 92/0 | 下一步：用户实机验收第二轮 UI/交互与置信度/出金口径（性能：首次 ~4.6s、切轮 ~0.6s 仍可继续优化）；确认后再提交推送 |
 | [`active/DATA-PACK.md`](plans/active/DATA-PACK.md) | **DP0–DP2 已提交 2.39；导出 UI 已提交 2.40（待验收）· DP3 待上传 Releases** | 登记表+适配器扩展架构（`pack_registry`/`pack_adapters`/`pack_build`/`pack_verify`/`pack_plan`/`pack_import`/`pack_state`/`data_pack`）；`scripts/build_data_pack.py`；数据管理页「📦 离线数据包」弹窗（预览/合并/覆盖/备份回滚/校验完整性/状态）；首次启动空湖二选一（`JIAN_PACK_PROMPT=0` 可关）；DP0 真机实测：275.07MB / 6410 文件，构建 6s、校验 1.92s、导入 15.96s；unit 8 条 + ui_smoke 7 条；导出界面（`ui/dialogs/offline_pack_export.py` + `DataPackBuildWorker`）已补齐，full/test 抽样/可取消/回执 SHA256 | 人工：用界面或 CLI 产出正式包 → 上传 GitHub Releases → 补 `data/packs/index.json`；DP4 待定（分卷/增量包/外部盘挂载/行级合并） |
 | [`active/THEME-DARK.md`](plans/active/THEME-DARK.md) | **T0–T4 已提交 2.41（2026-12-17，用户初步实机测试无具体问题）** | `ui/theme.py` token+`ThemeSpec` 注册表+旧配色翻译表；`ui/theme_runtime.py` QSS/富文本钩子+调色板+pyqtgraph 即时换肤；设置页 `appearance.theme`（浅色/深色/跟随系统/自定义主题）；30+ 文件自绘/图表/弹窗颜色迁移；unit 7 + ui_smoke 4 条测试 | 实机逐页视觉走查（可选）；S2-3 续项：强调色/涨跌配色/字体/密度（可选） |
 | [`active/ETF-LOF.md`](plans/active/ETF-LOF.md) | **P1 + P1.5 + P2 已完成（2.42 已提交，待实机验收）** | P1-1~P1-8（2.13）：`etf_daily` 分区/路由/名册/下载/组合/数据管理/本地等比前复权；行情工作台 ETF 已支持；P1.5：量额闸门放宽+少数行保留、质量失败 `data_quality` 不重试不熔断、ETF 恢复 `skip_fresh`、基金自动分流、53/55 代码段补齐、东财冷却只降档东财任务、粘贴纯基金直走 `etf_daily`；P2：回测/参数研究/池化统一 `load_daily`、`etf_benchmarks` 人工核对基准表接入回测指数门控与组合基准推荐 | 实机验收后移入 `done/`；ETF 仍不进 A 股扫描/广度；基准表可选人工扩充 |

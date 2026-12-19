@@ -9,8 +9,9 @@ import pandas as pd
 
 from config import settings
 from data.etf_flow_cost_service import (
-    cost_pool_signature, invalidate_cost_cache, load_cost_page_data,
-    reset_round_boundaries, save_round_boundary_override,
+    BENCHMARK_CODE, BENCHMARK_NAME, cost_pool_signature, invalidate_cost_cache,
+    load_cost_page_data, reset_round_boundaries, save_round_boundary_override,
+    save_round_partition,
 )
 from data.etf_flow_store import (clear_round_overrides, load_round_overrides,
                                  save_pool)
@@ -78,6 +79,15 @@ class EtfFlowCostServiceTest(unittest.TestCase):
             "fetched_at": ["2026-12-17 20:00:00"] * len(idx_dates),
         })[list(HISTORY_COLUMNS)]
         assert self.lake.save_data(ZONE_INDEX_VALUATION_HISTORY, "000300.SH", idx_df)
+        bench_df = pd.DataFrame({
+            "date": idx_dates,
+            "pe": [16.0] * len(idx_dates), "pb": [1.5] * len(idx_dates),
+            "xilv": [2.0] * len(idx_dates), "roe": [0.09] * len(idx_dates),
+            "close": [5000.0 + i * 1.5 for i in range(len(idx_dates))],
+            "source": ["test"] * len(idx_dates),
+            "fetched_at": ["2026-12-17 20:00:00"] * len(idx_dates),
+        })[list(HISTORY_COLUMNS)]
+        assert self.lake.save_data(ZONE_INDEX_VALUATION_HISTORY, BENCHMARK_CODE, bench_df)
 
     def tearDown(self):
         invalidate_cost_cache()
@@ -122,6 +132,13 @@ class EtfFlowCostServiceTest(unittest.TestCase):
         first = got["rounds"][0]
         self.assertIsNone(cost.get("previous_outflow_yi"))
         self.assertIsNone(cost.get("reflux_ratio"))
+        # 中证全指基准叠加序列（本地指数估值历史 close，缺失不伪造）
+        bench = got.get("benchmark") or {}
+        self.assertEqual(bench.get("code"), BENCHMARK_CODE)
+        self.assertEqual(bench.get("name"), BENCHMARK_NAME)
+        self.assertEqual(bench.get("source"), "index_valuation_history")
+        self.assertEqual(len(bench.get("series") or []), len(got.get("curve") or []))
+        self.assertAlmostEqual(bench["series"][0]["close"], 5000.0)
         # 同签名缓存命中（同一对象）
         self.assertIs(load_cost_page_data(), got)
         # 历史回看：as_of 截断后数据日回退且不引用未来
@@ -161,6 +178,54 @@ class EtfFlowCostServiceTest(unittest.TestCase):
         got2 = load_cost_page_data()
         self.assertFalse(got2.get("manual_override_active"))
         self.assertEqual(got2["selected_round"]["start"], sel["start"])
+
+
+    def test_round_partition_save_apply_reset(self):
+        base = load_cost_page_data()
+        self.assertTrue(base.get("ok"))
+        curve = base.get("curve") or []
+        dates = [str(r.get("date") or "")[:10] for r in curve if r.get("date")]
+        self.assertGreaterEqual(len(dates), 4)
+        cut = dates[len(dates) // 2]
+        partition = [
+            {"start": dates[0], "end": cut},
+            {"start": cut, "end": dates[-1]},
+        ]
+        res = save_round_partition(partition)
+        self.assertTrue(res.get("ok"), res)
+        self.assertEqual(load_round_overrides().get("version"), 2)
+        got = load_cost_page_data()
+        self.assertTrue(got.get("ok"), got.get("reason"))
+        self.assertEqual(len(got["rounds"]), 2)
+        self.assertTrue(got.get("manual_override_active"))
+        self.assertTrue(got.get("manual_partition"))
+        rounds = got["rounds"]
+        self.assertEqual([r["index"] for r in rounds], [1, 2])
+        self.assertTrue(rounds[0]["completed"])
+        self.assertFalse(rounds[1]["completed"])
+        self.assertEqual(rounds[1]["status"], "active")
+        self.assertEqual(rounds[0]["manual"], True)
+        self.assertEqual(rounds[1]["start"], cut)
+        self.assertEqual(rounds[0]["end"], cut)
+        cost = got["cost"]
+        self.assertTrue(cost.get("ok"))
+        self.assertIsNotNone(cost.get("conf_score"))
+        self.assertIn("scale", cost.get("conf_factors") or {})
+        # 自动分段列表仍保留供「恢复自动分段」预览
+        self.assertGreaterEqual(len(got.get("auto_rounds") or []), 1)
+        # 重叠分区被拒绝且不覆盖已有覆盖
+        bad = save_round_partition([
+            {"start": dates[0], "end": dates[-1]},
+            {"start": dates[1], "end": dates[-1]},
+        ])
+        self.assertFalse(bad.get("ok"))
+        self.assertEqual(len(load_round_overrides().get("rounds") or []), 2)
+        # 恢复自动分段
+        self.assertTrue(reset_round_boundaries())
+        got2 = load_cost_page_data()
+        self.assertFalse(got2.get("manual_override_active"))
+        self.assertFalse(got2.get("manual_partition"))
+        self.assertEqual(len(got2["rounds"]), len(base["rounds"]))
 
 
 if __name__ == "__main__":

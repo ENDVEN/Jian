@@ -10,7 +10,7 @@ verified: 2026-12-19
 
 > **结论先行（2026-12-19）**：在「国家队跟踪」下新增只读页签 **成本跟踪（测算持仓成本）**，页签顺序为  
 > `概览 / 资金走势 / 成本跟踪 / 资金结构 / 成分明细 / 数据来源`。  
-> 本模块按**全池统一波次轮次**自动分段，提供 **NAV + VWAP 双口径**、**核心成本 + 宽区间双轨**、**每 ETF / 每指数组 / 全池综合成本**、**轮次置信度**与**历史出金获利区间**；不做个人仓位/买卖建议，不做成员编辑。当前阶段：**样式稿已评审通过（2026-12-19 用户确认无需改版）；默认阈值已拍板（2026-12-19 用户认可 8% / 30% / 20 交易日，出金等权+金额加权+样本轮数三种一起展示）；方案+样式稿提交 2.53，P1 核心初版提交 2.54，P1/P2/P3 成本页初版提交 2.55（未 push；非最终定档，存在待修问题，后续继续优化）；用户已反馈时间轴日期乱码/日线窗口/文案精简/成员展开问题并已做一轮优化**；样式稿见 `design/2.53-etf-cost-tracking/`。
+> 本模块按**全池统一波次轮次**自动分段，提供 **NAV + VWAP 双口径**、**核心成本 + 宽区间双轨**、**每 ETF / 每指数组 / 全池综合成本**、**轮次置信度**与**历史出金获利区间**；不做个人仓位/买卖建议，不做成员编辑。当前阶段：**样式稿已评审通过（2026-12-19 用户确认无需改版）；默认阈值已拍板（2026-12-19 用户认可 8% / 30% / 20 交易日，出金等权+金额加权+样本轮数三种一起展示）；方案+样式稿提交 2.53，P1 核心初版提交 2.54，P1/P2/P3 成本页初版提交 2.55（未 push）；2026-12-19 第二轮优化（工作区未提交）：净流出轮次空态说明、出金收益改阶段口径、轮次置信度因子 v2、中证全指叠加、调整轮次分区 v2/缩放平移/拆分合并**；样式稿见 `design/2.53-etf-cost-tracking/`。
 
 ---
 
@@ -260,6 +260,32 @@ verified: 2026-12-19
 - **P3 UI/弹窗（`ui/views/etf_flow.py`、`ui/widgets/etf_cost_parts.py`、`ui/dialogs/etf_flow_round_editor.py`、`ui/widgets/etf_flow_specs.py`）**：新增「成本跟踪」页签，顺序 `概览 / 资金走势 / 成本跟踪 / 资金结构 / 成分明细 / 数据来源`；成本页懒加载；沿用主题 token（浅/深均可读）、绿正红负；轮次条（上一轮/下一轮/轮次菜单/状态日期/自动-手动分段芯片/横向量化时间轴/调整轮次）；8 张 KPI（累计净流入/当前价值/浮盈亏/成本偏离/双口径/置信度四因子/上一轮净流出/回流比例）；历史出金分布卡（等权中位/P25~P75/金额加权/样本轮数+分布条）+ 本轮观察；只读指数组明细表（可展开成员 ETF，本页无成员编辑、全局编辑池在成本页隐藏）；调整轮次弹窗（累计曲线窗景+轮次色带+可拖起点/终点手柄+轮次列表+边界读值+恢复自动/取消/保存）；Qt 对照实机截图 `design/2.53-etf-cost-tracking/qt-light-main.png` / `qt-dark-main.png` / `qt-light-boundary.png`。
 - **验证（2026-12-19 2.55 工作基线）**：unit **417 / 0**（+8：置信度局部/份额异动/共振/覆盖、服务缓存/覆盖存储/指数点 fallback）；integration **3 / 0**；ui_smoke 离屏 **92 / 0**（+1 成本页只读/展开/弹窗/主题）；真实 2018+ 验证：12 轮（当前轮 2026-07-03 起）、9 次拆分自动调整、指数点位历史 9 组 + fallback 2 组；界面待用户实机验收/微调（含深色与弹窗拖拽体验）。
 - **2026-12-19 实机反馈优化（已随 2.55 提交）**：① 轮次时间轴日期排版修复：每段两行独立矩形 + 裁剪 + 省略、改用短年月（`YYYY-MM → YYYY-MM`），不再叠字/乱码；② 轮次条下方新增 **全池累计净流入 · 日线窗口**（`CostDailyChart`）：点击/切换轮次自动聚焦对应区间，滚轮缩放（鼠标锚点）、拖动平移、双击聚焦当前轮；选中轮橙色色带/边界线始终按数据坐标绘制，视图外时顶部持续提示「第 N 轮区间在视图左/右侧 · 双击聚焦」，底部全览条始终显示全历史+轮次色带+视口框，可点击/拖动全览条定位；③ 页面文案精简：缩短页头副标题、移除重复/冗长脚注与说明行、KPI 去 hint/短脚注、出金卡与观察卡去叠字、表头/脚注压缩；④ 成员展开页改版：从嵌套 `QTableWidget` 改为纯 `QWidget` 行布局（无内部滚动/不抢滚轮，全部铺开），按样式稿重做表头、代码徽标、红绿金额、区间、置信度标签与覆盖度配色；Qt 截图 `qt-light-main.png` / `qt-dark-main.png` / `qt-light-boundary.png` 已更新。
+
+### 2.8.2 2026-12-19 第二轮优化（工作区，待实机验收/提交）
+
+- **净流出轮次空态说明**：部分完成轮次（R3/R4/R5/R6/R9/R11）本轮净流入为负，旧口径 `net_nav<=0` 时 `cost_dev=None`、回流比例要求净流入>0，页面只显示「—」无法区分为何缺失。现 UI 明确区分：当前价值显示「本轮净流出 · 无持仓现值」；成本偏离显示「本轮净流出 · 成本偏离不适用」；双口径偏离卡说明「本轮净流出 · 双口径成本偏离不适用」；回流比例说明「本轮净流出 · 回流比例不适用」；若正流入轮次缺数据则显示「数据不足」；指数组表对应单元格也加悬停原因。
+- **出金收益口径重写（建仓阶段 → 出货阶段）**：`compute_exit_behavior` 不再把整轮所有正流入日当建仓、所有负流出日当出货（混算把等权中位压到 1.92%）。改为按轮次峰日切分：建仓阶段 `[start, peak]` 正净申购金额加权 NAV/VWAP 为 entry，出货阶段 `(peak, end]` 负净赎回金额加权为 exit，匹配权重 = `min(建仓流入, 出货流出)`；缺 peak 时用区间内日度净申赎累计最高日。本机 2018+ 复算：11 个已完成轮 usable 11；等权中位 **+4.0%**、P25 +2.0% / P75 +6.8%、金额加权 **+36.3%**、VWAP 中位 +3.4%；大额轮次 R10（2022-07→2023-04）+11.9%、R11（2023-04→2026-07）+48.9%，2018-2021 小轮次（R1 -0.5%、R8 -9.5%）拉低等权中位——属于真实流量/价格样本而非再靠阈值强行拔高；文案/子标题改为「出货阶段赎回价 vs 建仓阶段申购价」。
+- **轮次置信度 v2（替换旧每日证据简单平均）**：旧「本轮置信度」按日度 `conf` 金额加权平均，持续多日的大额吸筹/出货大量发生在「常规日」，被稀释到 50~60（R11=59、R12=60、R3=50）。新 `_round_evidence_confidence`（`COST_CONFIDENCE_RULES.version=etf_cost_confidence_v2`）改用四因子：**资金强度**（本轮振幅 / 滚动规模基准 40% 记满分 0.30）、**参与广度**（建仓正流入指数组占比 与 出货负流出组占比平均，0.25）、**持续度**（建仓日净流入占比 与 出货日净流出占比平均，0.25）、**证据质量**（0.55×有效证据覆盖 + 0.45×NAV/VWAP 数据覆盖，0.20）。本机复算 R11 **87**（规模100/广度86/持续66/质量92）、R12 **88**（100/91/68/94）、R3 68、R10 86；标签仍保留全池确认/组内确认等。边界置信度口径同步改为 振幅/40%AUM、方向广度、方向持续度、有效数据占比（R3 65、R11/R12 80）；页面 chip 更名「边界置信度」并悬停显示边界四因子，避免与「本轮置信度」混淆。
+- **日线叠加中证全指**：服务层 `_load_benchmark` 读取本地 `index_valuation_history/000985.CSI.parquet` close（as-of 截断，缺失不伪造），输出 `benchmark {name,code,source,series}`；`CostDailyChart` 新增 `set_benchmark/set_benchmark_enabled`，在主图右侧独立轴叠加蓝色中证全指点位与右上最新值胶囊；图表卡新增可勾选按钮「叠加中证全指」（默认开，取消勾选即隐藏，无本地数据时禁用并说明），右轴留白适配。
+- **调整轮次底层重写（可变轮次分区 + 自由缩放平移）**：
+  - 内核新增 `rounds_from_partition(pool_daily, partition, rules)`：按显式区间分区规整为连续全历史覆盖，重算每段 peak/start/end、accum/dist、状态（最后一段 active，其余 completed）、边界置信度与 manual 标记；校验不足/间隙自动规整，不再受自动轮次数固定限制。`detect_pool_rounds` 修复活跃轮创新高时 `peak_date` 未同步更新的问题；`pool_daily_flow` 增补 `n_groups_pos/n_groups_neg/n_groups_total` 供广度因子使用。
+  - 覆盖存储升级 **v2**：`save_round_partition(rounds)` 写 `etf_flow_round_overrides.json {version:2, rule_version, pool_sig, rounds:[{start,end}]}`（原子写，拒绝重叠，池/规则签名隔离）；`load_cost_page_data` 优先按 v2 `rounds_from_partition` 重算，兼容旧 v1 `overrides`，输出新增 `auto_rounds`/`manual_partition`（供恢复自动与弹窗预览）；`save_round_boundary_override` 保留兼容。
+  - 弹窗 `BoundaryCurveWidget`/`RoundBoundaryDialog` 重写：滚轮缩放（鼠标锚点）、左键拖动平移、底部全览条点击/拖动定位、「全览」按钮；内侧分界手柄任意拖动（相邻两轮至少保留 1 个交易日，自动夹紧）；双击曲线在对应日期插入分界；「拆分所选」（默认在累计净流入高点/中点拆两段）、「与上一轮合并」「与下一轮合并」删除分界；轮次列表与按钮随轮次数自适应刷新；「恢复自动分段」可预览并保存恢复；保存返回完整分区 `rounds` 与选中轮 `round_index`（`reset` 仅在恢复自动且与自动一致时为真）；页面 `_open_cost_round_dialog` 优先走 `save_round_partition`。
+- **验证（2026-12-19 工作区）**：unit **420 / 0**（+3：分区可变轮次/置信度 v2 与阶段出金、服务 v2 分区保存应用恢复与基准叠加）；integration **3 / 0**；ui_smoke **92 / 0**（成本页新增基准开关、弹窗缩放/拆分合并/拖动分界/v2 保存结果断言）；真实数据离屏探针：成本页首次 4.6s、切轮 ~0.6s，R3 净流出空态文案正确，基准 2174 点叠加绘制正常，弹窗拆分 12→13 轮、拖动分界、深色渲染无异常。旧 overlay 全量本次运行 180s 超时且仍为既有 2 项失败（数据水位 `000004`、`param_sweep.py` 402 行基线），非本轮引入；`read_lints` 无新增诊断。
+
+### 2.8.3 2026-12-19 第三轮体验优化（工作区，待实机验收）
+
+- **日线图对齐指数估值 ROE 图样式**：
+  - 图表卡结构改为：左上角富文本快照注释「`● {日期}（最新/轮末） · 累计净流入 ±X 亿 · 区间分位 XX.XX% · 区间均值 ±X 亿`（叠加开启时附中证全指最新点位）」→ `LegendStrip` 图例（绿色实线「全池累计净流入（亿元 · 左轴）」、蓝色实线「中证全指（右轴）」、分隔线 + 5 档色块「极低/较低/中性/较高/极高」）→ `CostDailyChart` → 底部说明行；
+  - `CostDailyChart` 新增 5 档背景色带：按**选中轮次区间**内全池累计净流入的 p10/p30/p70/p90 划分（复用 `band_stats/percentile_rank` 与 `band_color/band_soft_qcolor`，与 ROE 分位色带同一套 token/档位语义），主曲线与中证全指右轴叠加仍保留；
+  - 原右上角大按钮「叠加中证全指」与右侧提示 chip 移除，改为图表卡右上角紧凑 `QCheckBox`「叠加中证全指」（`EtfCostToggle`，13px 指示器/11.5px 字号，与 ROE 图右上角「均值线/70日均线」同款），勾选/取消同步更新右侧图例、左上快照与背景色带。
+  - 色带/快照统计口径：取 `curve` 中 `[selected_round.start, selected_round.end]` 的 `cum_yi` 序列（已完成轮固定轮末，进行中到最新数据日），缺失/无数据不填 0。
+- **指数估值 → 国家队跟踪切换卡顿排查与修复**：
+  - 根因：`TradingSystemView._on_tab_changed` 每次切到子页无条件调用 `EtfFlowView.refresh_page()` → `load_pool_overview_and_meta` 同步重算全池概览/结构/走势（实测 0.87~1.36s；cProfile 热点：`compute_overview` 0.73s、`_frame_rows`/`to_dict` 0.57s、`_coverage_for_date` 0.21s、48 个 parquet 读取 0.09s），即使池/份额数据完全未变也会阻塞 UI 线程；
+  - 修复：`EtfFlowView` 新增 `_data_refresh_signature()`（`etf_flow_pool/sources/quotes.json` mtime + 池内 ETF 日线/份额 parquet mtime + `as_of_date` + `signal_version`）与 `refresh_on_show()`（签名未变直接跳过，不触发重算）；`refresh_page()` 每次完整刷新后记录签名；`TradingSystemView._on_tab_changed` 与 `TradingSystemView.refresh_page` 优先调用 `refresh_on_show`，未实现时仍回落 `refresh_page`；
+  - 实测：真实数据切回国家队跟踪由 **~1.36s → 0.001~0.002s**（仅 51 次 `getmtime`）；数据/池/回看日期变化或点「刷新数据」仍会正常重算（`_last_refresh_sig` 失效时触发一次 `refresh_page`，ui_smoke 有断言）。
+- **验证（2026-12-19 工作区）**：`tests/ui_smoke/test_etf_flow_ui.py` 12 / 0（成本页新增快照/图例/色带/开关断言与切换跳过重算断言）；全量 ui_smoke **93 / 0**（+1）；unit **420 / 0**（本轮未改内核）、integration **3 / 0**；真实数据离屏截图确认左上快照、图例、5 档色带、右上紧凑复选框与右轴中证全指齐备；`read_lints` 无新增诊断。
+- **CI UI 冒烟偶发原生崩溃排查与修复（2026-12-19）**：远程 `2.52` run 50339205273 的 UI 冒烟 job 在 `test_detail_search_filter_collapse_and_dark_tokens` 打印后 11ms 以 exit code 1 中断（无 Python traceback，其余 job 全绿；本地同环境未能稳定复现，属原生绘制层问题）。排查到 `ui/widgets/etf_flow_m2.py::TrendLegendItem` 仍挂 `QGraphicsOpacityEffect`，而仓库已有登记（`download_bar`/`queue_panel`）：Qt 6.11.2 下 graphics effect 参与绘制会触发原生崩溃；已移除该 effect，隐藏态改用文字颜色透明度（`rgba` α=0.35 / `t.muted`），渲染路径回归普通 QLabel；`tests/ui_smoke/test_etf_flow_ui.py` 增补 `graphicsEffect() is None` 回归断言；`.github/workflows/ci.yml` 的 ui_smoke job 增加 `PYTHONFAULTHANDLER: '1'`（若再遇原生崩溃可直接拿到 C 栈）。
 
 ### 2.9 实施阶段与工作量估算（待样式/口径评审确认后开工）
 

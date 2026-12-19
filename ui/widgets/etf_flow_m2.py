@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (QColor, QFontMetrics, QPainter, QPainterPath, QPen)
-from PyQt6.QtWidgets import (QFrame, QGraphicsOpacityEffect, QHBoxLayout,
-                             QLabel, QSizePolicy, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy,
+                             QVBoxLayout, QWidget)
 
 from ui.theme import theme_tokens
 from ui.widgets.etf_flow_parts import qss_color, to_qcolor
@@ -254,12 +254,23 @@ class TrendLegendItem(QFrame):
         #   setVisible(True) 会把 QLabel 当成独立顶层窗口弹一下（用户看到的小白窗）。
         lay.addWidget(self.lbl_value)
         self.lbl_value.setVisible(bool(latest_text))
-        self._effect = QGraphicsOpacityEffect(self)
-        self._effect.setOpacity(0.35 if hidden else 1.0)
-        self.setGraphicsEffect(self._effect)
+        # ★2026-12-19：不再挂 QGraphicsOpacityEffect（Qt 6.11.2 下 graphics effect
+        #   参与绘制曾在 CI 触发原生崩溃，与 download_bar/queue_panel 同一类坑）；
+        #   隐藏态改用文字颜色透明度表达，渲染路径与普通 QLabel 完全一致。
+        self._color = str(color or "")
+        self._apply_hidden_style(bool(hidden))
+
+    def _apply_hidden_style(self, hidden: bool) -> None:
+        t = theme_tokens()
+        self.lbl_name.setStyleSheet(
+            f"color:{qss_color(t.muted if hidden else t.text_secondary)};")
+        col = to_qcolor(self._color, t.chart_1)
+        col.setAlphaF(0.35 if hidden else 1.0)
+        self.lbl_value.setStyleSheet(
+            f"color: rgba({col.red()},{col.green()},{col.blue()},{col.alpha()});")
 
     def set_hidden_state(self, hidden: bool) -> None:
-        self._effect.setOpacity(0.35 if hidden else 1.0)
+        self._apply_hidden_style(bool(hidden))
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:

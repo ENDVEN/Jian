@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -16,6 +17,8 @@ from core.preferences import DEFAULTS, preferences
 from data.etf_flow_contracts import default_pool
 from data.etf_flow_store import (load_pool, load_trend_groups, save_pool,
                                  save_quotes, save_source_receipts)
+from data.index_valuation_history import (HISTORY_COLUMNS,
+                                          ZONE_INDEX_VALUATION_HISTORY)
 from data.market_db import get_lake
 from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
@@ -61,6 +64,15 @@ def _seed_flow_data(root: str):
             "fetched_at": ["2026-12-15 20:00:00"] * 21,
         })
         assert lake.save_data("etf_share_daily", code, share_df)
+    bench_df = pd.DataFrame({
+        "date": ds,
+        "pe": [16.0] * len(ds), "pb": [1.5] * len(ds),
+        "xilv": [2.0] * len(ds), "roe": [0.09] * len(ds),
+        "close": [4800.0 + i * 5.0 for i in range(len(ds))],
+        "source": ["test"] * len(ds),
+        "fetched_at": ["2026-12-15 20:00:00"] * len(ds),
+    })[list(HISTORY_COLUMNS)]
+    assert lake.save_data(ZONE_INDEX_VALUATION_HISTORY, "000985.CSI", bench_df)
     save_pool(pool)
     save_quotes({"updated_at": "2026-12-15 20:00:00", "quotes": {
         "510300": {"trade_date": ds[-1], "price": 3.96, "active_net_buy_yi": 9.8},
@@ -111,6 +123,42 @@ class TestEtfFlowUI(unittest.TestCase):
             self.assertEqual(loader.call_count, 1)
             view.deleteLater()
 
+    def test_trading_system_switch_back_skips_heavy_refresh(self):
+        """★2026-12-19：指数估值切回国家队跟踪时，数据未变不得重算概览/走势（防卡顿）。"""
+        ts = TradingSystemView(None, subpages=[
+            ('etf_flow', '国家队跟踪', lambda: EtfFlowView(None)),
+            ('index_valuation', '指数估值', lambda: QWidget()),
+        ])
+        etf = ts.etf_flow_view
+        # 先消耗构造期的一次性 _skip_next_tab_refresh
+        ts.tabs.setCurrentIndex(1)
+        app.processEvents()
+        ts.tabs.setCurrentIndex(0)
+        app.processEvents()
+        with mock.patch.object(etf_flow_mod, 'load_pool_overview_and_meta',
+                               side_effect=AssertionError("切回不应重算")) as loader:
+            ts.tabs.setCurrentIndex(1)
+            app.processEvents()
+            t0 = time.perf_counter()
+            ts.tabs.setCurrentIndex(0)
+            app.processEvents()
+            dt = time.perf_counter() - t0
+            self.assertEqual(loader.call_count, 0)
+            self.assertLess(dt, 0.25)
+        # 数据签名变化后会刷新（刷新一次即可）
+        real = etf_flow_mod.load_pool_overview_and_meta
+        with mock.patch.object(etf_flow_mod, 'load_pool_overview_and_meta',
+                               side_effect=real) as loader2:
+            etf._last_refresh_sig = ("stale",)
+            ts.tabs.setCurrentIndex(1)
+            app.processEvents()
+            ts.tabs.setCurrentIndex(0)
+            app.processEvents()
+            self.assertEqual(loader2.call_count, 1)
+            self.assertIsNotNone(etf._last_refresh_sig)
+            self.assertNotEqual(etf._last_refresh_sig, ("stale",))
+        ts.deleteLater()
+
     def test_trend_legend_value_is_not_top_level_window(self):
         """★回归：图例值标签必须先入布局再 setVisible，否则会闪成独立小白窗。"""
         for text in ("+1.23%", ""):
@@ -119,6 +167,10 @@ class TestEtfFlowUI(unittest.TestCase):
                              f"latest_text={text!r} 时 EtfLegendValue 仍是顶层窗口")
             self.assertIs(item.lbl_value.parent(), item)
             self.assertEqual(item.lbl_value.isVisibleTo(item), bool(text))
+            # ★2026-12-19：图例不再挂 graphics effect（Qt 6.11.2 绘制原生崩溃风险）
+            self.assertIsNone(item.graphicsEffect())
+            item.set_hidden_state(True)
+            self.assertIsNone(item.graphicsEffect())
             item.deleteLater()
 
     def test_etf_flow_view_renders_overview_detail_source(self):
@@ -724,6 +776,30 @@ class TestEtfFlowUI(unittest.TestCase):
         self.assertEqual(view.cost_table._rows_lay.count() > 0, True)
         # 日线图：默认聚焦选中轮；缩放到别处后仍可双击/聚焦回到选中轮
         chart = view.cost_daily_chart
+        # 左上角快照注释 + 图例 + 分位色带 + 右上角紧凑叠加开关
+        snap_text = view.lbl_cost_chart_snap.text()
+        self.assertIn("累计净流入", snap_text)
+        self.assertIn("区间分位", snap_text)
+        self.assertIn("区间均值", snap_text)
+        legend_texts = [str(it.get("text") or "") for it in view.cost_legend.items()]
+        self.assertIn("全池累计净流入（亿元 · 左轴）", legend_texts)
+        self.assertIn("中证全指（右轴）", legend_texts)
+        for band_lbl in ("极低", "较低", "中性", "较高", "极高"):
+            self.assertIn(band_lbl, legend_texts)
+        self.assertIsNotNone(chart._bands)
+        for key in ("p10", "p30", "p70", "p90"):
+            self.assertIsNotNone(chart._bands.get(key))
+        self.assertTrue(view.btn_cost_benchmark.isChecked())
+        self.assertTrue(chart.has_benchmark())
+        self.assertTrue(chart._bench_enabled)
+        view.btn_cost_benchmark.setChecked(False)
+        app.processEvents()
+        self.assertFalse(chart._bench_enabled)
+        legend_off = [str(it.get("text") or "") for it in view.cost_legend.items()]
+        self.assertNotIn("中证全指（右轴）", legend_off)
+        view.btn_cost_benchmark.setChecked(True)
+        app.processEvents()
+        self.assertTrue(chart._bench_enabled)
         sel = view._cost_data.get("selected_round") or {}
         s_i = chart._index_of(str(sel.get("start") or ""))
         e_i = chart._index_of(str(sel.get("end") or ""))
@@ -767,6 +843,44 @@ class TestEtfFlowUI(unittest.TestCase):
         self.assertIsNotNone(dlg.result_data)
         self.assertTrue(dlg.result_data.get("reset"))
         dlg.deleteLater()
+
+        # 轮次边界弹窗新能力：缩放平移、拆分/合并（轮次数可变）、拖动分界、v2 分区结果
+        dlg2 = RoundBoundaryDialog(view._cost_data,
+                                   selected_index=view._cost_selected_round)
+        cw = dlg2.curve_widget
+        n_dates = len(cw._dates)
+        self.assertGreater(n_dates, 10)
+        before_n = len(cw.rounds())
+        self.assertGreaterEqual(before_n, 1)
+        # 缩放/平移/全览
+        cw._set_view(3, min(n_dates - 1, 12))
+        self.assertEqual(cw._view_lo, 3)
+        self.assertLess(cw._view_hi, n_dates)
+        cw.fit_all()
+        self.assertEqual((cw._view_lo, cw._view_hi), (0, n_dates - 1))
+        # 拆分所选 → 轮次数 +1；与下一轮合并 → 恢复
+        dlg2._select_round(1)
+        self.assertTrue(cw.can_split())
+        dlg2._on_split()
+        self.assertEqual(len(cw.rounds()), before_n + 1)
+        self.assertEqual(len(dlg2._pick_buttons), before_n + 1)
+        self.assertTrue(cw.can_merge_next())
+        dlg2._on_merge_next()
+        self.assertEqual(len(cw.rounds()), before_n)
+        # 拆分后拖动分界（保持相邻轮至少 1 个交易日）
+        dlg2._select_round(1)
+        dlg2._on_split()
+        s0, e0 = cw._ranges[0]
+        new_cut = min(e0 - 1, max(s0 + 1, (s0 + e0) // 2))
+        if new_cut != cw._ranges[0][1]:
+            self.assertTrue(cw.move_boundary(0, new_cut))
+            self.assertEqual(cw._ranges[0][1], new_cut)
+            self.assertEqual(cw._ranges[1][0], new_cut)
+        dlg2._on_save()
+        self.assertIsNotNone(dlg2.result_data)
+        self.assertFalse(dlg2.result_data.get("reset"))
+        self.assertGreaterEqual(len(dlg2.result_data.get("rounds") or []), 1)
+        dlg2.deleteLater()
 
         # 深色 token 重建不崩溃且重新渲染
         set_theme("dark")

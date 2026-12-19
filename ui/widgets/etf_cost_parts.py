@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 
 from ui.theme import theme_tokens
 from ui.widgets.etf_flow_parts import MiniBar, qss_color, to_qcolor
+from ui.widgets.index_val_parts import band_soft_qcolor
 from ui.widgets.styles import ui_font
 
 __all__ = [
@@ -250,8 +251,12 @@ class FactorConfCard(QFrame):
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(4)
         self._factor_bars: dict[str, tuple[QLabel, MiniBar]] = {}
-        for i, (key, name) in enumerate((("local", "局部证据"), ("group", "组内共振"),
-                                         ("pool", "全池广度"), ("quality", "数据质量"))):
+        self._factor_names = {
+            "scale": "资金强度", "breadth": "参与广度",
+            "persistence": "持续度", "quality": "证据质量",
+        }
+        for i, (key, name) in enumerate((("scale", "资金强度"), ("breadth", "参与广度"),
+                                         ("persistence", "持续度"), ("quality", "证据质量"))):
             lb = QLabel(f"{name} —")
             lb.setObjectName("EtfCostKpiFoot")
             bar = MiniBar(height=4)
@@ -262,7 +267,7 @@ class FactorConfCard(QFrame):
         grid.setColumnStretch(3, 1)
         lay.addLayout(grid)
         lay.addStretch(1)
-        self.lbl_foot = QLabel("单只局部明确不被池中性吞掉；组内/全池共振加成")
+        self.lbl_foot = QLabel("规模=本轮振幅/滚动AUM · 广度=参与指数组占比 · 持续=阶段同向交易日占比")
         self.lbl_foot.setObjectName("EtfCostKpiFoot")
         self.lbl_foot.setWordWrap(True)
         lay.addWidget(self.lbl_foot)
@@ -287,8 +292,7 @@ class FactorConfCard(QFrame):
         for key, (lb, bar) in self._factor_bars.items():
             v = fac.get(key)
             vn = _num(v)
-            name = {"local": "局部证据", "group": "组内共振",
-                    "pool": "全池广度", "quality": "数据质量"}.get(key, key)
+            name = self._factor_names.get(key, key)
             lb.setText(f"{name} {'—' if vn is None else int(round(vn))}")
             if vn is None:
                 bar.set_value(0.0, t.track)
@@ -297,6 +301,8 @@ class FactorConfCard(QFrame):
                               t.positive if key == "quality" else t.accent)
         if foot:
             self.lbl_foot.setText(str(foot))
+        else:
+            self.lbl_foot.setText("规模=本轮振幅/滚动AUM · 广度=参与指数组占比 · 持续=阶段同向交易日占比")
 
 
 class ReflowKpiCard(QFrame):
@@ -689,6 +695,11 @@ class CostGroupTable(QWidget):
         dev = _num(g.get("cost_dev_nav"))
         lb_dev = self._cell(_decimal_pct(dev, 2), "right", "EtfCostTdStrong")
         lb_dev.setStyleSheet(f"color:{qss_color(t.positive if (dev or 0) >= 0 else t.negative)};")
+        if dev is None:
+            gnet = _num(g.get("net_inflow_yi"))
+            lb_dev.setToolTip(
+                "该组本轮为净流出，成本偏离不适用" if (gnet is not None and gnet <= 0)
+                else "该组本轮缺少 NAV 覆盖，数据不足")
         hl.addWidget(lb_dev, int(self._COLS[3][1] * 100))
 
         # 5 测算成本（指数点 NAV / VWAP / 区间）
@@ -745,6 +756,12 @@ class CostGroupTable(QWidget):
         lb_rf.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         if rf is not None and rf > 1.0:
             lb_rf.setStyleSheet(f"color:{qss_color(t.accent)};")
+        if rf is None:
+            gnet = _num(g.get("net_inflow_yi"))
+            lb_rf.setToolTip(
+                "该组本轮无净流入或上一轮无出货净流出，回流比例不适用"
+                if (gnet is not None and gnet <= 0)
+                else "首轮/上一轮未完成出货或无数据，回流比例不适用")
         h7.addWidget(lb_rf)
         hl.addWidget(w7, int(self._COLS[7][1] * 100))
 
@@ -960,6 +977,10 @@ class CostDailyChart(QWidget):
         self._drag_lo = 0
         self._drag_hi = 0
         self._ov_dragging = False
+        self._bench_closes: dict[str, float] = {}
+        self._bench_enabled: bool = True
+        self._bench_name: str = "中证全指"
+        self._bands: dict | None = None
         self.setFixedHeight(270)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
@@ -968,7 +989,7 @@ class CostDailyChart(QWidget):
 
     def _rects(self) -> tuple[QRectF, QRectF]:
         r = QRectF(self.rect())
-        plot = r.adjusted(56, 18, -16, -66)
+        plot = r.adjusted(56, 18, -54, -66)
         overview = QRectF(plot.left(), plot.bottom() + 34, plot.width(), 16)
         return plot, overview
 
@@ -1015,6 +1036,35 @@ class CostDailyChart(QWidget):
             self._selected = 0
         self._focus_selected()
         self.update()
+
+    def set_bands(self, bands: dict | None) -> None:
+        """设置选中轮次的累计净流入分界值（p10/p30/p70/p90），绘制 5 档背景色带。"""
+        self._bands = dict(bands) if isinstance(bands, dict) else None
+        self.update()
+
+    def set_benchmark(self, benchmark: dict | None, enabled: bool | None = None) -> None:
+        """设置可选叠加的指数基准（中证全指日收盘点位，右轴显示；缺失不绘制）。"""
+        closes: dict[str, float] = {}
+        if isinstance(benchmark, dict):
+            self._bench_name = str(benchmark.get("name") or "中证全指")
+            for rec in benchmark.get("series") or []:
+                if not isinstance(rec, dict):
+                    continue
+                d = str(rec.get("date") or "")[:10]
+                v = _num(rec.get("close"))
+                if d and v is not None and v > 0:
+                    closes[d] = float(v)
+        self._bench_closes = closes
+        if enabled is not None:
+            self._bench_enabled = bool(enabled)
+        self.update()
+
+    def set_benchmark_enabled(self, on: bool) -> None:
+        self._bench_enabled = bool(on)
+        self.update()
+
+    def has_benchmark(self) -> bool:
+        return bool(self._bench_closes)
 
     def focus_round(self, round_index: int | None = None) -> None:
         if round_index is not None:
@@ -1108,6 +1158,30 @@ class CostDailyChart(QWidget):
         def y_of(val: float) -> float:
             return plot.bottom() - (val - cmin) / max(1e-9, cmax - cmin) * plot.height()
 
+        # 分位色带（选中轮次内累计净流入 p10/p30/p70/p90 → 极低/较低/中性/较高/极高）
+        if self._bands:
+            raw = []
+            for key in ("p10", "p30", "p70", "p90"):
+                v = _num(self._bands.get(key))
+                raw.append(v)
+            if all(v is not None for v in raw):
+                clamped = sorted(min(cmax, max(cmin, float(v))) for v in raw)
+                edges = [cmin, *clamped, cmax]
+                smooth = [edges[0]]
+                for ev in edges[1:]:
+                    smooth.append(max(smooth[-1], ev))
+                band_keys = ("extlow", "low", "mid", "high", "exthigh")
+                for i in range(5):
+                    y_hi = y_of(smooth[i + 1])
+                    y_lo = y_of(smooth[i])
+                    top = min(y_hi, y_lo)
+                    height = abs(y_lo - y_hi)
+                    if height < 0.5:
+                        continue
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(band_soft_qcolor(band_keys[i], t))
+                    p.drawRect(QRectF(plot.left(), top, plot.width(), height))
+
         # 网格 + 零轴
         p.setFont(ui_font(9))
         for frac in (0.0, 0.25, 0.5, 0.75, 1.0):
@@ -1188,6 +1262,65 @@ class CostDailyChart(QWidget):
         p.setPen(QPen(to_qcolor(t.positive), 2.2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
+
+        # 中证全指基准叠加（右轴，可选开关；缺失/跨长假不硬连）
+        if self._bench_enabled and self._bench_closes and plot.width() > 10:
+            import bisect as _bisect
+            keys = sorted(self._bench_closes)
+            pts_b: list[tuple[int, float]] = []
+            for i in range(lo, hi + 1):
+                d = self._dates[i]
+                pos = _bisect.bisect_right(keys, d) - 1
+                if pos < 0:
+                    continue
+                kd = keys[pos]
+                if kd > d:
+                    continue
+                try:
+                    gap = abs(int(d.replace("-", "")) - int(kd.replace("-", "")))
+                except ValueError:
+                    gap = 99
+                if gap > 15:
+                    continue
+                pts_b.append((i, self._bench_closes[kd]))
+            if len(pts_b) >= 2:
+                bvals = [v for _i, v in pts_b]
+                bmin, bmax = min(bvals), max(bvals)
+                if bmax - bmin < 1e-9:
+                    bmax = bmin + 1.0
+                bpad = (bmax - bmin) * 0.08
+                bmin -= bpad
+                bmax += bpad
+
+                def by_val(v: float) -> float:
+                    return plot.bottom() - (v - bmin) / max(1e-9, bmax - bmin) * plot.height()
+
+                bpath = QPainterPath()
+                bpath.moveTo(self._x_of_index(pts_b[0][0], plot), by_val(pts_b[0][1]))
+                for bi, bv in pts_b[1:]:
+                    bpath.lineTo(self._x_of_index(bi, plot), by_val(bv))
+                p.setPen(QPen(to_qcolor(t.accent), 1.6))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(bpath)
+                p.setFont(ui_font(8))
+                fm_b = QFontMetrics(p.font())
+                for frac_b in (0.0, 0.5, 1.0):
+                    val = bmin + (1.0 - frac_b) * (bmax - bmin)
+                    yy = plot.top() + frac_b * plot.height()
+                    p.setPen(QPen(to_qcolor(t.accent)))
+                    p.drawText(QRectF(plot.right() + 5, yy - 7, 46, 14),
+                               int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                               fm_b.elidedText(f"{val:,.0f}", Qt.TextElideMode.ElideRight, 46))
+                label = f"{self._bench_name} {pts_b[-1][1]:,.2f}"
+                p.setFont(ui_font(9, bold=True))
+                fm_l = QFontMetrics(p.font())
+                tw = fm_l.horizontalAdvance(label) + 16
+                pill = QRectF(plot.right() - tw - 4, plot.top() + 5, tw, 18)
+                p.setPen(QPen(to_qcolor(t.accent_border), 1))
+                p.setBrush(to_qcolor(t.accent_soft))
+                p.drawRoundedRect(pill, 5, 5)
+                p.setPen(QPen(to_qcolor(t.accent)))
+                p.drawText(pill, int(Qt.AlignmentFlag.AlignCenter), label)
 
         # X 日期刻度
         p.setPen(QPen(to_qcolor(t.faint)))

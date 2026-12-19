@@ -9,23 +9,29 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame,
+from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QFrame,
                              QGridLayout, QHBoxLayout, QHeaderView, QLabel,
                              QLineEdit, QMenu, QPushButton, QScrollArea,
                              QSizePolicy, QTableWidget, QTabWidget,
                              QVBoxLayout, QWidget)
 
+from config import settings
 from core.etf_flow_metrics import DEFAULT_RULE_VERSION, build_trend_groups
 from core.etf_flow_state import EtfFlowFilterState
+from core.index_valuation import BAND_LABELS
+from core.index_valuation_detail import band_stats, percentile_rank
 from core.preferences import preferences
 from data.etf_flow_cost_service import (load_cost_page_data,
                                         reset_round_boundaries,
-                                        save_round_boundary_override)
+                                        save_round_boundary_override,
+                                        save_round_partition)
 from data.etf_flow_service import history_coverage, load_pool_overview_and_meta
 from data.etf_flow_store import load_pool, load_trend_groups
+from data.market_db import get_lake
 from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
@@ -44,6 +50,8 @@ from ui.widgets.etf_flow_parts import (CompCard, MetricCard, MiniBar, RankList,
 from ui.widgets.etf_flow_specs import visible_views
 from ui.widgets.etf_flow_table import (DETAIL_COLUMNS, SNAPSHOT_COLUMNS,
                                       EtfFlowTableModel, EtfFlowTableView)
+from ui.widgets.index_detail_parts import LegendStrip
+from ui.widgets.index_val_parts import band_color
 from ui.workers import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
                         EtfFlowRefreshWorker)
 
@@ -149,6 +157,8 @@ class EtfFlowView(QWidget):
         self._cost_loaded = False
         self._cost_selected_round: int | None = None
         self._cost_expanded: set[str] = set()
+        self._cost_benchmark_on = True
+        self._last_refresh_sig = None
         self._base_meta = f"规则 {DEFAULT_RULE_VERSION} · 0–100 · 七态 · 推测标签"
         self._skip_next_tab_refresh = True   # ★构造期已加载一次，页签首次选中不再重复全量算
         self._build()
@@ -779,7 +789,7 @@ class EtfFlowView(QWidget):
         self.btn_cost_next.clicked.connect(self._cost_next_round)
         rtop.addWidget(self.btn_cost_next)
         rtop.addSpacing(4)
-        self.chip_cost_segment = make_chip("自动分段 v1 · 置信度 —", "blue")
+        self.chip_cost_segment = make_chip("自动分段 v1 · 边界置信度 —", "blue")
         rtop.addWidget(self.chip_cost_segment)
         rtop.addStretch(1)
         self.btn_cost_adjust = QPushButton("调整轮次")
@@ -808,16 +818,31 @@ class EtfFlowView(QWidget):
         ccl = QVBoxLayout(chart_card)
         ccl.setContentsMargins(14, 10, 14, 10)
         ccl.setSpacing(5)
-        ch_head = QHBoxLayout()
-        ch_head.setSpacing(8)
-        ch_title = QLabel("全池累计净流入 · 日线")
-        ch_title.setObjectName("EtfCostBehaviorTitle")
-        ch_head.addWidget(ch_title)
-        ch_head.addStretch(1)
-        ch_head.addWidget(make_chip("滚轮缩放 · 拖动平移 · 双击聚焦", "normal"))
-        ccl.addLayout(ch_head)
+        ccl.setSpacing(7)
+        ch_top = QHBoxLayout()
+        ch_top.setSpacing(10)
+        self.lbl_cost_chart_snap = QLabel("")
+        self.lbl_cost_chart_snap.setObjectName("EtfCostSnap")
+        self.lbl_cost_chart_snap.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_cost_chart_snap.setWordWrap(True)
+        ch_top.addWidget(self.lbl_cost_chart_snap, 1)
+        self.btn_cost_benchmark = QCheckBox("叠加中证全指")
+        self.btn_cost_benchmark.setObjectName("EtfCostToggle")
+        self.btn_cost_benchmark.setChecked(True)
+        self.btn_cost_benchmark.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cost_benchmark.setToolTip("在日线图叠加中证全指收盘点位（右轴），可随时取消勾选")
+        self.btn_cost_benchmark.toggled.connect(self._toggle_cost_benchmark)
+        ch_top.addWidget(self.btn_cost_benchmark, 0, Qt.AlignmentFlag.AlignVCenter)
+        ccl.addLayout(ch_top)
+        self.cost_legend = LegendStrip()
+        ccl.addWidget(self.cost_legend)
         self.cost_daily_chart = CostDailyChart()
         ccl.addWidget(self.cost_daily_chart)
+        self.lbl_cost_chart_note = QLabel("")
+        self.lbl_cost_chart_note.setObjectName("EtfNote")
+        self.lbl_cost_chart_note.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_cost_chart_note.setWordWrap(True)
+        ccl.addWidget(self.lbl_cost_chart_note)
         lay.addWidget(chart_card)
 
         # ---- 第一排 KPI ----
@@ -858,7 +883,7 @@ class EtfFlowView(QWidget):
         lt = QLabel("历史出金获利区间")
         lt.setObjectName("EtfCostBehaviorTitle")
         lv.addWidget(lt)
-        ls = QLabel("已完成轮次 · 出货加权收益")
+        ls = QLabel("已完成轮次 · 出货阶段赎回价 vs 建仓阶段申购价")
         ls.setObjectName("EtfCostBehaviorSub")
         lv.addWidget(ls)
         lhead.addLayout(lv, 1)
@@ -896,7 +921,8 @@ class EtfFlowView(QWidget):
         self.lbl_exit_sample_note.setObjectName("EtfNote")
         leg.addWidget(self.lbl_exit_sample_note)
         lcl.addLayout(leg)
-        self.lbl_exit_disclaimer = QLabel("出货回撤 ≥30% 记为完成轮次 · 非投资建议")
+        self.lbl_exit_disclaimer = QLabel(
+            "出货回撤 ≥30% 记为完成轮次 · 出金获利=出货阶段赎回均价÷建仓阶段申购均价−1 · 非投资建议")
         self.lbl_exit_disclaimer.setObjectName("EtfCostDisclaimer")
         lcl.addWidget(self.lbl_exit_disclaimer)
         beh_row.addWidget(left_card, 11)
@@ -1082,6 +1108,12 @@ class EtfFlowView(QWidget):
         res = dlg.result_data or {}
         if res.get("reset"):
             ok = reset_round_boundaries()
+        elif res.get("rounds"):
+            ok = bool(save_round_partition(
+                res.get("rounds") or [],
+                pool=self._pool or None,
+                rule_version=str(data.get("rule_version") or "etf_cost_rules_v1"),
+            ).get("ok"))
         else:
             ok = bool(save_round_boundary_override(
                 int(res.get("round_index") or self._cost_selected_round or 0),
@@ -1096,15 +1128,178 @@ class EtfFlowView(QWidget):
         self._load_cost_data(round_index=self._cost_selected_round, force=True)
         self._set_tabs_meta("轮次边界已更新")
 
+    def _toggle_cost_benchmark(self, checked: bool) -> None:
+        self._cost_benchmark_on = bool(checked)
+        self.cost_daily_chart.set_benchmark_enabled(
+            bool(checked) and self.cost_daily_chart.has_benchmark())
+        self._render_cost_chart_meta()
+
+    def _apply_cost_benchmark(self) -> None:
+        d = self._cost_data or {}
+        bench = d.get("benchmark") if isinstance(d.get("benchmark"), dict) else None
+        self.cost_daily_chart.set_benchmark(bench, enabled=self._cost_benchmark_on)
+        has = self.cost_daily_chart.has_benchmark()
+        if hasattr(self, "btn_cost_benchmark"):
+            self.btn_cost_benchmark.setEnabled(has)
+            old = self.btn_cost_benchmark.blockSignals(True)
+            self.btn_cost_benchmark.setChecked(bool(self._cost_benchmark_on and has))
+            self.btn_cost_benchmark.blockSignals(old)
+            self.btn_cost_benchmark.setToolTip(
+                "在日线图叠加中证全指收盘点位（右轴），可随时取消勾选" if has
+                else "本地暂无中证全指历史点位（需指数估值历史数据）")
+
+    @staticmethod
+    def _cost_round_band_payload(curve, start: str, end: str) -> dict | None:
+        """选中轮次区间内全池累计净流入序列 → 分位统计/5 档色带边界。"""
+        pts: list[tuple[str, float]] = []
+        for rec in curve or []:
+            if not isinstance(rec, dict):
+                continue
+            dd = str(rec.get("date") or "")[:10]
+            vv = rec.get("cum_yi")
+            if not dd or vv is None:
+                continue
+            if start and dd < start:
+                continue
+            if end and dd > end:
+                continue
+            try:
+                pts.append((dd, float(vv)))
+            except (TypeError, ValueError):
+                continue
+        if not pts:
+            return None
+        pts.sort(key=lambda x: x[0])
+        dates = [d for d, _v in pts]
+        vals = [v for _d, v in pts]
+        stats = band_stats(vals)
+        latest = vals[-1]
+        pct = percentile_rank(latest, vals)
+        p10, p30 = stats.get("p10"), stats.get("p30")
+        p70, p90 = stats.get("p70"), stats.get("p90")
+        band = "na"
+        if None not in (p10, p30, p70, p90):
+            if latest <= p10:
+                band = "extlow"
+            elif latest <= p30:
+                band = "low"
+            elif latest <= p70:
+                band = "mid"
+            elif latest <= p90:
+                band = "high"
+            else:
+                band = "exthigh"
+        return {
+            "first_date": dates[0], "last_date": dates[-1], "latest_date": dates[-1],
+            "latest": latest, "avg": stats.get("avg"), "pct": pct,
+            "p10": p10, "p30": p30, "p70": p70, "p90": p90,
+            "band": band, "n": len(dates),
+        }
+
+    def _render_cost_chart_meta(self, d: dict | None = None) -> None:
+        t = theme_tokens()
+        data = self._cost_data if d is None else d
+        data = data if isinstance(data, dict) else {}
+        if not data.get("ok"):
+            self.lbl_cost_chart_snap.setText("")
+            self.lbl_cost_chart_note.setText("")
+            self.cost_legend.set_items([])
+            self.cost_daily_chart.set_bands(None)
+            return
+        sel = dict(data.get("selected_round") or {})
+        start = str(sel.get("start") or "")[:10]
+        end = str(sel.get("end") or "")[:10]
+        payload = self._cost_round_band_payload(data.get("curve") or [], start, end)
+        self.cost_daily_chart.set_bands(payload)
+        has_bench = self.cost_daily_chart.has_benchmark()
+        bench_on = bool(self._cost_benchmark_on and has_bench)
+
+        parts: list[str] = []
+        if payload:
+            end_label = "轮末" if sel.get("completed") else "最新"
+            pct = payload.get("pct")
+            avg = payload.get("avg")
+            parts.append(
+                f"<span style='color:{qss_color(t.positive)}'>●</span> "
+                f"<span>{payload['last_date']}（{end_label}）</span>")
+            parts.append(f"<b>累计净流入 {payload['latest']:+,.2f} 亿</b>")
+            parts.append(f"区间分位 <b>{'—' if pct is None else f'{pct:.2f}%'}</b>")
+            parts.append(f"区间均值 <b>{'—' if avg is None else f'{avg:+,.2f} 亿'}</b>")
+        if bench_on:
+            bench = data.get("benchmark") if isinstance(data.get("benchmark"), dict) else {}
+            closes: list[tuple[str, float]] = []
+            for rec in bench.get("series") or []:
+                if not isinstance(rec, dict):
+                    continue
+                dd = str(rec.get("date") or "")[:10]
+                vv = rec.get("close")
+                if not dd or vv is None:
+                    continue
+                try:
+                    fv = float(vv)
+                except (TypeError, ValueError):
+                    continue
+                if fv > 0:
+                    closes.append((dd, fv))
+            if closes:
+                closes.sort(key=lambda x: x[0])
+                target = end or closes[-1][0]
+                latest_b = None
+                for dd, fv in closes:
+                    if dd <= target:
+                        latest_b = fv
+                    else:
+                        break
+                if latest_b is not None:
+                    parts.append(f"中证全指 <b>{latest_b:,.2f}</b>")
+        self.lbl_cost_chart_snap.setText(
+            f"<span style='color:{qss_color(t.muted)}'> · </span>".join(parts))
+
+        legend_items = [
+            {"kind": "line", "color": t.positive,
+             "text": "全池累计净流入（亿元 · 左轴）", "text_color": t.positive, "bold": True},
+        ]
+        if bench_on:
+            legend_items.append(
+                {"kind": "line", "color": t.accent, "text": "中证全指（右轴）",
+                 "text_color": t.accent})
+        legend_items.extend([
+            {"kind": "sep"},
+            {"kind": "block", "color": t.border, "text": "分位色带", "text_color": t.faint},
+        ])
+        for band_key in ("extlow", "low", "mid", "high", "exthigh"):
+            legend_items.append({
+                "kind": "block", "color": band_color(band_key, t),
+                "text": BAND_LABELS.get(band_key, band_key),
+            })
+        self.cost_legend.set_items(legend_items)
+
+        if payload:
+            pct_text = "—" if payload.get("pct") is None else f"{payload['pct']:.2f}%"
+            note = (
+                f"区间：{payload['first_date']} ~ {payload['last_date']}"
+                f"（{payload['n']} 个交易日） · 色带按选中轮次内累计净流入的 "
+                f"p10/p30/p70/p90 划分 5 档；当前累计净流入 "
+                f"<b>{payload['latest']:+,.2f} 亿</b>，区间分位 "
+                f"<b>{pct_text}</b>。"
+                "叠加中证全指默认开启（右轴），可取消勾选；滚轮缩放、拖动平移、双击聚焦当前轮。")
+            self.lbl_cost_chart_note.setText(note)
+        else:
+            self.lbl_cost_chart_note.setText(
+                "选中轮次区间暂无可用的日线数据；滚轮缩放、拖动平移、双击聚焦当前轮。")
+
     def _render_cost(self) -> None:
         t = theme_tokens()
         d = self._cost_data or {}
+        self._apply_cost_benchmark()
         if not d.get("ok"):
             self.lbl_cost_round_status.setText("—")
             self.lbl_cost_round_date.setText("—")
-            self.chip_cost_segment.setText("自动分段 v1 · 置信度 —")
+            self.chip_cost_segment.setText("自动分段 v1 · 边界置信度 —")
+            self.chip_cost_segment.setToolTip("")
             self.cost_round_timeline.set_rounds([], 0)
             self.cost_daily_chart.set_data([], [], 0)
+            self._render_cost_chart_meta(d)
             self.cost_kpi_inflow.set_data("本轮累计净流入", "—", "亿", "", "neutral")
             self.cost_kpi_value.set_data("当前价值", "—", "亿", "", "neutral")
             self.cost_kpi_pnl.set_data("测算浮盈亏", "—", "亿", "", "neutral")
@@ -1146,13 +1341,27 @@ class EtfFlowView(QWidget):
         manual = bool(d.get("manual_override_active") or sel.get("manual"))
         seg_txt = "手动边界 · 基于自动 v1" if manual else "自动分段 v1"
         self.chip_cost_segment.setText(
-            f"{seg_txt} · 置信度 {sel.get('boundary_confidence', '—')}")
+            f"{seg_txt} · 边界置信度 {sel.get('boundary_confidence', '—')}")
+        bf = sel.get("boundary_factors") if isinstance(sel.get("boundary_factors"), dict) else {}
+        if bf:
+            self.chip_cost_segment.setToolTip(
+                "边界置信度四因子（0-1）：流量强度 "
+                f"{bf.get('flow_strength', '—')} · 广度 {bf.get('breadth', '—')} · "
+                f"持续度 {bf.get('participation', '—')} · 数据质量 {bf.get('data_quality', '—')}")
+        else:
+            self.chip_cost_segment.setToolTip("")
         self.cost_round_timeline.set_rounds(rounds, sel_idx)
         self.cost_daily_chart.set_data(d.get("curve") or [], rounds, sel_idx)
+        self._render_cost_chart_meta(d)
 
         groups = list(cost.get("groups") or [])
         etfs = list(cost.get("etfs") or [])
         net = cost.get("net_inflow_yi")
+        try:
+            net_val = float(net) if net is not None else None
+        except (TypeError, ValueError):
+            net_val = None
+        is_net_out = net_val is not None and net_val <= 0
         cur_val = cost.get("current_value_nav_yi")
         pnl = cost.get("pnl_nav_yi")
         dev = cost.get("cost_dev_nav")
@@ -1164,33 +1373,59 @@ class EtfFlowView(QWidget):
             _fmt_num(net, 2, signed=True) if net is not None else "—", "亿",
             f"{n_etf} 只 · {n_group} 组",
             "positive" if (net or 0) >= 0 else "negative", hint="")
-        self.cost_kpi_value.set_data(
-            "当前价值", _fmt_num(cur_val, 2) if cur_val is not None else "—", "亿",
-            "按最新 NAV 估算", "neutral", hint="")
+        if is_net_out:
+            self.cost_kpi_value.set_data(
+                "当前价值", "—", "", "本轮净流出 · 无持仓现值", "neutral", hint="")
+        else:
+            self.cost_kpi_value.set_data(
+                "当前价值",
+                _fmt_num(cur_val, 2) if cur_val is not None else "—", "亿",
+                "按最新 NAV 估算" if cur_val is not None else "数据不足",
+                "neutral", hint="")
         self.cost_kpi_pnl.set_data(
             "测算浮盈亏", _fmt_num(pnl, 2, signed=True) if pnl is not None else "—", "亿",
-            "份额口径推算", "positive" if (pnl or 0) >= 0 else "negative", hint="")
-        self.cost_kpi_dev.set_data(
-            "成本偏离", _ratio_pct(dev, 2) if dev is not None else "—", "",
-            "NAV 主口径", "positive" if (dev or 0) >= 0 else "negative", hint="")
+            "净流出轮次 · 相对现值差" if is_net_out else "份额口径推算",
+            "positive" if (pnl or 0) >= 0 else "negative", hint="")
+        if is_net_out:
+            self.cost_kpi_dev.set_data(
+                "成本偏离", "—", "", "本轮净流出 · 成本偏离不适用", "neutral", hint="")
+        else:
+            self.cost_kpi_dev.set_data(
+                "成本偏离", _ratio_pct(dev, 2) if dev is not None else "—", "",
+                "NAV 主口径" if dev is not None else "数据不足", 
+                "positive" if (dev or 0) >= 0 else "negative", hint="")
         cover_nav = cost.get("nav_coverage_pct")
-        self.cost_dual_card.set_data(
-            "成本偏离 · 双口径", dev, dev_v,
-            f"指数组点位见明细 · 成员可展开" if cover_nav is not None else "指数组点位见明细")
+        if is_net_out:
+            self.cost_dual_card.set_data(
+                "成本偏离 · 双口径", None, None,
+                "本轮净流出 · 双口径成本偏离不适用")
+        else:
+            self.cost_dual_card.set_data(
+                "成本偏离 · 双口径", dev, dev_v,
+                f"指数组点位见明细 · 成员可展开" if cover_nav is not None else "指数组点位见明细")
         self.cost_conf_card.set_data(
             "本轮置信度", cost.get("conf_score"), cost.get("conf_factors"),
             str(cost.get("conf_label") or "低置信"),
-            f"边界置信度 {sel.get('boundary_confidence', '—')}")
+            f"轮次边界置信度 {sel.get('boundary_confidence', '—')}")
+        self.cost_conf_card.setToolTip(
+            "四因子：资金强度（本轮振幅/滚动AUM）、参与广度（指数组方向参与占比）、"
+            "持续度（阶段同向交易日占比）、证据质量（有效证据覆盖+数据覆盖）；"
+            "不再按每日局部证据简单平均。")
         prev_out = cost.get("previous_outflow_yi")
         self.cost_prior_card.set_data(
             "上一轮净流出", _fmt_num(prev_out, 2, signed=True) if prev_out is not None else "—", "亿",
             f"第 {cost.get('previous_round_index')} 轮出货"
             if cost.get("previous_round_index") else "首轮",
             "neutral" if prev_out is None else "negative", hint="")
-        self.cost_reflow_card.set_data(
-            "回流比例", cost.get("reflux_ratio"),
-            f"上轮 {_fmt_num(prev_out, 2, signed=True)} 亿"
-            if prev_out is not None else "首轮显示 —")
+        reflow_ratio = cost.get("reflux_ratio")
+        if is_net_out:
+            reflow_foot = "本轮净流出 · 回流比例不适用"
+        elif reflow_ratio is None:
+            reflow_foot = "首轮/上一轮无出货净流出 · 不适用"
+        else:
+            reflow_foot = (f"上轮 {_fmt_num(prev_out, 2, signed=True)} 亿"
+                           if prev_out is not None else "上轮无出货净流出")
+        self.cost_reflow_card.set_data("回流比例", reflow_ratio, reflow_foot)
         self.cost_prior_card.setToolTip("上一轮出货阶段净流出 = 上一轮累计高点→结束日累计回撤金额（不是全周期净额）")
 
         # 出金行为（三种一起展示：等权中位/P25~P75 + 金额加权 + 样本轮数）
@@ -1219,7 +1454,8 @@ class EtfFlowView(QWidget):
         self.lbl_exit_sample_note.setText(
             f"样本 {sample_n} 轮（首轮左截断）" + (" · 样本较少" if warn else "")
             + " · 仅作行为参照")
-        self.lbl_exit_disclaimer.setText("出货回撤 ≥30% 记为完成轮次 · 非投资建议")
+        self.lbl_exit_disclaimer.setText(
+            "出货回撤 ≥30% 记为完成轮次 · 出金获利=出货阶段赎回均价÷建仓阶段申购均价−1 · 非投资建议")
 
         zone = str(pos.get("zone") or "—")
         zone_txt = zone
@@ -1266,6 +1502,53 @@ class EtfFlowView(QWidget):
         self._set_tabs_meta(self._base_meta)
         self._render()
 
+    def _data_refresh_signature(self) -> tuple:
+        """数据/池/回看日期签名（文件 mtime + 状态）；轻量，用于切换页签时判断是否需重算。"""
+        pool = self._pool or []
+        if not pool:
+            try:
+                pool = load_pool()
+            except Exception:  # noqa: BLE001
+                pool = []
+        sig: list[float] = []
+        for fn in ("etf_flow_pool.json", "etf_flow_sources.json", "etf_flow_quotes.json"):
+            try:
+                sig.append(float(os.path.getmtime(os.path.join(settings.USER_DATA_DIR, fn))))
+            except OSError:
+                sig.append(0.0)
+        try:
+            zones = getattr(get_lake(), "zones", {}) or {}
+        except Exception:  # noqa: BLE001
+            zones = {}
+        ddir = str(zones.get("etf_daily") or "")
+        sdir = str(zones.get("etf_share_daily") or "")
+        for e in pool:
+            if not isinstance(e, dict) or not e.get("enabled", True):
+                continue
+            code = str(e.get("symbol") or "").strip()
+            if not code:
+                continue
+            for base in (ddir, sdir):
+                if not base:
+                    sig.append(0.0)
+                    continue
+                try:
+                    sig.append(float(os.path.getmtime(os.path.join(base, f"{code}.parquet"))))
+                except OSError:
+                    sig.append(0.0)
+        return (tuple(sig), str(self._as_of_date or ""),
+                str(getattr(self.state, "signal_version", "")))
+
+    def refresh_on_show(self) -> None:
+        """交易系统子页切回时调用：数据未变则跳过全量重算（避免同步卡顿）。"""
+        try:
+            sig = self._data_refresh_signature()
+        except Exception:  # noqa: BLE001
+            sig = None
+        if sig is not None and self._last_refresh_sig is not None and sig == self._last_refresh_sig:
+            return
+        self.refresh_page()
+
     def refresh_page(self) -> None:
         _t0 = time.perf_counter()
         try:
@@ -1290,6 +1573,10 @@ class EtfFlowView(QWidget):
             if ov.get("ok") and ov.get("target_date"):
                 # 回看日期以实际生效日为准（非交易日/无数据日已向前回退）
                 self._as_of_date = str(ov.get("target_date"))
+        try:
+            self._last_refresh_sig = self._data_refresh_signature()
+        except Exception:  # noqa: BLE001
+            self._last_refresh_sig = None
         self._render()
         if self._cost_loaded:
             self._load_cost_data(round_index=self._cost_selected_round, force=True)

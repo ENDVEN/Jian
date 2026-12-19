@@ -9,7 +9,7 @@ from core.etf_cost_metrics import (
     COST_ROUND_RULES, apply_cost_confidence, apply_round_overrides,
     compute_exit_behavior, compute_round_cost,
     detect_pool_rounds, exit_position_vs_history, pool_daily_flow,
-    prepare_etf_flow_frame,
+    prepare_etf_flow_frame, rounds_from_partition,
 )
 
 
@@ -268,6 +268,78 @@ class EtfCostMetricsTest(unittest.TestCase):
                                               "end": "2025-03-01"}])
         self.assertEqual(bad[1]["start"], "2025-02-01")
         self.assertFalse(bad[1].get("manual", False))
+
+    def test_rounds_from_partition_variable_count(self):
+        dates = _dates(60)
+        daily = pd.DataFrame({
+            "date": dates,
+            "net_sub_yi": [10.0 if 10 <= i <= 20 else (-8.0 if 30 <= i <= 40 else 0.5)
+                           for i in range(60)],
+            "aum_yi": [1000.0] * 60,
+        })
+        daily["cum_yi"] = daily["net_sub_yi"].cumsum()
+        part = [
+            {"start": dates[0], "end": dates[20]},
+            {"start": dates[20], "end": dates[40]},
+            {"start": dates[40], "end": dates[59]},
+        ]
+        out = rounds_from_partition(daily, part)
+        rounds = out["rounds"]
+        self.assertEqual(len(rounds), 3)
+        self.assertEqual([r["index"] for r in rounds], [1, 2, 3])
+        self.assertEqual(rounds[0]["start"], dates[0])
+        self.assertEqual(rounds[0]["end"], dates[20])
+        self.assertTrue(rounds[0]["completed"])
+        self.assertTrue(rounds[1]["completed"])
+        self.assertEqual(rounds[1]["start"], dates[20])
+        self.assertFalse(rounds[2]["completed"])
+        self.assertEqual(rounds[2]["status"], "active")
+        self.assertTrue(rounds[0]["manual"])
+        self.assertEqual(rounds[0]["peak"], dates[20])
+        self.assertIn("boundary_confidence", rounds[0])
+        self.assertEqual(set(rounds[0]["boundary_factors"]),
+                         {"flow_strength", "breadth", "participation", "data_quality"})
+        # 有间隙的两段也规整为连续覆盖（轮次数可变、无叠加）
+        merged = rounds_from_partition(daily, [
+            {"start": dates[0], "end": dates[25]},
+            {"start": dates[45], "end": dates[59]},
+        ])["rounds"]
+        self.assertEqual(len(merged), 2)
+        self.assertEqual(merged[1]["start"], dates[25])
+        self.assertFalse(merged[1]["completed"])
+        self.assertEqual(merged[1]["end"], dates[59])
+        # 单段即全区间进行中
+        single = rounds_from_partition(daily, [{"start": dates[0], "end": dates[59]}])["rounds"]
+        self.assertEqual(len(single), 1)
+        self.assertEqual(single[0]["status"], "active")
+
+    def test_round_confidence_v2_and_phase_exit(self):
+        dates = _dates(7)
+        shares = [1.0e9, 1.25e9, 1.4e9, 1.4e9, 1.3e9, 1.2e9, 1.2e9]
+        nav = [2.0, 2.0, 2.2, 2.2, 2.6, 2.8, 2.8]
+        frame = pd.DataFrame({
+            "date": dates, "code": "510300", "index": "沪深300", "name": "沪深300ETF",
+            "shares": shares, "nav": nav, "close": nav,
+            "amount": [2.0e8] * 7, "volume": [1.0e8] * 7,
+        })
+        etf_df = prepare_etf_flow_frame(frame)
+        etf_df = apply_cost_confidence(etf_df, pool_daily_flow(etf_df))
+        rec = {"index": 1, "start": dates[1], "end": dates[6], "peak": dates[3],
+               "completed": True, "status": "completed",
+               "accum_yi": 8.3, "dist_yi": 5.4}
+        got = compute_round_cost(etf_df, rec)
+        self.assertTrue(got["ok"])
+        self.assertEqual(set(got["conf_factors"]),
+                         {"scale", "breadth", "persistence", "quality"})
+        self.assertGreaterEqual(got["conf_score"], 60)
+        # 出金收益按阶段：建仓阶段正流入均价 → 出货阶段负流出均价
+        beh = compute_exit_behavior([rec], etf_df)
+        self.assertEqual(beh["usable_rounds"], 1)
+        entry = (5.0 * 2.0 + 3.3 * 2.2) / 8.3
+        exit_ = (2.6 * 2.6 + 2.8 * 2.8) / 5.4
+        self.assertAlmostEqual(beh["median"], exit_ / entry - 1.0, places=4)
+        self.assertGreater(beh["median"], 0.25)
+        self.assertEqual(beh["per_round"][0]["peak"], dates[3])
 
 
 if __name__ == "__main__":
