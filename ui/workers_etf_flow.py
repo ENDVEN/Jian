@@ -9,9 +9,10 @@ from PyQt6.QtCore import QThread, pyqtSignal
 from data.etf_flow_feed import EtfFlowCancelled
 from data.etf_flow_service import (backfill_history, backfill_range,
                                    refresh_pool)
+from data.rescue_monitor_service import refresh_rescue_data
 
 __all__ = ["EtfFlowRefreshWorker", "EtfFlowBackfillWorker",
-           "EtfFlowRangeBackfillWorker"]
+           "EtfFlowRangeBackfillWorker", "RescueRefreshWorker"]
 
 
 class EtfFlowRefreshWorker(QThread):
@@ -39,6 +40,25 @@ class EtfFlowRefreshWorker(QThread):
             self.finished.emit(res if isinstance(res, dict) else {})
         except EtfFlowCancelled:
             self.failed.emit("已取消刷新")
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+
+
+class RescueRefreshWorker(QThread):
+    """救市监测独立刷新：只增量刷新两融账户统计（只影响救市页数据）。"""
+
+    finished = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, timeout: float = 15.0, workers: int = 4, parent=None):
+        super().__init__(parent)
+        self._timeout = float(timeout or 15.0)
+        self._workers = int(workers or 4)
+
+    def run(self) -> None:  # noqa: D401
+        try:
+            res = refresh_rescue_data(timeout=self._timeout, workers=self._workers)
+            self.finished.emit(res if isinstance(res, dict) else {})
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
 

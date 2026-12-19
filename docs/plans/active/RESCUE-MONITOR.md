@@ -8,8 +8,9 @@ verified: 2026-12-20
 
 # 国家队跟踪 · 救市监测（救市压力 / 外部事件触发层）· 方案与实施计划
 
-> **结论先行（2026-12-20）**：数据源验证可用——东方财富数据中心「融资融券账户统计（两融账户信息）」公开接口，覆盖 **2012-09-27 ~ 2026-12-17（3452 行 / 比例有效 3382 行）**；同花顺扶摇 API 183 个文档页无两融/担保比例接口（暂以东财为唯一结构化源）。P0 数据层已落工作区（`margin_daily` 分区 + 增量抓取/合并缓存 + 纯计算 + 离线包登记 + 单测）；**样式稿 v2 精简版见 `design/2.57-rescue-monitor/`（2026-12-20 按用户反馈修订，待评审）**；确认后按 P1 → P2 → P3 落 Qt。
+> **结论先行（2026-12-20）**：数据源验证可用——东方财富数据中心「融资融券账户统计（两融账户信息）」公开接口，覆盖 **2012-09-27 ~ 2026-12-17（3452 行 / 比例有效 3382 行）**；同花顺扶摇 API 183 个文档页无两融/担保比例接口（暂以东财为唯一结构化源）。**P0/P1/P2 已全部落地（工作区）**：`margin_daily` 分区 + 增量抓取/合并缓存 + 动态宽基池区段窗口服务 + 本地可选注记存储 + Qt「救市监测」页签/自绘主图/区段表/注记面板/独立刷新 Worker；**样式稿 v3 + Qt 真实数据截图见 `design/2.57-rescue-monitor/`**；P3 实机验收/提交待用户确认。
 > 页签位置（用户 2026-12-19 确认）：`概览 / 救市监测 / 资金走势 / 成本跟踪 / 资金结构 / 成分明细 / 数据来源`（外部压力观测层，不是交易信号）。
+> 提交记录：`2.57 救市监测 数据源验证 样式稿`（`bc8e303`，含 P0 + 用户确认/样式 v3 + 离线包登记）；P1/P2 实现为 2.57 之后的工作区改动（待验收后提交）。
 
 ## 1. 页面定位与边界
 
@@ -73,16 +74,25 @@ verified: 2026-12-20
 ## 7. 实施阶段
 
 - **P0（2026-12-19/20 已完成，工作区未提交）**：数据源验证 + `margin_daily` 分区/合约 + `data/margin_feed.py`（含增量）+ `core/rescue_metrics.py`（新命名/汇总/自动区段）+ `data/rescue_monitor_service.py` + 离线包登记 + 8 条单测 + 样式稿 v2。
-- **P1（样式确认后）**：
-  - 事件窗口服务：自动压力区段的后 20 日全池净流入、事件前/后成交额放大（**按当前动态宽基池实时测算**、as-of、缺数据 `—`）纳入 `rescue_monitor_service`，缓存 key 加池配置签名/池内 ETF 数据 mtime；池成员变更自动重算；
-  - 可选本地事件注记存储（`rescue_event_notes.json` 原子写、增删改），公开事件示例种子；注记与自动区段独立存储、按日期对齐；损坏 JSON/重复日期/边界日期/与区段重叠/空态安全降级；页面折叠展示；
-  - 数据服务接入增量刷新状态回执（added/最新日期/失败原因）；
-  - 单测覆盖区段窗口/as-of/动态池变更联动/注记存储与冲突显示/增量缓存。
-- **P2 Qt 页签**：
-  - `ui/widgets/etf_flow_specs.py` 注册 `ViewSpec("rescue", "救市监测", ...)` 放在 `overview` 后 `trend` 前；
-  - `ui/views/etf_flow.py` 新 `_build_rescue_tab`（懒加载；首开读缓存 + 后台增量刷新；独立刷新按钮；进入页面先缓存后增量）；新图表/表组件（全部 `ui/theme.py` token；融资余额只在悬停 tooltip；无多余右轴；Hero 右侧统计语义色/左竖条；自动压力区段表；可折叠口径说明；公开事件可选本地注记展示/编辑）；折叠说明默认收起；
-  - `ui/workers_etf_flow.py` 新增救市刷新 worker（经 `ui/workers.py` 再导出）；页面切换走数据签名/浅刷新，不阻塞其他页；`ui_smoke` 覆盖页签顺序/缓存空态/刷新/区段表/动态池联动/注记显示与冲突/悬停/主题/离线包登记。
-- **P3 验收/文档**：真实数据实机验收、截图对照、更新 README/STATUS/design 索引；按流程提交推送。
+- **P1（2026-12-20 已完成，工作区待提交）**：
+  - 动态宽基池区段窗口服务：`data/rescue_monitor_service.py` 新增 `pool_flow_series`（按当前启用池读取份额/行情 → 全池日度净流入/成交额）、`enrich_episode_windows`（后 20 交易日净流入、前/后 20 日均额放大；窗口不足/进行中返回 None）、`submit_table_episodes`（有量化数据的近 6 段，含进行中区段）；缓存 key 纳入两融 mtime + 池签名 + 池内 ETF 日线/份额文件 mtime + 注记 mtime + as-of/规则；`refresh_rescue_data` 失败保留旧缓存；
+  - 本地可选注记存储：`data/rescue_notes_store.py`（`rescue_event_notes.json` 原子写；日期/标题校验；同日多条、重复 id 去重不丢条目；损坏文件读取安全降级为 `notes_error`；覆盖损坏文件前备份 `.corrupt.bak`；示例种子不覆盖用户注记）；
+  - 单测 `tests/unit/test_rescue_service_p1.py` 9 条（动态池增删/停用/空池/缺数据、区段窗口、注记冲突/损坏/重复 id/种子、缓存失效）；
+- **P2 Qt 页签（2026-12-20 已完成，工作区待提交）**：
+  - `ui/widgets/etf_flow_specs.py` 注册 `ViewSpec("rescue", "救市监测", "rescue", ...)` 放在 `overview` 后 `trend` 前（页签总数 7）；
+  - `ui/widgets/etf_rescue_parts.py` 新增组件：`RescueHeroCard`（比例 + 状态 pill + 阈值条 + 3 个语义色统计）、`RescueGaugeStrip`、`RescueChart`（4 档压力带/阈值虚线/自动区段阴影/中证全指可选右轴/悬停提示含融资余额与区段/范围切换）、`RescueEpisodeTable`、`RescueNotesPanel` + `RescueNoteDialog`；全部颜色取 `ui/theme.py` token；无 `QGraphicsOpacityEffect`；
+  - `ui/views/etf_flow.py` 接入 `_build_rescue_tab` / `_load_rescue_data` / `_render_rescue` / 独立刷新（进入页面先读缓存，`JIAN_RESCUE_AUTO_REFRESH=0` 可关后台自动增量刷新，或点「刷新两融数据」）；`apply_theme` 同步重绘；`refresh_page` 在已加载时重载救市数据；`refresh_on_show` 数据签名新增两融/注记文件；
+  - `ui/workers_etf_flow.py::RescueRefreshWorker` 经 `ui/workers.py` 导出；只刷新救市页两融数据；
+  - QSS：`ui/widgets/etf_flow_parts.py` 新增救市组件/对话框/悬停提示规则；
+  - UI 冒烟 `tests/ui_smoke/test_rescue_ui.py` 3 条 + 既有 `test_etf_flow_ui` 页签顺序断言同步更新。
+- **P3 验收/文档（待用户实机验收）**：真实数据 Qt 截图 `design/2.57-rescue-monitor/qt-light-main.png` / `qt-dark-main.png` 已生成；文档/STATUS/design 索引已同步；确认后按流程提交（如有需要再推送）。
+
+### 7.1 2026-12-20 P1/P2 验证记录
+
+- 真实数据缓存已写入本机数据湖：两融账户统计 2012-09-27~2026-12-17（3452 行/有效 3382 行）；救市页真实数据池 24 只全部有本地份额/行情；自动压力区段表 6 段（2018-06-19~2019-01-14、2019-01-29~01-31、2022-04-25~04-26、2024-01-17~02-07、2024-06-25~07-08、2024-07-23~09-23），后 20 日净流入/成交额放大按当前池实测（如 2024-07-23~09-23：+1,163.06 亿 / 3.29×）。
+- 真实页面：`254.36% / 观察区`、历史分位 `29.12%`、≤240% 占 `16.20%`、中证全指 `4,989.82`；无融资余额坐标轴，融资余额只在悬停提示；浅/深色截图见目录。
+- 测试：unit **437 / 0**（+9 P1；原 428）；integration **3 / 0**；ui_smoke **96 / 0**（+3 救市 UI；原 93，含既有页签顺序断言更新）；`read_lints` 无诊断、`check_docs`/`gen_codemap` 通过。
+- 防冲突专项：同日多条注记、注记与自动区段同日、删除注记、注记文件损坏、重复 id、空池、停用成员、缺数据成员、池成员新增/停用自动重算均已有单测/UI 冒烟覆盖。
 
 ## 8. 用户确认记录（2026-12-20）
 

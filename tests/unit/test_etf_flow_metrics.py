@@ -414,8 +414,10 @@ class TestStateAndRegistry(unittest.TestCase):
     def test_view_registry_m1_visible(self):
         from ui.widgets.etf_flow_specs import VIEW_SPECS, view_spec, visible_views
         self.assertEqual([v.id for v in visible_views()],
-                         ["overview", "trend", "cost", "structure", "detail", "source"])
-        self.assertEqual(len(VIEW_SPECS), 6)
+                         ["overview", "rescue", "trend", "cost", "structure",
+                          "detail", "source"])
+        self.assertEqual(len(VIEW_SPECS), 7)
+        self.assertIsNotNone(view_spec("rescue"))
         self.assertIsNotNone(view_spec("trend"))
         self.assertIsNotNone(view_spec("cost"))
         self.assertIsNotNone(view_spec("structure"))

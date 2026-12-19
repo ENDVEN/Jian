@@ -38,7 +38,7 @@ from ui.workers_download import (CacheCleanWorker, DailySnapshotWorker,
                                  FuturesSyncWorker, NetSelfCheckWorker,
                                  SyncWorker, UpdateCheckWorker)
 from ui.workers_etf_flow import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
-                                 EtfFlowRefreshWorker)
+                                 EtfFlowRefreshWorker, RescueRefreshWorker)
 from ui.workers_imports import FuturesImportWorker
 from ui.workers_index import (IndexValuationDetailWorker,
                                IndexValuationRefreshWorker,
@@ -64,7 +64,7 @@ __all__ = [
     "NetSelfCheckWorker", "CacheCleanWorker", "UpdateCheckWorker",
     "BacktestRunWorker", "ParamSweepWorker", "PoolSweepWorker",
     "EtfFlowRefreshWorker", "EtfFlowBackfillWorker",
-    "EtfFlowRangeBackfillWorker", "IndexValuationRefreshWorker",
+    "EtfFlowRangeBackfillWorker", "RescueRefreshWorker", "IndexValuationRefreshWorker",
     "IndexValuationDetailWorker", "SelfCalcMaintenanceWorker",
     "DataPackBuildWorker", "DataPackInspectWorker", "DataPackImportWorker",
     "DataPackVerifyInstalledWorker",

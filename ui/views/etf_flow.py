@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 import os
 import time
@@ -32,6 +33,8 @@ from data.etf_flow_cost_service import (load_cost_page_data,
 from data.etf_flow_service import history_coverage, load_pool_overview_and_meta
 from data.etf_flow_store import load_pool, load_trend_groups
 from data.market_db import get_lake
+from data.rescue_monitor_service import (BENCHMARK_NAME, invalidate_rescue_cache,
+                                         load_rescue_page_data)
 from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
@@ -50,10 +53,12 @@ from ui.widgets.etf_flow_parts import (CompCard, MetricCard, MiniBar, RankList,
 from ui.widgets.etf_flow_specs import visible_views
 from ui.widgets.etf_flow_table import (DETAIL_COLUMNS, SNAPSHOT_COLUMNS,
                                       EtfFlowTableModel, EtfFlowTableView)
+from ui.widgets.etf_rescue_parts import (RescueChart, RescueEpisodeTable,
+                                         RescueHeroCard, RescueNotesPanel)
 from ui.widgets.index_detail_parts import LegendStrip
 from ui.widgets.index_val_parts import band_color
 from ui.workers import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
-                        EtfFlowRefreshWorker)
+                        EtfFlowRefreshWorker, RescueRefreshWorker)
 
 __all__ = ["EtfFlowView", "UI_PREFS_KEY"]
 
@@ -158,6 +163,13 @@ class EtfFlowView(QWidget):
         self._cost_selected_round: int | None = None
         self._cost_expanded: set[str] = set()
         self._cost_benchmark_on = True
+        self._rescue_data: dict = {}
+        self._rescue_loaded = False
+        self._rescue_benchmark_on = True
+        self._rescue_episodes_on = True
+        self._rescue_range = "5y"
+        self._rescue_worker: RescueRefreshWorker | None = None
+        self._rescue_auto_date = ""
         self._last_refresh_sig = None
         self._base_meta = f"规则 {DEFAULT_RULE_VERSION} · 0–100 · 七态 · 推测标签"
         self._skip_next_tab_refresh = True   # ★构造期已加载一次，页签首次选中不再重复全量算
@@ -230,6 +242,7 @@ class EtfFlowView(QWidget):
         self.tabs.setDocumentMode(True)
         builders = {
             "overview": self._build_overview_tab,
+            "rescue": self._build_rescue_tab,
             "trend": self._build_trend_tab,
             "cost": self._build_cost_tab,
             "structure": self._build_structure_tab,
@@ -1012,17 +1025,521 @@ class EtfFlowView(QWidget):
         scroll.setWidget(body)
         return scroll
 
+    def _build_rescue_tab(self) -> QWidget:
+        t = theme_tokens()
+        scroll = QScrollArea()
+        scroll.setObjectName("EtfScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body = QWidget()
+        body.setObjectName("EtfScrollBody")
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(2, 2, 4, 4)
+        lay.setSpacing(10)
+
+        # ---- Hero ----
+        self.rescue_hero = RescueHeroCard()
+        lay.addWidget(self.rescue_hero)
+
+        # ---- 主图卡片 ----
+        chart_card = QFrame()
+        chart_card.setObjectName("EtfCard")
+        ccl = QVBoxLayout(chart_card)
+        ccl.setContentsMargins(14, 10, 14, 10)
+        ccl.setSpacing(7)
+        ch_top = QHBoxLayout()
+        ch_top.setSpacing(10)
+        self.lbl_rescue_snap = QLabel("")
+        self.lbl_rescue_snap.setObjectName("EtfRescueSnap")
+        self.lbl_rescue_snap.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_rescue_snap.setWordWrap(True)
+        ch_top.addWidget(self.lbl_rescue_snap, 1)
+        self.btn_rescue_benchmark = QCheckBox("叠加中证全指")
+        self.btn_rescue_benchmark.setObjectName("EtfCostToggle")
+        self.btn_rescue_benchmark.setChecked(True)
+        self.btn_rescue_benchmark.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_rescue_benchmark.setToolTip("在主图叠加中证全指收盘点位（右轴），可随时取消勾选")
+        self.btn_rescue_benchmark.toggled.connect(self._toggle_rescue_benchmark)
+        ch_top.addWidget(self.btn_rescue_benchmark, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.btn_rescue_episodes = QCheckBox("压力区段")
+        self.btn_rescue_episodes.setObjectName("EtfCostToggle")
+        self.btn_rescue_episodes.setChecked(True)
+        self.btn_rescue_episodes.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_rescue_episodes.setToolTip("在图中标出自动识别的 ≤240% 压力区段（浅阴影）")
+        self.btn_rescue_episodes.toggled.connect(self._toggle_rescue_episodes)
+        ch_top.addWidget(self.btn_rescue_episodes, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.btn_rescue_refresh = QPushButton("刷新两融数据")
+        self.btn_rescue_refresh.setObjectName("EtfLinkBtn")
+        self.btn_rescue_refresh.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_rescue_refresh.setToolTip(
+            "仅刷新救市监测的两融账户统计（增量抓取并与本地历史拼接，不影响其他页签数据）")
+        self.btn_rescue_refresh.clicked.connect(self.start_rescue_refresh)
+        ch_top.addWidget(self.btn_rescue_refresh, 0, Qt.AlignmentFlag.AlignVCenter)
+        ccl.addLayout(ch_top)
+
+        leg_row = QHBoxLayout()
+        leg_row.setSpacing(10)
+        self.rescue_legend = LegendStrip()
+        leg_row.addWidget(self.rescue_legend, 1)
+        self.rescue_range_group = QButtonGroup(self)
+        self.rescue_range_group.setExclusive(True)
+        self._rescue_range_btns: dict[str, QPushButton] = {}
+        seg_wrap = QFrame()
+        seg_wrap.setObjectName("EtfSegWrap")
+        sl = QHBoxLayout(seg_wrap)
+        sl.setContentsMargins(2, 2, 2, 2)
+        sl.setSpacing(0)
+        for key, label in (("1y", "近1年"), ("3y", "近3年"), ("5y", "近5年"),
+                           ("10y", "近10年"), ("all", "全部")):
+            b = QPushButton(label)
+            b.setObjectName("EtfSegBtn")
+            b.setCheckable(True)
+            b.setChecked(key == "5y")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key: self._set_rescue_range(k))
+            self.rescue_range_group.addButton(b)
+            sl.addWidget(b)
+            self._rescue_range_btns[key] = b
+        leg_row.addWidget(seg_wrap, 0, Qt.AlignmentFlag.AlignVCenter)
+        ccl.addLayout(leg_row)
+        self.rescue_chart = RescueChart()
+        ccl.addWidget(self.rescue_chart)
+        self.lbl_rescue_chart_note = QLabel("")
+        self.lbl_rescue_chart_note.setObjectName("EtfNote")
+        self.lbl_rescue_chart_note.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_rescue_chart_note.setWordWrap(True)
+        ccl.addWidget(self.lbl_rescue_chart_note)
+        lay.addWidget(chart_card)
+
+        # ---- 下方两卡：自动压力区段 + 口径说明 ----
+        lower = QHBoxLayout()
+        lower.setSpacing(12)
+        left_card = QFrame()
+        left_card.setObjectName("EtfCard")
+        ll = QVBoxLayout(left_card)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(0)
+        lh = QHBoxLayout()
+        lh.setContentsMargins(14, 12, 14, 6)
+        lh.setSpacing(10)
+        lv = QVBoxLayout()
+        lv.setSpacing(3)
+        self.lbl_rescue_ep_title = QLabel("历史压力区段")
+        self.lbl_rescue_ep_title.setObjectName("EtfCardTitle")
+        lv.addWidget(self.lbl_rescue_ep_title)
+        self.lbl_rescue_ep_sub = QLabel("")
+        self.lbl_rescue_ep_sub.setObjectName("EtfNote")
+        self.lbl_rescue_ep_sub.setWordWrap(True)
+        lv.addWidget(self.lbl_rescue_ep_sub)
+        lh.addLayout(lv, 1)
+        self.lbl_rescue_ep_meta = QLabel("近 6 段")
+        self.lbl_rescue_ep_meta.setObjectName("EtfCardMeta")
+        lh.addWidget(self.lbl_rescue_ep_meta, 0, Qt.AlignmentFlag.AlignTop)
+        ll.addLayout(lh)
+        self.rescue_table = RescueEpisodeTable()
+        ll.addWidget(self.rescue_table)
+        note_wrap = QVBoxLayout()
+        note_wrap.setContentsMargins(14, 4, 14, 6)
+        self.lbl_rescue_table_note = QLabel("")
+        self.lbl_rescue_table_note.setObjectName("EtfNote")
+        self.lbl_rescue_table_note.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_rescue_table_note.setWordWrap(True)
+        note_wrap.addWidget(self.lbl_rescue_table_note)
+        ll.addLayout(note_wrap)
+        notes_wrap = QVBoxLayout()
+        notes_wrap.setContentsMargins(14, 2, 14, 12)
+        self.rescue_notes_panel = RescueNotesPanel()
+        self.rescue_notes_panel.notesChanged.connect(self._on_rescue_notes_changed)
+        notes_wrap.addWidget(self.rescue_notes_panel)
+        ll.addLayout(notes_wrap)
+        lower.addWidget(left_card, 145)
+
+        right_card = QFrame()
+        right_card.setObjectName("EtfCard")
+        rl = QVBoxLayout(right_card)
+        rl.setContentsMargins(14, 12, 14, 12)
+        rl.setSpacing(8)
+        rt_title = QLabel("口径与说明")
+        rt_title.setObjectName("EtfCardTitle")
+        rl.addWidget(rt_title)
+        rt_sub = QLabel("数据、定义与诚实边界")
+        rt_sub.setObjectName("EtfNote")
+        rl.addWidget(rt_sub)
+        self.lbl_rescue_source = QLabel("")
+        self.lbl_rescue_source.setObjectName("EtfRescueTd")
+        self.lbl_rescue_source.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_rescue_source.setWordWrap(True)
+        rl.addWidget(self.lbl_rescue_source)
+        self.lbl_rescue_points = QLabel("")
+        self.lbl_rescue_points.setObjectName("EtfRescueTd")
+        self.lbl_rescue_points.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_rescue_points.setWordWrap(True)
+        rl.addWidget(self.lbl_rescue_points)
+        self.btn_rescue_details = QPushButton("▸ 查看机制与历史统计")
+        self.btn_rescue_details.setObjectName("EtfLinkBtn")
+        self.btn_rescue_details.setCheckable(True)
+        self.btn_rescue_details.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_rescue_details.toggled.connect(self._toggle_rescue_details)
+        rl.addWidget(self.btn_rescue_details, 0, Qt.AlignmentFlag.AlignLeft)
+        self.lbl_rescue_details = QLabel("")
+        self.lbl_rescue_details.setObjectName("EtfNote")
+        self.lbl_rescue_details.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_rescue_details.setWordWrap(True)
+        self.lbl_rescue_details.setVisible(False)
+        rl.addWidget(self.lbl_rescue_details)
+        rl.addStretch(1)
+        lower.addWidget(right_card, 85)
+        lay.addLayout(lower)
+
+        self.lbl_rescue_foot = QLabel(
+            "只读展示 · 数据源：东方财富两融账户统计（T+1）· 历史阈值与区段为行为参照，不构成投资建议。")
+        self.lbl_rescue_foot.setObjectName("EtfNote")
+        self.lbl_rescue_foot.setWordWrap(True)
+        lay.addWidget(self.lbl_rescue_foot)
+        lay.addStretch(1)
+        scroll.setWidget(body)
+        return scroll
+
+    def _is_rescue_active(self) -> bool:
+        idx = self._tab_index.get("rescue")
+        return idx is not None and self.tabs.currentIndex() == idx
+
+    def _load_rescue_data(self, force: bool = False) -> None:
+        if not force and self._rescue_loaded:
+            self._render_rescue()
+            return
+        active = self._is_rescue_active()
+        if active:
+            self._set_tabs_meta("正在加载救市监测…")
+        try:
+            data = load_rescue_page_data(as_of=self._as_of_date or "")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("救市监测加载失败：%s", exc)
+            data = {"ok": False, "reason": str(exc), "series": [], "episodes": [],
+                    "table_episodes": [], "notes": [], "notes_error": "",
+                    "summary": {}, "benchmark": {}, "pool": {"count": 0}}
+        self._rescue_data = dict(data or {})
+        self._rescue_loaded = True
+        self._render_rescue()
+        if active:
+            if self._rescue_data.get("ok"):
+                date = self._rescue_data.get("data_date") or "—"
+                self._set_tabs_meta(f"救市监测 · 截至 {date} · 只读")
+            else:
+                self._set_tabs_meta("救市监测 · 暂无两融缓存（可刷新两融数据）")
+
+    @staticmethod
+    def _rescue_range_start(latest: str, range_key: str) -> str:
+        if not latest or range_key == "all":
+            return "0000-00-00"
+        years = {"1y": 1, "3y": 3, "5y": 5, "10y": 10}.get(str(range_key), 5)
+        try:
+            dt = datetime.strptime(str(latest)[:10], "%Y-%m-%d")
+            return dt.replace(year=dt.year - years).strftime("%Y-%m-%d")
+        except ValueError:
+            try:
+                dt = datetime.strptime(str(latest)[:10], "%Y-%m-%d")
+                return dt.replace(year=dt.year - years, day=28).strftime("%Y-%m-%d")
+            except Exception:  # noqa: BLE001
+                return "0000-00-00"
+
+    def _render_rescue(self) -> None:
+        t = theme_tokens()
+        d = self._rescue_data if isinstance(self._rescue_data, dict) else {}
+        ok = bool(d.get("ok"))
+        summary = d.get("summary") if isinstance(d.get("summary"), dict) else {}
+        self.rescue_hero.set_data(summary if ok else {}, d.get("rules"))
+        series = list(d.get("series") or [])
+        episodes = list(d.get("episodes") or [])
+        bench = d.get("benchmark") if isinstance(d.get("benchmark"), dict) else None
+        # 图表开关状态（blockSignals 防止渲染期间误触发重绘）
+        has_bench = bool(bench and bench.get("series"))
+        old = self.btn_rescue_benchmark.blockSignals(True)
+        self.btn_rescue_benchmark.setEnabled(bool(has_bench) and ok)
+        self.btn_rescue_benchmark.setChecked(bool(self._rescue_benchmark_on and has_bench and ok))
+        self.btn_rescue_benchmark.blockSignals(old)
+        self.btn_rescue_benchmark.setToolTip(
+            "在主图叠加中证全指收盘点位（右轴），可随时取消勾选" if has_bench
+            else "本地暂无中证全指历史点位（需指数估值历史数据）")
+        old = self.btn_rescue_episodes.blockSignals(True)
+        self.btn_rescue_episodes.setEnabled(ok)
+        self.btn_rescue_episodes.setChecked(bool(self._rescue_episodes_on and ok))
+        self.btn_rescue_episodes.blockSignals(old)
+        self.rescue_chart.set_range(self._rescue_range)
+        self.rescue_chart.set_data(series, bench, episodes)
+        self.rescue_chart.set_benchmark_enabled(
+            bool(self._rescue_benchmark_on and has_bench and ok))
+        self.rescue_chart.set_episodes_enabled(bool(self._rescue_episodes_on and ok))
+        self._render_rescue_meta(d)
+        # 自动压力区段表
+        pool = d.get("pool") if isinstance(d.get("pool"), dict) else {}
+        pool_count = int(pool.get("count") or 0)
+        table_eps = list(d.get("table_episodes") or [])
+        self.rescue_table.set_data(table_eps, pool_count=pool_count)
+        self.lbl_rescue_ep_meta.setText(
+            f"近 {len(table_eps)} 段" if table_eps else "暂无区段")
+        self.lbl_rescue_ep_sub.setText(
+            "按阈值自动识别（无需人工维护）；后 20 日净流入与成交额放大按当前宽基池"
+            f"动态测算（当前 {pool_count} 只，池成员变更后自动重算）。")
+        self.lbl_rescue_table_note.setText(
+            "区段与量化列随数据及当前宽基池自动更新（池成员变更即重算）；"
+            "<b>公开事件注记（可选，非系统维护清单）</b>：可在下方自行添加/编辑，"
+            "系统自动区段不依赖注记完整性。")
+        # 注记面板（独立于自动区段，损坏文件安全降级）
+        self.rescue_notes_panel.set_notes(
+            d.get("notes") or [], d.get("notes_error") or "",
+            default_date=(d.get("data_date") or summary.get("date") or ""))
+        # 右侧口径与说明
+        src = d.get("source") if isinstance(d.get("source"), dict) else {}
+        data_date = str(d.get("data_date") or summary.get("date") or "—")
+        rows = int(src.get("rows") or 0)
+        rows_ratio = int(src.get("rows_with_ratio") or 0)
+        self.lbl_rescue_source.setText(
+            "<b>数据</b><br>"
+            "来源：东方财富数据中心 · 融资融券账户统计<br>"
+            f"最新：{data_date}（通常 T+1）<br>"
+            f"覆盖：2012-09-27 起 · {rows} 行 / 有效 {rows_ratio} 行")
+        self.lbl_rescue_points.setText(
+            "<b>要点</b><br>"
+            "· 担保比例下行 → 两融强平压力上升；历史上 230~240% 附近常伴随汇金买入宽基 ETF、成交额放大。<br>"
+            "· 账户平均口径，<b>不可</b>用「担保物总价值 ÷ 融资余额」重算；缺失保持缺失、不填补。<br>"
+            "· 阈值与区段为历史观察参考，非规律、非投资建议。")
+        # 折叠详情
+        vals = [r.get("ratio") for r in series if r.get("ratio") is not None]
+        min_item = None
+        for r in series:
+            if r.get("ratio") is not None and (min_item is None or r["ratio"] < min_item["ratio"]):
+                min_item = r
+        if vals:
+            sv = sorted(float(v) for v in vals)
+            median = (sv[len(sv) // 2] if len(sv) % 2
+                      else (sv[len(sv) // 2 - 1] + sv[len(sv) // 2]) / 2.0)
+        else:
+            median = None
+        if min_item is not None:
+            self.lbl_rescue_details.setText(
+                "机制链条：担保比例下行 → 部分账户接近平仓线 → 强平/下跌负反馈 → "
+                "流动性风险 → 国家队入市（历史观察）。<br>"
+                f"历史统计：最低 <b>{min_item['ratio']:.2f}%</b>（{min_item['date']}）、"
+                f"中位 <b>{median:.2f}%</b>；≤230% 共 <b>{summary.get('days_le_deep', '—')} 天</b>、"
+                f"≤240% 共 <b>{summary.get('days_le_trigger', '—')} 天</b>。<br>"
+                "更新方式：抓取后长期保存在本地数据湖，后续只增量抓取最新数据并与历史拼接；"
+                "刷新仅影响本页数据。<br>"
+                f"当前宽基池：{pool_count} 只；区间窗口按当前池实时重算。")
+        else:
+            self.lbl_rescue_details.setText(
+                "机制链条：担保比例下行 → 部分账户接近平仓线 → 强平/下跌负反馈 → "
+                "流动性风险 → 国家队入市（历史观察）。<br>历史统计：暂无数据。")
+        self.lbl_rescue_foot.setText(
+            f"只读展示 · 数据源：东方财富两融账户统计（T+1）· "
+            f"数据截至 {data_date} · 历史阈值与区段为行为参照，不构成投资建议。")
+
+    def _render_rescue_meta(self, d: dict | None = None) -> None:
+        t = theme_tokens()
+        data = self._rescue_data if d is None else d
+        data = data if isinstance(data, dict) else {}
+        series = list(data.get("series") or [])
+        latest = None
+        for r in series:
+            if r.get("ratio") is not None:
+                latest = r
+        latest_date = str((latest or {}).get("date") or data.get("data_date") or "—")
+        if not series:
+            self.lbl_rescue_snap.setText(
+                f"<span style='color:{qss_color(t.accent)}'>●</span> 暂无两融数据（点击「刷新两融数据」）")
+            self.rescue_legend.set_items([])
+            self.lbl_rescue_chart_note.setText(
+                "两融账户统计通常 T+1 更新；抓取后长期保存在本地数据湖，"
+                "后续只增量抓取最新数据并与历史拼接。")
+            return
+        start = self._rescue_range_start(latest_date, self._rescue_range)
+        rows = [r for r in series if r.get("date", "") >= start]
+        if len(rows) < 2:
+            rows = series
+        vals = [float(r["ratio"]) for r in rows if r.get("ratio") is not None]
+        avg = (sum(vals) / len(vals)) if vals else None
+        lv = None
+        for r in rows:
+            if r.get("ratio") is not None:
+                lv = float(r["ratio"])
+        range_pct = (sum(1 for v in vals if v <= lv) / len(vals) * 100.0
+                     if vals and lv is not None else None)
+        parts = []
+        parts.append(f"<span style='color:{qss_color(t.accent)}'>●</span> "
+                     f"<span>{latest_date}（最新）</span>")
+        ratio_txt = "—" if lv is None else f"{lv + 1e-9:.2f}%"
+        parts.append(f"<b>平均维持担保比例 {ratio_txt}</b>")
+        parts.append(f"区间分位 <b>{'—' if range_pct is None else f'{range_pct:.2f}%'}</b>")
+        parts.append(f"区间均值 <b>{'—' if avg is None else f'{avg:.2f}%'}</b>")
+        has_bench = self.rescue_chart.has_benchmark()
+        bench_on = bool(self._rescue_benchmark_on and has_bench)
+        if bench_on:
+            bench = data.get("benchmark") if isinstance(data.get("benchmark"), dict) else {}
+            closes = []
+            for rec in bench.get("series") or []:
+                if not isinstance(rec, dict):
+                    continue
+                dd = str(rec.get("date") or "")[:10]
+                vv = rec.get("close")
+                if dd and dd <= latest_date and vv is not None:
+                    try:
+                        closes.append((dd, float(vv)))
+                    except (TypeError, ValueError):
+                        pass
+            if closes:
+                closes.sort(key=lambda x: x[0])
+                parts.append(f"{BENCHMARK_NAME} <b>{closes[-1][1]:,.2f}</b>")
+        self.lbl_rescue_snap.setText(
+            f"<span style='color:{qss_color(t.muted)}'> · </span>".join(parts))
+
+        legend_items = [
+            {"kind": "line", "color": t.accent,
+             "text": "平均维持担保比例（%，左轴）", "text_color": t.accent, "bold": True},
+        ]
+        if bench_on:
+            legend_items.append(
+                {"kind": "line", "color": t.positive, "text": f"{BENCHMARK_NAME}（右轴，点位）",
+                 "text_color": t.positive})
+        legend_items.append({"kind": "sep"})
+        for token_name, label in (("negative_soft", "≤230% 高压力"),
+                                  ("heat_soft", "230~240% 压力敏感"),
+                                  ("warning_soft", "240~260% 观察"),
+                                  ("positive_soft", ">260% 缓冲")):
+            legend_items.append({
+                "kind": "block", "color": getattr(t, token_name),
+                "text": label, "text_color": t.faint,
+            })
+        self.rescue_legend.set_items(legend_items)
+        pool = data.get("pool") if isinstance(data.get("pool"), dict) else {}
+        pool_count = int(pool.get("count") or 0)
+        self.lbl_rescue_chart_note.setText(
+            "色带为压力分档；<b>竖向阴影</b>为自动识别的 ≤240% 压力区段"
+            "（合并 ≤10 交易日间隔、≥2 交易日成段，随数据更新）；"
+            "悬停可查看担保比例、中证全指与融资余额；"
+            f"后 20 日全池净流入/成交额放大按当前宽基池（{pool_count} 只）动态测算，"
+            "池成员变更后自动重算。")
+
+    def _toggle_rescue_benchmark(self, checked: bool) -> None:
+        self._rescue_benchmark_on = bool(checked)
+        has = self.rescue_chart.has_benchmark()
+        self.rescue_chart.set_benchmark_enabled(bool(checked) and has)
+        self._render_rescue_meta(self._rescue_data or {})
+
+    def _toggle_rescue_episodes(self, checked: bool) -> None:
+        self._rescue_episodes_on = bool(checked)
+        self.rescue_chart.set_episodes_enabled(bool(checked))
+
+    def _set_rescue_range(self, key: str) -> None:
+        if key not in ("1y", "3y", "5y", "10y", "all"):
+            return
+        self._rescue_range = key
+        for k, btn in getattr(self, "_rescue_range_btns", {}).items():
+            btn.setChecked(k == key)
+        self.rescue_chart.set_range(key)
+        self._render_rescue_meta(self._rescue_data or {})
+
+    def _toggle_rescue_details(self, checked: bool) -> None:
+        self.lbl_rescue_details.setVisible(bool(checked))
+        self.btn_rescue_details.setText(
+            "▾ 收起机制与历史统计" if checked else "▸ 查看机制与历史统计")
+
+    def _on_rescue_notes_changed(self) -> None:
+        # 注记独立文件：重新读取（服务缓存 key 含注记 mtime），自动区段不受影响
+        self._load_rescue_data(force=True)
+        if self._is_rescue_active():
+            self._set_tabs_meta("救市监测 · 公开事件注记已更新")
+
+    def _maybe_auto_refresh_rescue(self) -> None:
+        if os.environ.get("JIAN_RESCUE_AUTO_REFRESH", "1") == "0":
+            return
+        if self._rescue_worker is not None and self._rescue_worker.isRunning():
+            return
+        today = datetime.now().strftime("%Y-%m-%d")
+        if self._rescue_auto_date == today:
+            return
+        self._rescue_auto_date = today
+        self.start_rescue_refresh(auto=True)
+
+    def start_rescue_refresh(self, auto: bool = False) -> None:
+        if self._rescue_worker is not None and self._rescue_worker.isRunning():
+            return
+        if not auto:
+            self.btn_rescue_refresh.setEnabled(False)
+            self.btn_rescue_refresh.setText("刷新中…")
+            if self._is_rescue_active():
+                self._set_tabs_meta("正在增量刷新两融数据…")
+        else:
+            if self._is_rescue_active():
+                self._set_tabs_meta("正在后台增量刷新两融数据…")
+        self._rescue_worker = RescueRefreshWorker(parent=self)
+        self._rescue_worker.finished.connect(self._on_rescue_refresh_finished)
+        self._rescue_worker.failed.connect(self._on_rescue_refresh_failed)
+        self._rescue_worker.start()
+
+    def _restore_rescue_refresh_btn(self) -> None:
+        if hasattr(self, "btn_rescue_refresh"):
+            self.btn_rescue_refresh.setEnabled(True)
+            self.btn_rescue_refresh.setText("刷新两融数据")
+
+    def _on_rescue_refresh_finished(self, res: dict) -> None:
+        worker = self._rescue_worker
+        self._rescue_worker = None
+        if worker is not None:
+            worker.deleteLater()
+        self._restore_rescue_refresh_btn()
+        res = res if isinstance(res, dict) else {}
+        if res.get("ok"):
+            self._rescue_auto_date = datetime.now().strftime("%Y-%m-%d")
+            invalidate_rescue_cache()
+            self._load_rescue_data(force=True)
+            if self._is_rescue_active():
+                latest = res.get("latest_date") or "—"
+                added = int(res.get("added") or 0)
+                self._set_tabs_meta(
+                    f"救市监测 · 两融已更新至 {latest}（{'新增 ' + str(added) + ' 行' if added else '已是最新'}）")
+        else:
+            if self._is_rescue_active():
+                reason = res.get("reason") or "未知原因"
+                self._set_tabs_meta(f"两融刷新失败：{reason}（保留本地缓存）")
+
+    def _on_rescue_refresh_failed(self, reason: str) -> None:
+        worker = self._rescue_worker
+        self._rescue_worker = None
+        if worker is not None:
+            worker.deleteLater()
+        self._restore_rescue_refresh_btn()
+        if self._is_rescue_active():
+            self._set_tabs_meta(f"两融刷新失败：{reason}（保留本地缓存）")
+
+    def cancel_rescue_refresh(self) -> None:
+        if self._rescue_worker is not None and self._rescue_worker.isRunning():
+            self._rescue_worker.wait(3000)
+
     def _on_tab_changed(self, idx: int) -> None:
         cost_idx = self._tab_index.get("cost")
         is_cost = cost_idx is not None and idx == cost_idx
-        # 成本页只读：不显示「编辑池」入口（用户需到其他页签编辑池）
+        rescue_idx = self._tab_index.get("rescue")
+        is_rescue = rescue_idx is not None and idx == rescue_idx
+        # 救市/成本页只读：不显示「编辑池」入口（用户需到其他页签编辑池）
         if hasattr(self, "btn_pool"):
-            self.btn_pool.setVisible(not is_cost)
+            self.btn_pool.setVisible(not (is_cost or is_rescue))
         if hasattr(self, "lbl_page_sub"):
-            self.lbl_page_sub.setText(
-                "全池 ETF 份额推算的成本区间与历史出金行为；成员只读，不构成投资建议。"
-                if is_cost else self._page_sub_default)
-        if is_cost and not self._cost_loaded:
+            if is_rescue:
+                sub_txt = "观察两融杠杆压力与历史压力区间；仅作研究参考，不构成投资建议。"
+            elif is_cost:
+                sub_txt = "全池 ETF 份额推算的成本区间与历史出金行为；成员只读，不构成投资建议。"
+            else:
+                sub_txt = self._page_sub_default
+            self.lbl_page_sub.setText(sub_txt)
+        if is_rescue:
+            if not self._rescue_loaded:
+                self._load_rescue_data()
+            elif self._rescue_data.get("ok"):
+                self._set_tabs_meta(
+                    f"救市监测 · 截至 {self._rescue_data.get('data_date') or '—'} · 只读")
+            self._maybe_auto_refresh_rescue()
+        elif is_cost and not self._cost_loaded:
             self._load_cost_data()
 
     def _load_cost_data(self, round_index: int | None = None, force: bool = False) -> None:
@@ -1497,10 +2014,12 @@ class EtfFlowView(QWidget):
 
     # ---------------- 数据加载 / 渲染 ----------------
     def apply_theme(self) -> None:
-        """主题切换预留：重建 token 化 QSS 并重绘（全局深色 S2-3 后续接入）。"""
+        """主题切换：重建 token 化 QSS 并重绘（救市页自绘/内联色同步刷新）。"""
         self.setStyleSheet(build_etf_flow_qss())
         self._set_tabs_meta(self._base_meta)
         self._render()
+        if self._rescue_loaded:
+            self._render_rescue()
 
     def _data_refresh_signature(self) -> tuple:
         """数据/池/回看日期签名（文件 mtime + 状态）；轻量，用于切换页签时判断是否需重算。"""
@@ -1536,6 +2055,18 @@ class EtfFlowView(QWidget):
                     sig.append(float(os.path.getmtime(os.path.join(base, f"{code}.parquet"))))
                 except OSError:
                     sig.append(0.0)
+        # ★2.57 救市监测依赖两融缓存与本地注记文件；两者变化也要触发浅刷新
+        try:
+            mdir = str(zones.get("margin_daily") or "")
+            sig.append(float(os.path.getmtime(os.path.join(mdir, "A_SHARE.parquet")))
+                       if mdir else 0.0)
+        except OSError:
+            sig.append(0.0)
+        try:
+            sig.append(float(os.path.getmtime(
+                os.path.join(settings.USER_DATA_DIR, "rescue_event_notes.json"))))
+        except OSError:
+            sig.append(0.0)
         return (tuple(sig), str(self._as_of_date or ""),
                 str(getattr(self.state, "signal_version", "")))
 
@@ -1580,6 +2111,8 @@ class EtfFlowView(QWidget):
         self._render()
         if self._cost_loaded:
             self._load_cost_data(round_index=self._cost_selected_round, force=True)
+        if self._rescue_loaded:
+            self._load_rescue_data(force=True)
         _cost = time.perf_counter() - _t0
         if _cost > 0.15:                      # 卡顿可观测：日志里直接看到每次刷新的真实耗时
             logger.info("国家队跟踪刷新耗时 %.2fs", _cost)
@@ -2402,9 +2935,11 @@ class EtfFlowView(QWidget):
         self.cancel_refresh()
         self.cancel_backfill()
         self.cancel_range_backfill(True)
+        self.cancel_rescue_refresh()
         super().closeEvent(event)
 
     def shutdown(self) -> None:
         self.cancel_refresh()
         self.cancel_backfill()
         self.cancel_range_backfill(True)
+        self.cancel_rescue_refresh()

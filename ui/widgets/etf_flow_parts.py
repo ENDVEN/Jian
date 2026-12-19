@@ -271,6 +271,42 @@ QLabel#EtfCostStatLabel {{ font-size: 10.5px; font-weight: 600; color: {c['faint
 QLabel#EtfCostStatVal {{ font-size: 20px; font-weight: 800; color: {c['text']}; }}
 QLabel#EtfCostObsText {{ font-size: 12px; color: {c['text_secondary']}; }}
 QLabel#EtfCostDisclaimer {{ font-size: 10.5px; color: {c['faint']}; }}
+/* ---- 救市监测（2.57） ---- */
+QLabel#EtfRescueKicker {{ font-size: 11px; font-weight: 700; color: {c['faint']}; }}
+QLabel#EtfRescueHeroRatio {{ font-size: 38px; font-weight: 800; color: {c['text']}; }}
+QLabel#EtfRescueHeroUnit {{ font-size: 17px; font-weight: 700; color: {c['muted']}; }}
+QLabel#EtfRescueDelta {{ font-size: 12px; font-weight: 600; color: {c['muted']}; }}
+QLabel#EtfRescueStatLabel {{ font-size: 10.5px; font-weight: 650; color: {c['faint']}; }}
+QLabel#EtfRescueStatValue {{ font-size: 17px; font-weight: 750; color: {c['text']}; }}
+QLabel#EtfRescueStatUnit {{ font-size: 11px; font-weight: 600; color: {c['muted']}; }}
+QLabel#EtfRescueStatFoot {{ font-size: 10.5px; color: {c['muted']}; }}
+QLabel#EtfRescueSnap {{ font-size: 12px; color: {c['muted']}; }}
+QFrame#EtfRescueTableWrap {{ background: transparent; border: none; }}
+QFrame#EtfRescueTableHead {{ background: {c['table_head']}; border-top: 1px solid {c['border']};
+    border-bottom: 1px solid {c['border']}; }}
+QLabel#EtfRescueTh {{ font-size: 11px; font-weight: 650; color: {c['muted']}; }}
+QFrame#EtfRescueRow {{ background: transparent; border-bottom: 1px solid {c['border']}; }}
+QFrame#EtfRescueRow:hover {{ background: {c['row_hover']}; }}
+QLabel#EtfRescueTd {{ font-size: 12px; color: {c['text_secondary']}; }}
+QLabel#EtfRescueTdStrong {{ font-size: 12.5px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfRescueTdSub {{ font-size: 10.5px; color: {c['faint']}; }}
+QFrame#EtfRescueNotePanel {{ background: {c['surface_alt']}; border: 1px solid {c['border']};
+    border-radius: 9px; }}
+QLabel#EtfRescueNotesTitle {{ font-size: 11.5px; font-weight: 700; color: {c['text_secondary']}; }}
+QLabel#EtfRescueNoteError {{ font-size: 11px; color: {c['negative']}; }}
+QListWidget#EtfRescueNoteList {{ background: {c['surface']}; border: 1px solid {c['border']};
+    border-radius: 7px; outline: 0; padding: 2px; }}
+QListWidget#EtfRescueNoteList::item {{ padding: 4px 6px; color: {c['text_secondary']}; font-size: 11.5px;
+    border-radius: 5px; }}
+QListWidget#EtfRescueNoteList::item:hover {{ background: {c['row_hover']}; }}
+QListWidget#EtfRescueNoteList::item:selected {{ background: {c['accent_soft']}; color: {c['accent']}; }}
+QFrame#EtfRescueTip {{ background: {c['surface']}; border: 1px solid {c['border_strong']};
+    border-radius: 9px; }}
+QLabel#EtfRescueTipText {{ font-size: 11.5px; color: {c['text_secondary']}; background: transparent; }}
+QDialog#EtfRescueNoteDialog {{ background: {c['surface']}; }}
+QLineEdit#EtfRescueInput, QDateEdit#EtfRescueInput {{ background: {c['surface']}; color: {c['text']};
+    border: 1px solid {c['border']}; border-radius: 7px; padding: 5px 8px; font-size: 12px; }}
+QLineEdit#EtfRescueInput:focus, QDateEdit#EtfRescueInput:focus {{ border-color: {c['accent_border']}; }}
 """
 
 

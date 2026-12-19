@@ -176,7 +176,8 @@ class TestEtfFlowUI(unittest.TestCase):
     def test_etf_flow_view_renders_overview_detail_source(self):
         view = EtfFlowView(None)
         self.assertEqual([view.tabs.tabText(i) for i in range(view.tabs.count())],
-                         ["概览", "资金走势", "成本跟踪", "资金结构", "成分明细", "数据来源"])
+                         ["概览", "救市监测", "资金走势", "成本跟踪", "资金结构",
+                          "成分明细", "数据来源"])
         self.assertTrue(view._overview.get("ok"))
         self.assertEqual(view._overview.get("target_date"), "2026-11-30")
         # 仪表分数在环内，标题外置；不再把标签画进圆环
@@ -438,8 +439,9 @@ class TestEtfFlowUI(unittest.TestCase):
 
     def test_m2_trend_and_structure_tabs(self):
         view = EtfFlowView(None)
-        self.assertEqual(view._tab_index["cost"], 2)
-        self.assertEqual(view._tab_index["structure"], 3)
+        self.assertEqual(view._tab_index["rescue"], 1)
+        self.assertEqual(view._tab_index["cost"], 3)
+        self.assertEqual(view._tab_index["structure"], 4)
         self.assertTrue(view._structure.get("ok"))
         self.assertTrue(view._trend.get("ok"))
         # ③ 资金结构：摘要卡 + 20 行逐日表 + 最新在上
