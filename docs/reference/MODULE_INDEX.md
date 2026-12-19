@@ -44,6 +44,7 @@ verified: auto
 | `core/portfolio_sweep.py` | 组合层级的**池化研究**（★1.85 / §7-B17 **P4**）—— 纯计算，零 Qt、零 IO。 | 6 | 131 |
 | `core/preferences.py` | 用户偏好持久化 (User Preferences Store)。 | 6 | 252 |
 | `core/relation_stats.py` | ★1.73 / §7-B16 期 0：把 M3「与指数的关系」这件事的**判据与切分**收成纯函数。 | 13 | 381 |
+| `core/rescue_metrics.py` | 救市监测 · 纯计算（市场平均担保比例 / 阈值状态 / 趋势 / 参考事件对照）。 | 8 | 324 |
 | `core/scan_filters.py` | 扫描阈值 / 帧准备 / 读数人话（★2.04 / P2 拆件）。 | 5 | 109 |
 | `core/stock_valuation.py` | 本地个股估值自算纯计算（★2.47 / INDEX-VALUATION 阶段 B）。 | 11 | 343 |
 | `core/sweep_plan.py` | 参数稳健性研究（§7-B15）· 网格纯计算（SW-0）。 | 9 | 228 |
@@ -59,7 +60,7 @@ verified: auto
 | `data/bootstrap_once.py` | 一次性全历史 bootstrap 授权（★2.06 / DATA-PLATFORM P2）。 | 8 | 67 |
 | `data/catalog.py` | 数据目录（★2.09 / DATA-PLATFORM P3-1）。 | 3 | 175 |
 | `data/compaction.py` | P5 快照压实（只处理 `snapshots/bar_daily` 中转/审计层）。 | 7 | 111 |
-| `data/contracts.py` | 数据平台契约（★2.09 / DATA-PLATFORM P3-1）。 | 4 | 102 |
+| `data/contracts.py` | 数据平台契约（★2.09 / DATA-PLATFORM P3-1）。 | 4 | 111 |
 | `data/corporate_action.py` | P5 除权除息审计（只读）。 | 4 | 111 |
 | `data/daily_store.py` | 日快照中转（★2.05 / DATA-PLATFORM P1）。 | 7 | 122 |
 | `data/data_feed.py` | 交易账单解析层 (Bill Parsing Layer)。 | 9 | 365 |
@@ -96,11 +97,12 @@ verified: auto
 | `data/index_valuation_self.py` | 国内指数自算与逐日对账（★2.49 / INDEX-VALUATION 阶段 C 试点）。 | 6 | 517 |
 | `data/index_valuation_service.py` | 指数估值服务门面（★2.43 / 2.44 阶段 A）：取数、快照+历史、状态与分类行。 | 9 | 871 |
 | `data/industry_store.py` | M2 结果表「细分行业」本地缓存 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 79 |
-| `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 144 |
+| `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 156 |
 | `data/library_crypto.py` | 函数库迁移包的可选密码加密（AES-256-GCM + PBKDF2-HMAC-SHA256）。 | 7 | 120 |
 | `data/library_io.py` | 函数总库迁移包的 IO/落盘层（P2）：读取、备份、批量写入。 | 10 | 157 |
 | `data/library_transfer.py` | 函数总库迁移包的**纯逻辑层**（P1 · 零 Qt / 零 IO）。 | 32 | 568 |
-| `data/market_db.py` | — | 3 | 311 |
+| `data/margin_feed.py` | 救市监测 · 两融账户统计外部数据源适配器（P0 验证，2026-12-19）。 | 10 | 401 |
+| `data/market_db.py` | — | 3 | 313 |
 | `data/market_store.py` | 统一读门面（★2.05 / DATA-PLATFORM P1）。 | 1 | 50 |
 | `data/net_env.py` | 行情取数的**网络环境策略**（★v6.72）—— **地址族**与**代理指纹**两件事的唯一出处。 | 11 | 175 |
 | `data/pack_adapters.py` | 离线数据包 · 存储适配器（DATA-PACK DP1）。 | 15 | 214 |
@@ -108,7 +110,7 @@ verified: auto
 | `data/pack_common.py` | 离线数据包 · 公共类型与小工具（DATA-PACK DP1 拆件）。 | 17 | 161 |
 | `data/pack_import.py` | 离线数据包 · 导入执行/备份回滚（DATA-PACK DP1 拆件）。 | 5 | 267 |
 | `data/pack_plan.py` | 离线数据包 · 导入计划（DATA-PACK DP1 拆件）。 | 3 | 196 |
-| `data/pack_registry.py` | 离线数据包 · 数据资产登记表（DATA-PACK DP1 · 单一真源）。 | 6 | 274 |
+| `data/pack_registry.py` | 离线数据包 · 数据资产登记表（DATA-PACK DP1 · 单一真源）。 | 6 | 285 |
 | `data/pack_state.py` | 离线数据包 · 安装状态 / 备份目录 / 原子落盘（DATA-PACK DP1）。 | 12 | 165 |
 | `data/pack_verify.py` | 离线数据包 · 校验（DATA-PACK DP1 拆件）。 | 5 | 362 |
 | `data/planner.py` | 数据补全计划器（★2.09 / DATA-PLATFORM P3-2）。 | 4 | 126 |
@@ -120,6 +122,7 @@ verified: auto
 | `data/quality.py` | 日线数据质量闸门（★2.07 修复 bootstrap 污染）。 | 3 | 149 |
 | `data/readiness.py` | 就绪度体检（§7-B1/B2 主案 D6-1 · v6.39）—— 扫描之前，先告诉用户 | 6 | 228 |
 | `data/repair.py` | P5 数据修复的**纯后端**：计划、闸门、备份、原子替换、回滚。 | 17 | 399 |
+| `data/rescue_monitor_service.py` | 救市监测数据服务（P0 验证；只读本地缓存 + 显式刷新走 margin_feed）。 | 4 | 136 |
 | `data/roster_sync.py` | 花名册同步的**唯一入口**（app 内一键按钮 / 运维脚本共用 · ★1.70 / §11.5-125）。 | 4 | 140 |
 | `data/scan_store.py` | M2 / M3 的**会话内存缓存**（§7-B1/B2 主案 D3 · v6.35） | 14 | 406 |
 | `data/scan_strategy_store.py` | M2/M3「筛选方案」本地持久化 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 104 |
@@ -222,6 +225,7 @@ verified: auto
 | `tests/unit/test_library_crypto.py` | — | 2 | 38 |
 | `tests/unit/test_library_io.py` | — | 5 | 119 |
 | `tests/unit/test_library_transfer.py` | — | 5 | 148 |
+| `tests/unit/test_margin_feed.py` | 救市监测 P0（两融账户统计数据源验证 / 纯指标 / 缓存）单测；离线合成数据。 | 2 | 273 |
 | `tests/unit/test_market_store.py` | — | 1 | 75 |
 | `tests/unit/test_planner.py` | — | 2 | 46 |
 | `tests/unit/test_portfolio_and_merge.py` | 组合统计 / 横截面增量续接的纯函数测试（★2.04 / B1 第三层）。 | 7 | 112 |
@@ -423,4 +427,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 409 个 .py 文件。
+> 共 413 个 .py 文件。

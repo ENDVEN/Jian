@@ -185,6 +185,17 @@ _ASSETS = (
         merge_policy="by_coverage",
     ),
     AssetDef(
+        "margin_daily", "两融账户统计（平均维持担保比例）", "public_market", "parquet_symbol",
+        "lake", "macro/margin", zone="margin_daily", dataset="margin_daily",
+        publishable="allowed", default_include=True, pack_group="addon",
+        sources=("东方财富数据中心 · 融资融券账户统计（两融账户信息）",),
+        source_note="市场级两融账户统计（date/avg_guarantee_ratio 等；A_SHARE.parquet 单文件；"
+                    "历史数据不随每日更新改变，适合纳入离线包；平均维持担保比例为账户平均口径，"
+                    "缺失不填补）。",
+        license_note="仅作研究交流，按原始数据源条款使用。",
+        merge_policy="by_coverage",
+    ),
+    AssetDef(
         "sentiment", "市场情绪", "public_market", "parquet_symbol",
         "lake", "alternative/sent", zone="sentiment",
         publishable="allowed", default_include=True,

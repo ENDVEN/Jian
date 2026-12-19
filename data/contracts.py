@@ -110,6 +110,15 @@ DATASETS = {
         "etf_share_daily", asset_type="etf", partition="symbol", adjust="none",
         required=("date", "shares"),
         optional=("nav", "nav_source", "shares_source", "fetched_at")),
+    # ★2.57 / RESCUE-MONITOR P0：两融账户统计（市场平均维持担保比例；市场级单文件时序）
+    "margin_daily": DatasetSpec(
+        "margin_daily", asset_type="macro", partition="date", adjust="none",
+        required=("date", "avg_guarantee_ratio"),
+        optional=("fin_balance", "loan_balance", "fin_buy_amt", "loan_sell_amt",
+                  "security_org_num", "operatedept_num", "personal_investor_num",
+                  "org_investor_num", "trading_investor_num",
+                  "marginliab_investor_num", "total_guarantee",
+                  "source", "fetched_at")),
 }
 
 

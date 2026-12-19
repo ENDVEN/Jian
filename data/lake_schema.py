@@ -26,7 +26,8 @@ from dataclasses import dataclass
 __all__ = ['ZoneSchema', 'SCHEMA', 'DAILY', 'ETF_DAILY', 'FUTURES_DAILY',
            'ETF_SHARE_DAILY', 'INDEX_VALUATION', 'INDEX_VALUATION_HISTORY',
            'DIVIDEND_EVENT', 'STOCK_VALUATION_SELF', 'INDEX_VALUATION_SELF',
-           'PORTFOLIO_VALUATION_SELF', 'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
+           'PORTFOLIO_VALUATION_SELF', 'MARGIN_DAILY',
+           'KNOWN_UNSUPPORTED', 'schema_for', 'split_columns']
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,17 @@ INDEX_VALUATION_SELF = ZoneSchema(
               'source', 'fetched_at'),
 )
 
+# ★2.57 / RESCUE-MONITOR P0：两融账户统计（市场级单文件 `A_SHARE.parquet`；金额单位亿元、比例单位 %）
+MARGIN_DAILY = ZoneSchema(
+    zone='margin_daily',
+    required=('date', 'avg_guarantee_ratio'),
+    optional=('fin_balance', 'loan_balance', 'fin_buy_amt', 'loan_sell_amt',
+              'security_org_num', 'operatedept_num', 'personal_investor_num',
+              'org_investor_num', 'trading_investor_num',
+              'marginliab_investor_num', 'total_guarantee',
+              'source', 'fetched_at'),
+)
+
 SCHEMA = {
     'kline_daily': DAILY,
     'etf_daily': ETF_DAILY,
@@ -131,6 +143,7 @@ SCHEMA = {
     'portfolio_valuation_self': PORTFOLIO_VALUATION_SELF,
     'stock_valuation_self': STOCK_VALUATION_SELF,
     'index_valuation_self': INDEX_VALUATION_SELF,
+    'margin_daily': MARGIN_DAILY,
     # 指数日线：无 `amount`（实测 29 个文件都没有）⇒ 显式登记为 optional，不许当 required
     'index_daily': ZoneSchema('index_daily', DAILY.required, ('amount',)),
     # 分钟线：实测"只有 6 列、无 symbol" ⇒ 这两样在合约里都是 optional（require 就会砍坏数据）

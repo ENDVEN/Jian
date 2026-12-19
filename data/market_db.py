@@ -50,6 +50,8 @@ class DataLakeManager:
             # ★2.44 / 阶段 A：指数估值本地历史（每只指数一份 parquet，按日追加）
             "index_valuation_history": os.path.join(self.lake_root, "index", "valuation_history"),
             "macro_eco": os.path.join(self.lake_root, "macro", "economy"),       # 宏观经济(CPI, M2, 社融等)
+            # ★2.57 / RESCUE-MONITOR P0：两融账户统计（市场平均维持担保比例，单文件市场级时序）
+            "margin_daily": os.path.join(self.lake_root, "macro", "margin"),
             
             # 3. 财务与基本面区 (Fundamentals)
             "fin_report": os.path.join(self.lake_root, "fundamentals", "report"),# 财报(资产负债表, 利润表, 现金流表)
