@@ -13,8 +13,6 @@ verified: auto
 
 | 文件 | 一句话 | 顶层符号 | 行数 |
 |---|---|---|---|
-| `_tmp_rescue_probe.py` | — | 0 | 89 |
-| `_tmp_rescue_real_probe.py` | — | 0 | 54 |
 | `config/__init__.py` | — | 0 | 0 |
 | `config/settings.py` | — | 0 | 333 |
 | `core/__init__.py` | — | 0 | 0 |
@@ -25,7 +23,7 @@ verified: auto
 | `core/database.py` | — | 1 | 636 |
 | `core/dividend.py` | 分红送转事件规范化（★2.51 / INDEX-VALUATION S3）。 | 7 | 117 |
 | `core/engine.py` | — | 1 | 301 |
-| `core/etf_cost_metrics.py` | 宽基 ETF 份额专题 · 成本跟踪纯计算（★2.53 / ETF-COST-TRACKING P0-P1 初始）。 | 23 | 1343 |
+| `core/etf_cost_metrics.py` | 宽基 ETF 份额专题 · 成本跟踪纯计算（★2.53 / ETF-COST-TRACKING P0-P1 初始）。 | 24 | 1400 |
 | `core/etf_flow_metrics.py` | 宽基 ETF 份额专题 · 指标与自研评分（★2.30 / ETF-FLOW-TOPIC P0/P2；v4 两层模型）。 | 28 | 1573 |
 | `core/etf_flow_state.py` | 宽基 ETF 份额专题 · 单一 FilterState（★2.30 / ETF-FLOW-TOPIC P0）。 | 1 | 73 |
 | `core/formula/__init__.py` | 通达信(优先)/Pine 兼容 公式引擎。 | 3 | 41 |
@@ -75,10 +73,11 @@ verified: auto
 | `data/etf_action_audit.py` | P5 ETF 除权事件只读审计。 | 5 | 134 |
 | `data/etf_adjust.py` | 场内 ETF/LOF 的**本地等比前复权**（★2.12 / ETF-LOF P1-7）。 | 9 | 160 |
 | `data/etf_benchmarks.py` | 场内 ETF/LOF → 跟踪指数基准映射（★2.42 / ETF-LOF P2）。 | 3 | 75 |
+| `data/etf_flow_common.py` | 交易系统专题共用小工具（★2.59 质量批次 1）。 | 2 | 50 |
 | `data/etf_flow_contracts.py` | 宽基 ETF 份额专题 · 数据契约（★2.30 / ETF-FLOW-TOPIC P0）。 | 7 | 156 |
-| `data/etf_flow_cost_service.py` | 国家队跟踪 · 成本跟踪数据服务（★2.53 / ETF-COST-TRACKING P2）。 | 24 | 660 |
+| `data/etf_flow_cost_service.py` | 国家队跟踪 · 成本跟踪数据服务（★2.53 / ETF-COST-TRACKING P2）。 | 23 | 664 |
 | `data/etf_flow_feed.py` | 宽基 ETF 份额专题 · 外部数据源适配器（★2.30 / ETF-FLOW-TOPIC P1）。 | 15 | 315 |
-| `data/etf_flow_service.py` | 宽基 ETF 份额专题 · 刷新编排与缓存读取（★2.30 / ETF-FLOW-TOPIC P1）。 | 20 | 937 |
+| `data/etf_flow_service.py` | 宽基 ETF 份额专题 · 刷新编排与缓存读取（★2.30 / ETF-FLOW-TOPIC P1）。 | 20 | 938 |
 | `data/etf_flow_store.py` | 宽基 ETF 份额专题 · 本地配置与来源回执（★2.30 / ETF-FLOW-TOPIC P1）。 | 16 | 121 |
 | `data/feed_cells.py` | 交割单解析的**单元格 / 工作表工具层**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 12 | 208 |
 | `data/feed_fifo.py` | 交割单解析的**数据模型 + FIFO 配对引擎**（1.25 自 `data/data_feed.py` 拆出 · §9-L）。 | 7 | 218 |
@@ -97,8 +96,9 @@ verified: auto
 | `data/index_valuation_feed.py` | 指数估值快照取数（★2.43 / INDEX-VALUATION P0）。 | 10 | 318 |
 | `data/index_valuation_history.py` | 指数估值本地历史（★2.44 / INDEX-VALUATION 阶段 A）。 | 12 | 340 |
 | `data/index_valuation_self.py` | 国内指数自算与逐日对账（★2.49 / INDEX-VALUATION 阶段 C 试点）。 | 6 | 517 |
-| `data/index_valuation_service.py` | 指数估值服务门面（★2.43 / 2.44 阶段 A）：取数、快照+历史、状态与分类行。 | 9 | 871 |
+| `data/index_valuation_service.py` | 指数估值服务门面（★2.43 / 2.44 阶段 A）：取数、快照+历史、状态与分类行。 | 11 | 940 |
 | `data/industry_store.py` | M2 结果表「细分行业」本地缓存 (JSON，位于用户数据目录，物理隔离不随代码分发)。 | 2 | 79 |
+| `data/lake_cache.py` | 交易系统专题共享的 Parquet 读取缓存（★2.59 / 交易系统性能阶段 A）。 | 4 | 61 |
 | `data/lake_schema.py` | 数据湖**列合约**（★1.78 · §9.1 收口：让"湖里有哪些列算数"由**一处**说了算）。 | 3 | 156 |
 | `data/library_crypto.py` | 函数库迁移包的可选密码加密（AES-256-GCM + PBKDF2-HMAC-SHA256）。 | 7 | 120 |
 | `data/library_io.py` | 函数总库迁移包的 IO/落盘层（P2）：读取、备份、批量写入。 | 10 | 157 |
@@ -124,7 +124,7 @@ verified: auto
 | `data/quality.py` | 日线数据质量闸门（★2.07 修复 bootstrap 污染）。 | 3 | 149 |
 | `data/readiness.py` | 就绪度体检（§7-B1/B2 主案 D6-1 · v6.39）—— 扫描之前，先告诉用户 | 6 | 228 |
 | `data/repair.py` | P5 数据修复的**纯后端**：计划、闸门、备份、原子替换、回滚。 | 17 | 399 |
-| `data/rescue_monitor_service.py` | 救市监测数据服务（P0/P1；只读本地缓存 + 显式刷新走 margin_feed）。 | 14 | 404 |
+| `data/rescue_monitor_service.py` | 救市监测数据服务（P0/P1；只读本地缓存 + 显式刷新走 margin_feed）。 | 12 | 376 |
 | `data/rescue_notes_store.py` | 救市监测 · 公开事件可选本地注记存储（独立 JSON，不与自动压力区段混存）。 | 18 | 246 |
 | `data/roster_sync.py` | 花名册同步的**唯一入口**（app 内一键按钮 / 运维脚本共用 · ★1.70 / §11.5-125）。 | 4 | 140 |
 | `data/scan_store.py` | M2 / M3 的**会话内存缓存**（§7-B1/B2 主案 D3 · v6.35） | 14 | 406 |
@@ -176,7 +176,7 @@ verified: auto
 | `tests/ui_smoke/test_desk_routes.py` | — | 1 | 14 |
 | `tests/ui_smoke/test_download_resilience.py` | — | 5 | 254 |
 | `tests/ui_smoke/test_enrich_scheduler.py` | — | 1 | 21 |
-| `tests/ui_smoke/test_etf_flow_ui.py` | ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。 | 2 | 842 |
+| `tests/ui_smoke/test_etf_flow_ui.py` | ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。 | 3 | 963 |
 | `tests/ui_smoke/test_etf_p2.py` | ETF-LOF P2 冒烟（★2.42）：回测/参数研究统一读口 + 基准映射接线。 | 7 | 205 |
 | `tests/ui_smoke/test_hithink_settings_ui.py` | 设置页 · 同花顺金融数据 API Key 配置入口 UI 冒烟（★2.48）。 | 1 | 87 |
 | `tests/ui_smoke/test_hub_context.py` | — | 3 | 51 |
@@ -186,7 +186,7 @@ verified: auto
 | `tests/ui_smoke/test_library_transfer_ui.py` | — | 4 | 102 |
 | `tests/ui_smoke/test_offline_pack_ui.py` | — | 2 | 236 |
 | `tests/ui_smoke/test_portfolio_etf.py` | — | 2 | 68 |
-| `tests/ui_smoke/test_rescue_ui.py` | 救市监测页 UI 冒烟：页签顺序、Hero/主图/区段表/注记、动态池联动、主题与刷新 Worker。 | 2 | 300 |
+| `tests/ui_smoke/test_rescue_ui.py` | 救市监测页 UI 冒烟：页签顺序、Hero/主图/区段表/注记、动态池联动、主题与刷新 Worker。 | 3 | 316 |
 | `tests/ui_smoke/test_scan_queue.py` | — | 2 | 49 |
 | `tests/ui_smoke/test_self_calc_maintenance_ui.py` | 自算后台维护 Worker 冒烟（★2.52 / INDEX-VALUATION S3 收尾）。 | 2 | 64 |
 | `tests/ui_smoke/test_sweep_ux.py` | — | 1 | 238 |
@@ -213,8 +213,9 @@ verified: auto
 | `tests/unit/test_etf_action_audit.py` | — | 3 | 38 |
 | `tests/unit/test_etf_adjust.py` | — | 3 | 61 |
 | `tests/unit/test_etf_benchmarks.py` | ETF/LOF → 跟踪指数基准映射单测（★2.42 / ETF-LOF P2）。 | 1 | 37 |
-| `tests/unit/test_etf_cost_metrics.py` | 成本跟踪纯计算单测（★2.53 / ETF-COST-TRACKING P0-P1；全部离线合成数据）。 | 2 | 329 |
+| `tests/unit/test_etf_cost_metrics.py` | 成本跟踪纯计算单测（★2.53 / ETF-COST-TRACKING P0-P1；全部离线合成数据）。 | 4 | 408 |
 | `tests/unit/test_etf_feed.py` | — | 3 | 311 |
+| `tests/unit/test_etf_flow_common.py` | 交易系统共用工具单测（★2.59 质量批次 1：基准读取与 mtime 工具）。 | 1 | 50 |
 | `tests/unit/test_etf_flow_cost_service.py` | 成本跟踪数据服务 / 轮次覆盖存储单测（★2.53 / ETF-COST-TRACKING P2；离线合成数据）。 | 1 | 220 |
 | `tests/unit/test_etf_flow_metrics.py` | ETF-FLOW-TOPIC M1 纯逻辑单测：池/存储/指标/评分/概览/解析/刷新编排。 | 8 | 1026 |
 | `tests/unit/test_fund_roster.py` | — | 3 | 108 |
@@ -225,7 +226,8 @@ verified: auto
 | `tests/unit/test_index_valuation.py` | 指数估值 · 纯计算 / 注册表 / 快照 Provider / 服务（★2.43）。 | 8 | 644 |
 | `tests/unit/test_index_valuation_detail.py` | 指数详情 · 纯计算 / 数据服务 / 主列表分位对齐单测（★2.46）。 | 8 | 687 |
 | `tests/unit/test_index_valuation_quality.py` | 指数估值历史异常值清洗单测（★2.52；恒生科技 2023-05-02 ROE 哨兵问题）。 | 2 | 180 |
-| `tests/unit/test_index_valuation_self.py` | 国内指数自算与逐日对账（阶段 C 试点）纯计算 / 服务单测（★2.49）。 | 3 | 474 |
+| `tests/unit/test_index_valuation_self.py` | 国内指数自算与逐日对账（阶段 C 试点）纯计算 / 服务单测（★2.49）。 | 3 | 538 |
+| `tests/unit/test_lake_cache.py` | 共享 parquet 读取缓存单测（★2.59 / 交易系统性能阶段 A）。 | 1 | 53 |
 | `tests/unit/test_library_crypto.py` | — | 2 | 38 |
 | `tests/unit/test_library_io.py` | — | 5 | 119 |
 | `tests/unit/test_library_transfer.py` | — | 5 | 148 |
@@ -289,7 +291,7 @@ verified: auto
 | `ui/views/breadth_view.py` | 📊 M3「广度统计」—— 页面本体（§7-B1/B2 主案 STEP 5）。 | 1 | 330 |
 | `ui/views/dashboard.py` | — | 1 | 247 |
 | `ui/views/data_manager.py` | 🗄 数据管理 (v5.8 · §7-A3；v5.10 UX 加固；v5.11 勾选重设计) | 2 | 1037 |
-| `ui/views/etf_flow.py` | 国家队跟踪（宽基 ETF 份额专题）· 页面（★2.30 / 按 design/2.30-etf-flow-ui 重设计）。 | 4 | 2796 |
+| `ui/views/etf_flow.py` | 国家队跟踪（宽基 ETF 份额专题）· 页面（★2.30 / 按 design/2.30-etf-flow-ui 重设计）。 | 4 | 2991 |
 | `ui/views/formula_hub.py` | ƒ 函数总库 —— 页面本体（★1.61 / §7-B16 · 方案书 `docs/plans/done/HUB.md`）。 | 1 | 131 |
 | `ui/views/index_detail.py` | 指数估值 · 指数详情页（★2.46 / INDEX-VALUATION S2）。 | 2 | 633 |
 | `ui/views/index_valuation.py` | 指数估值（★2.43 / INDEX-VALUATION）· 交易系统子分类主列表。 | 1 | 559 |
@@ -420,11 +422,11 @@ verified: auto
 | `ui/widgets/watch_row_delegate.py` | 自选清单的**行绘制**（v6.24 · §7-B8 R15 / 2b 余项）：`名称 · 代码（右对齐）· 涨跌列`。 | 3 | 116 |
 | `ui/widgets/watch_sort_list.py` | 自选清单的**拖拽排序列表**（v6.24 · §7-B8 R15）—— 用"三道闸"防误触。 | 1 | 70 |
 | `ui/widgets/yearly_review.py` | — | 1 | 126 |
-| `ui/workers.py` | 全 app 的 QThread 门面（★2.04 / P2 拆件后只做再导出）。 | 0 | 69 |
+| `ui/workers.py` | 全 app 的 QThread 门面（★2.04 / P2 拆件后只做再导出）。 | 0 | 71 |
 | `ui/workers_backtest.py` | 回测 / 参数扫描 / 组合池化类 QThread（★2.04 / P2 拆件）。 | 3 | 152 |
 | `ui/workers_core.py` | 任务竞态守卫（★2.04 / P2 拆件）。 | 1 | 34 |
 | `ui/workers_download.py` | 批量下载 / 网络自检 / 缓存清理 / 更新检查类 QThread（★2.04 / P2 拆件）。 | 7 | 648 |
-| `ui/workers_etf_flow.py` | 宽基 ETF 份额专题 · 后台刷新线程（★2.30 / ETF-FLOW-TOPIC M1）。 | 4 | 106 |
+| `ui/workers_etf_flow.py` | 宽基 ETF 份额专题 · 后台刷新线程（★2.30 / ETF-FLOW-TOPIC M1）。 | 6 | 140 |
 | `ui/workers_imports.py` | 期货交割单解析 worker（★2.04 / P2 拆件）。 | 1 | 28 |
 | `ui/workers_index.py` | 指数估值 · 后台刷新线程（★2.43 / INDEX-VALUATION）。 | 3 | 80 |
 | `ui/workers_pack.py` | 离线数据包后台任务（DATA-PACK DP2/DP3）—— QThread 只允许出现在 ui/workers*.py。 | 4 | 140 |
@@ -433,4 +435,4 @@ verified: auto
 | `ui/workers_sync.py` | 同步类小 worker（★2.04 / P2 拆件）。 | 7 | 187 |
 | `ui/workers_throttle.py` | 下载节流 / 交易日历注入的**无 Qt 辅助件**（★2.04 / P2 拆件）。 | 4 | 98 |
 
-> 共 419 个 .py 文件。
+> 共 421 个 .py 文件。

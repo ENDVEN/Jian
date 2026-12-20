@@ -6,13 +6,16 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from data.etf_flow_cost_service import load_cost_page_data
 from data.etf_flow_feed import EtfFlowCancelled
 from data.etf_flow_service import (backfill_history, backfill_range,
                                    refresh_pool)
-from data.rescue_monitor_service import refresh_rescue_data
+from data.rescue_monitor_service import (load_rescue_page_data,
+                                         refresh_rescue_data)
 
 __all__ = ["EtfFlowRefreshWorker", "EtfFlowBackfillWorker",
-           "EtfFlowRangeBackfillWorker", "RescueRefreshWorker"]
+           "EtfFlowRangeBackfillWorker", "RescueRefreshWorker",
+           "CostPageLoadWorker", "RescuePageLoadWorker"]
 
 
 class EtfFlowRefreshWorker(QThread):
@@ -59,6 +62,48 @@ class RescueRefreshWorker(QThread):
         try:
             res = refresh_rescue_data(timeout=self._timeout, workers=self._workers)
             self.finished.emit(res if isinstance(res, dict) else {})
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+
+
+class CostPageLoadWorker(QThread):
+    """成本跟踪页数据后台加载（★2.59 / 交易系统性能阶段 B）。
+
+    只做只读纯数据计算并把结果 dict 发回 GUI 线程；不触碰任何 QWidget。
+    """
+
+    finished = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, pool=None, as_of_date=None, round_index=None, parent=None):
+        super().__init__(parent)
+        self._pool = list(pool) if pool is not None else None
+        self._as_of = as_of_date
+        self._round_index = round_index
+
+    def run(self) -> None:  # noqa: D401
+        try:
+            data = load_cost_page_data(pool=self._pool, as_of_date=self._as_of,
+                                       round_index=self._round_index)
+            self.finished.emit(data if isinstance(data, dict) else {})
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+
+
+class RescuePageLoadWorker(QThread):
+    """救市监测页本地数据后台加载（只读缓存计算；与联网刷新 Worker 分离）。"""
+
+    finished = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, as_of: str = "", parent=None):
+        super().__init__(parent)
+        self._as_of = str(as_of or "")
+
+    def run(self) -> None:  # noqa: D401
+        try:
+            data = load_rescue_page_data(as_of=self._as_of)
+            self.finished.emit(data if isinstance(data, dict) else {})
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(str(exc))
 

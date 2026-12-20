@@ -27,11 +27,14 @@ from core.etf_cost_metrics import (
     pool_daily_flow, prepare_etf_flow_frame, rounds_from_partition,
 )
 from data import index_registry
+from data.etf_flow_common import (BENCHMARK_CODE, BENCHMARK_NAME, file_mtime,
+                                  load_benchmark_history)
 from data.etf_flow_store import (
     ROUND_OVERRIDES_FILE, clear_round_overrides, load_pool,
     load_round_overrides, save_round_overrides,
 )
 from data.index_valuation_history import load_history as load_index_history
+from data.lake_cache import load_shared_data
 from data.market_db import get_lake
 
 logger = logging.getLogger(__name__)
@@ -42,9 +45,6 @@ __all__ = [
     "invalidate_cost_cache",
     "BENCHMARK_NAME", "BENCHMARK_CODE",
 ]
-
-BENCHMARK_NAME = "中证全指"
-BENCHMARK_CODE = "000985.CSI"
 
 _CONTEXT_CACHE: dict = {"key": None, "value": None}
 _RESULT_CACHE: dict[tuple, dict] = {}
@@ -105,27 +105,20 @@ def _index_code_map() -> dict[str, str]:
     return out
 
 
-def _mtime(path: str) -> float:
-    try:
-        return float(os.path.getmtime(path))
-    except OSError:
-        return 0.0
-
-
 def _data_signature(pool, lake, index_codes) -> tuple:
-    sig = [_mtime(os.path.join(settings.USER_DATA_DIR, "etf_flow_pool.json")),
-           _mtime(os.path.join(settings.USER_DATA_DIR, ROUND_OVERRIDES_FILE))]
+    sig = [file_mtime(os.path.join(settings.USER_DATA_DIR, "etf_flow_pool.json")),
+           file_mtime(os.path.join(settings.USER_DATA_DIR, ROUND_OVERRIDES_FILE))]
     share_dir = getattr(lake, "zones", {}).get("etf_share_daily", "")
     daily_dir = getattr(lake, "zones", {}).get("etf_daily", "")
     for e in pool:
         code = str(e.get("symbol") or "").strip()
         if not code or not e.get("enabled", True):
             continue
-        sig.append(_mtime(os.path.join(share_dir, f"{code}.parquet")))
-        sig.append(_mtime(os.path.join(daily_dir, f"{code}.parquet")))
+        sig.append(file_mtime(os.path.join(share_dir, f"{code}.parquet")))
+        sig.append(file_mtime(os.path.join(daily_dir, f"{code}.parquet")))
     hist_dir = getattr(lake, "zones", {}).get("index_valuation_history", "")
     for code in index_codes:
-        sig.append(_mtime(os.path.join(hist_dir, f"{code}.parquet")))
+        sig.append(file_mtime(os.path.join(hist_dir, f"{code}.parquet")))
     return tuple(sorted(sig))
 
 
@@ -136,8 +129,8 @@ def _build_prepared_frame(pool, as_of: str = "") -> pd.DataFrame:
         code = str(e.get("symbol") or "").strip()
         if not code:
             continue
-        sh = lake.load_data("etf_share_daily", code)
-        dl = lake.load_data("etf_daily", code)
+        sh = load_shared_data(lake, "etf_share_daily", code)
+        dl = load_shared_data(lake, "etf_daily", code)
         if sh is None or dl is None or len(sh) == 0 or len(dl) == 0:
             continue
         sh = sh.copy()
@@ -215,33 +208,6 @@ def _load_index_data(etf_df: pd.DataFrame, pool, as_of: str = "") -> dict:
     return out
 
 
-def _load_benchmark(lake, as_of: str = "") -> dict:
-    """中证全指日线收盘点位（本地指数估值历史；缺失返回空序列，不伪造）。"""
-    out = {"name": BENCHMARK_NAME, "code": BENCHMARK_CODE,
-           "source": "missing", "series": []}
-    try:
-        hist = load_index_history(lake, BENCHMARK_CODE)
-        if hist is None or len(hist) == 0 or "close" not in hist.columns:
-            return out
-        h = hist.copy()
-        h["date"] = h["date"].astype(str).str.slice(0, 10)
-        if as_of:
-            h = h.loc[h["date"] <= str(as_of)[:10]]
-        cl = pd.to_numeric(h["close"], errors="coerce")
-        ok = cl.notna() & (cl > 0)
-        if not ok.any():
-            return out
-        h = h.loc[ok, ["date"]].copy()
-        h["close"] = cl[ok].astype(float).round(4)
-        h = h.drop_duplicates("date", keep="last").sort_values("date")
-        out["series"] = [{"date": str(r.date)[:10], "close": float(r.close)}
-                         for r in h.itertuples(index=False)]
-        out["source"] = "index_valuation_history"
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("中证全指基准读取失败：%s", exc)
-    return out
-
-
 def _align_series(series: pd.Series, dates: list[str]) -> pd.Series:
     if not len(series) or not dates:
         return pd.Series(dtype=float)
@@ -277,7 +243,22 @@ def _weighted_quantile(values, weights, q: float):
     return pairs[-1][0]
 
 
-def _enrich_group_points(etf_df: pd.DataFrame, cost: dict, index_data: dict) -> list[dict]:
+def _index_groups(etf_df: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """按指数组预拆分（日期规整为 YYYY-MM-DD 字符串），供组级富化/上一轮流出复用。
+
+    ★2.59 性能：避免每一轮对全表反复 `astype(str)` 扫描（切换轮次主要热点）。
+    """
+    if etf_df is None or len(etf_df) == 0 or "index" not in etf_df.columns:
+        return {}
+    df = etf_df.copy()
+    if "date" in df.columns:
+        df["date"] = df["date"].map(_date_str)
+    idx = df["index"].astype(str)
+    return {str(name): sub for name, sub in df.groupby(idx, sort=False)}
+
+
+def _enrich_group_points(etf_df: pd.DataFrame, cost: dict, index_data: dict,
+                         groups_by_index: dict | None = None) -> list[dict]:
     """给指数组行补指数点口径成本（NAV/VWAP/区间/最新点位）与点位来源。"""
     start, end = str(cost.get("start") or "")[:10], str(cost.get("end") or "")[:10]
     if etf_df is None or len(etf_df) == 0 or not start or not end:
@@ -286,10 +267,17 @@ def _enrich_group_points(etf_df: pd.DataFrame, cost: dict, index_data: dict) -> 
     for g in cost.get("groups") or []:
         row = dict(g)
         gname = str(row.get("index_name") or "")
-        gsub = etf_df.loc[
-            (etf_df["index"].astype(str) == gname)
-            & (etf_df["date"].astype(str).str.slice(0, 10) >= start)
-            & (etf_df["date"].astype(str).str.slice(0, 10) <= end)].copy()
+        if groups_by_index is not None:
+            gdf = groups_by_index.get(gname)
+            if gdf is not None and len(gdf):
+                gsub = gdf.loc[(gdf["date"] >= start) & (gdf["date"] <= end)].copy()
+            else:
+                gsub = etf_df.iloc[0:0]
+        else:
+            gsub = etf_df.loc[
+                (etf_df["index"].astype(str) == gname)
+                & (etf_df["date"].astype(str).str.slice(0, 10) >= start)
+                & (etf_df["date"].astype(str).str.slice(0, 10) <= end)].copy()
         info = index_data.get(gname) or {}
         ser = info.get("series")
         point_source = str(info.get("source") or "missing")
@@ -297,10 +285,12 @@ def _enrich_group_points(etf_df: pd.DataFrame, cost: dict, index_data: dict) -> 
         latest_point = None
         cost_nav_point = cost_vwap_point = range_low = range_high = None
         if len(gsub) and isinstance(ser, pd.Series) and len(ser):
-            gdates = sorted(gsub["date"].astype(str).str.slice(0, 10).unique().tolist())
+            gdate_col = (gsub["date"] if groups_by_index is not None
+                         else gsub["date"].astype(str).str.slice(0, 10))
+            gdates = sorted(gdate_col.unique().tolist())
             aligned = _align_series(ser, gdates)
             pmap = {d: float(v) for d, v in zip(gdates, aligned.values) if pd.notna(v)}
-            gsub["_idx_point"] = gsub["date"].astype(str).str.slice(0, 10).map(pmap)
+            gsub["_idx_point"] = gdate_col.map(pmap)
             gsub["net_sub_yi"] = pd.to_numeric(gsub.get("net_sub_yi"), errors="coerce")
             valid = gsub.loc[
                 gsub["net_sub_yi"].notna() & gsub["_idx_point"].notna()
@@ -366,7 +356,8 @@ def _enrich_group_points(etf_df: pd.DataFrame, cost: dict, index_data: dict) -> 
 
 
 def _enrich_selected_cost(etf_df: pd.DataFrame, rounds: list[dict], round_rec: dict,
-                          cost: dict, index_data: dict) -> dict:
+                          cost: dict, index_data: dict,
+                          groups_by_index: dict | None = None) -> dict:
     """补指数点行、上一轮出货净流出与回流比例（全池/指数组）。"""
     idx = int(round_rec.get("index") or 0)
     prev = next((r for r in rounds if int(r.get("index") or 0) == idx - 1), None)
@@ -375,7 +366,7 @@ def _enrich_selected_cost(etf_df: pd.DataFrame, rounds: list[dict], round_rec: d
         prev_out_total = -dist if dist > 0 else None
     else:
         prev_out_total = None
-    groups = _enrich_group_points(etf_df, cost, index_data)
+    groups = _enrich_group_points(etf_df, cost, index_data, groups_by_index)
     # 组级：上一轮出货阶段净流出 = 峰值→轮次结束日该组净申赎之和（需为负）
     if etf_df is not None and len(etf_df) and prev is not None:
         p_start = str(prev.get("peak") or prev.get("start") or "")[:10]
@@ -383,10 +374,17 @@ def _enrich_selected_cost(etf_df: pd.DataFrame, rounds: list[dict], round_rec: d
         for g in groups:
             gname = str(g.get("index_name") or "")
             if p_start and p_end:
-                psub = etf_df.loc[
-                    (etf_df["index"].astype(str) == gname)
-                    & (etf_df["date"].astype(str).str.slice(0, 10) >= p_start)
-                    & (etf_df["date"].astype(str).str.slice(0, 10) <= p_end)]
+                if groups_by_index is not None:
+                    gdf = groups_by_index.get(gname)
+                    if gdf is not None and len(gdf):
+                        psub = gdf.loc[(gdf["date"] >= p_start) & (gdf["date"] <= p_end)]
+                    else:
+                        psub = etf_df.iloc[0:0]
+                else:
+                    psub = etf_df.loc[
+                        (etf_df["index"].astype(str) == gname)
+                        & (etf_df["date"].astype(str).str.slice(0, 10) >= p_start)
+                        & (etf_df["date"].astype(str).str.slice(0, 10) <= p_end)]
                 psum = float(pd.to_numeric(psub.get("net_sub_yi"), errors="coerce").sum()) if len(psub) else 0.0
             else:
                 psum = 0.0
@@ -526,7 +524,8 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
                     pool, as_of or data_date, rule["version"],
                     "暂无足够的全池份额历史，无法生成轮次", daily=daily, etf_df=etf_df)
             index_data = _load_index_data(etf_df, enabled, as_of or "")
-            benchmark = _load_benchmark(lake, as_of or data_date)
+            benchmark = load_benchmark_history(
+                lake, as_of or data_date, log_label="成本跟踪中证全指基准")
             completed = [r for r in rounds if r.get("completed")]
             exit_beh = compute_exit_behavior(completed, etf_df)
             usable = int(exit_beh.get("usable_rounds") or 0)
@@ -549,6 +548,7 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
                 "rounds": rounds, "rounds_auto": rounds_auto,
                 "overrides": overrides, "manual_flag": manual_flag,
                 "manual_partition": manual_partition,
+                "groups_by_index": _index_groups(etf_df),
                 "index_data": index_data, "exit_behavior": exit_beh,
                 "benchmark": benchmark,
                 "curve": _curve_payload(daily), "split_events": _split_events(etf_df),
@@ -580,7 +580,9 @@ def load_cost_page_data(pool=None, as_of_date: str | None = None,
             return cached
         etf_df = ctx["etf_df"]
         cost = compute_round_cost(etf_df, selected, as_of=as_of or None)
-        cost = _enrich_selected_cost(etf_df, rounds, selected, cost, ctx["index_data"])
+        cost = _enrich_selected_cost(etf_df, rounds, selected, cost,
+                                     ctx["index_data"],
+                                     ctx.get("groups_by_index"))
         exit_beh = ctx["exit_behavior"]
         exit_pos = exit_position_vs_history(cost.get("cost_dev_nav"), exit_beh)
         rounds_view = []

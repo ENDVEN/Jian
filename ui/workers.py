@@ -37,8 +37,9 @@ from ui.workers_core import JobGuard
 from ui.workers_download import (CacheCleanWorker, DailySnapshotWorker,
                                  FuturesSyncWorker, NetSelfCheckWorker,
                                  SyncWorker, UpdateCheckWorker)
-from ui.workers_etf_flow import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
-                                 EtfFlowRefreshWorker, RescueRefreshWorker)
+from ui.workers_etf_flow import (CostPageLoadWorker, EtfFlowBackfillWorker,
+                                 EtfFlowRangeBackfillWorker, EtfFlowRefreshWorker,
+                                 RescuePageLoadWorker, RescueRefreshWorker)
 from ui.workers_imports import FuturesImportWorker
 from ui.workers_index import (IndexValuationDetailWorker,
                                IndexValuationRefreshWorker,
@@ -64,7 +65,8 @@ __all__ = [
     "NetSelfCheckWorker", "CacheCleanWorker", "UpdateCheckWorker",
     "BacktestRunWorker", "ParamSweepWorker", "PoolSweepWorker",
     "EtfFlowRefreshWorker", "EtfFlowBackfillWorker",
-    "EtfFlowRangeBackfillWorker", "RescueRefreshWorker", "IndexValuationRefreshWorker",
+    "EtfFlowRangeBackfillWorker", "RescueRefreshWorker",
+    "CostPageLoadWorker", "RescuePageLoadWorker", "IndexValuationRefreshWorker",
     "IndexValuationDetailWorker", "SelfCalcMaintenanceWorker",
     "DataPackBuildWorker", "DataPackInspectWorker", "DataPackImportWorker",
     "DataPackVerifyInstalledWorker",

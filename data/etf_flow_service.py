@@ -24,6 +24,7 @@ from data.etf_flow_feed import (EtfFlowCancelled, fetch_etf_daily_adjusted,
                                 fetch_szse_shares, fetch_tencent_quotes)
 from data.etf_flow_store import (load_pool, load_quotes, load_source_receipts,
                                  save_quotes, save_source_receipts)
+from data.lake_cache import load_shared_data
 from data.market_db import get_lake
 
 logger = logging.getLogger(__name__)
@@ -68,8 +69,8 @@ def _load_inputs(pool=None):
         code = str(e.get("symbol") or "")
         if not code:
             continue
-        daily_map[code] = lake.load_data("etf_daily", code)
-        share_map[code] = lake.load_data("etf_share_daily", code)
+        daily_map[code] = load_shared_data(lake, "etf_daily", code)
+        share_map[code] = load_shared_data(lake, "etf_share_daily", code)
     return pool, daily_map, share_map
 
 

@@ -70,6 +70,24 @@ def registry_totals() -> dict:
     return {"unique": total_unique, "slots": slots, "counts": counts}
 
 
+def _lru_get(cache: dict, key):
+    """读取并刷新键位置（命中即移到末端）；缺失返回 None。"""
+    if key not in cache:
+        return None
+    val = cache.pop(key)
+    cache[key] = val
+    return val
+
+
+def _lru_put(cache: dict, key, value, limit: int = 512) -> None:
+    """写入缓存并仅在超过上限时淘汰最久未使用的单个键（不再整表清空）。"""
+    if key in cache:
+        cache.pop(key)
+    cache[key] = value
+    while len(cache) > max(1, int(limit)):
+        cache.pop(next(iter(cache)))
+
+
 # ---------------- 纯状态/时间判据（无 IO，便于测试注入 now） ----------------
 
 def expected_settled_weekday(now: datetime | None = None) -> date:
@@ -179,6 +197,8 @@ class IndexValuationService:
         self._ctx_cache: dict[str, tuple[float, dict]] = {}
         self._align_cache: dict[str, tuple[tuple, dict]] = {}
         self._rows_cache: dict[str, tuple[tuple, list[dict]]] = {}
+        self._pilot_cache: dict = {"key": None, "value": []}
+        self._maint_meta_cache: dict = {"key": None, "value": {}}
         self._stock_val: StockValuationService | None = None
         self._portfolio_val: PortfolioValuationSelfService | None = None
 
@@ -417,6 +437,44 @@ class IndexValuationService:
         except Exception:  # noqa: BLE001
             return {}
 
+    def _primary_states_map(self) -> dict | None:
+        """一次列出已有主源状态 sidecar（避免对 190 行逐个尝试打开缺失文件）。
+
+        返回 `{code: state}`；目录不可读时返回 None（调用方回退逐行读取）。
+        不存在的 sidecar 与原逻辑等价：默认外部主源、不附加 primary_state。
+        """
+        try:
+            from data.index_valuation_self import (  # noqa: PLC0415
+                ZONE_INDEX_VALUATION_SELF, read_primary_state,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        lake = self._lake_obj()
+        try:
+            folder = lake.folder_of(ZONE_INDEX_VALUATION_SELF)
+            names = os.listdir(folder)
+        except Exception:  # noqa: BLE001
+            return None
+        out: dict = {}
+        suffix = ".primary.json"
+        for name in names:
+            if not name.endswith(suffix):
+                continue
+            base = name[:-len(suffix)]
+            if not base:
+                continue
+            st = read_primary_state(lake, base)
+            if st:
+                out[base] = st
+        return out
+
+    @staticmethod
+    def _path_mtime(path: str) -> float:
+        try:
+            return float(os.path.getmtime(path))
+        except OSError:
+            return 0.0
+
     @staticmethod
     def _self_state_summary(st: dict) -> dict:
         return {
@@ -433,16 +491,26 @@ class IndexValuationService:
         }
 
     def maintenance_meta(self) -> dict:
-        """自算后台维护最近一次回执（只读本地元数据，供页面 hover）。"""
+        """自算后台维护最近一次回执（按元数据文件 mtime 缓存，供页面 hover）。"""
         try:
-            from data.self_calc_maintenance import SelfCalcMaintenanceService  # noqa: PLC0415
-            return SelfCalcMaintenanceService(
-                lake=self._lake_obj(), now_fn=self._now_fn).load_meta()
+            from data.self_calc_maintenance import (  # noqa: PLC0415
+                META_NAME, ZONE_SELF_MAINT_META, SelfCalcMaintenanceService,
+            )
+            lake = self._lake_obj()
+            path = os.path.join(lake.folder_of(ZONE_SELF_MAINT_META), META_NAME)
+            key = (path, round(self._path_mtime(path), 6))
+            if self._maint_meta_cache.get("key") == key:
+                return dict(self._maint_meta_cache.get("value") or {})
+            val = SelfCalcMaintenanceService(
+                lake=lake, now_fn=self._now_fn).load_meta()
+            val = dict(val or {})
+            self._maint_meta_cache = {"key": key, "value": val}
+            return dict(val)
         except Exception:  # noqa: BLE001
             return {}
 
     def pilot_primary_overview(self, codes=None) -> list[dict]:
-        """试点/已切换指数的主源状态摘要（只读本地；供页面 hover 与脚本）。"""
+        """试点/已切换指数的主源状态摘要（按 sidecar/自算历史 mtime 缓存；只读本地）。"""
         try:
             from data.index_valuation_self import (  # noqa: PLC0415
                 ZONE_INDEX_VALUATION_SELF, pilot_codes, read_primary_state,
@@ -451,11 +519,22 @@ class IndexValuationService:
         except Exception:  # noqa: BLE001
             return []
         lake = self._lake_obj()
+        codes_list = [str(c or "").strip() for c in pilot_codes(codes)]
+        codes_list = [c for c in codes_list if c]
+        folder = lake.folder_of(ZONE_INDEX_VALUATION_SELF)
+        key_parts = [tuple(codes_list)]
+        for code in codes_list:
+            safe = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in code)
+            key_parts.append((
+                code,
+                round(self._path_mtime(os.path.join(folder, f"{safe}.primary.json")), 6),
+                round(self._safe_mtime(lake, ZONE_INDEX_VALUATION_SELF, code), 6),
+            ))
+        cache_key = tuple(key_parts)
+        if self._pilot_cache.get("key") == cache_key:
+            return [dict(x) for x in (self._pilot_cache.get("value") or [])]
         out = []
-        for code in pilot_codes(codes):
-            code = str(code or "").strip()
-            if not code:
-                continue
+        for code in codes_list:
             st = read_primary_state(lake, code)
             info = self._self_state_summary(st)
             info["code"] = code
@@ -469,6 +548,7 @@ class IndexValuationService:
                 info["self_days"] = 0
                 info["self_last_date"] = ""
             out.append(info)
+        self._pilot_cache = {"key": cache_key, "value": [dict(x) for x in out]}
         return out
 
     def _apply_primary_sources(self, rows: list[dict]) -> list[dict]:
@@ -480,6 +560,7 @@ class IndexValuationService:
         · 外部主源（含自动回退）⇒ 保持外部值；仅附带 `primary_source_label` 便于 hover 溯源。
         """
         lake = self._lake_obj()
+        states = self._primary_states_map()
         out = []
         for row in rows or []:
             row = dict(row)
@@ -487,7 +568,13 @@ class IndexValuationService:
             if not code or str(row.get("kind") or "index") != "index":
                 out.append(row)
                 continue
-            st = self._read_primary_state(code)
+            if states is not None:
+                st = states.get(code)
+                if not st:
+                    out.append(row)
+                    continue
+            else:
+                st = self._read_primary_state(code)
             if not st:
                 out.append(row)
                 continue
@@ -575,7 +662,7 @@ class IndexValuationService:
             mtime = float(lake.file_mtime(ZONE_INDEX_VALUATION_HISTORY, code))
         except Exception:  # noqa: BLE001
             mtime = 0.0
-        hit = self._hist_cache.get(code)
+        hit = _lru_get(self._hist_cache, code)
         if hit is not None and hit[0] == mtime:
             return mtime, hit[1]
         if mtime > 0:
@@ -585,10 +672,7 @@ class IndexValuationService:
                 hist = None
         else:
             hist = None
-        self._hist_cache[code] = (mtime, hist)
-        if len(self._hist_cache) > 512:
-            self._hist_cache.clear()
-            self._hist_cache[code] = (mtime, hist)
+        _lru_put(self._hist_cache, code, (mtime, hist))
         return mtime, hist
 
     def _history_for_alignment(self, code: str):
@@ -596,14 +680,11 @@ class IndexValuationService:
 
     def _percentile_context(self, code: str, mtime: float, hist) -> dict:
         """按 code+mtime 缓存 10 年窗口的指标样本（多分类/多行复用）。"""
-        hit = self._ctx_cache.get(code)
+        hit = _lru_get(self._ctx_cache, code)
         if hit is not None and hit[0] == mtime:
             return hit[1]
         ctx = build_percentile_context(hist, "10", already_clean=True)
-        self._ctx_cache[code] = (mtime, ctx)
-        if len(self._ctx_cache) > 512:
-            self._ctx_cache.clear()
-            self._ctx_cache[code] = (mtime, ctx)
+        _lru_put(self._ctx_cache, code, (mtime, ctx))
         return ctx
 
     @staticmethod
@@ -656,7 +737,7 @@ class IndexValuationService:
                 out.append(row)
                 continue
             sig = self._alignment_signature(row, mtime)
-            cached = self._align_cache.get(code)
+            cached = _lru_get(self._align_cache, code)
             if cached is not None and cached[0] == sig:
                 out.append(self._apply_cached_alignment(row, cached[1]))
                 continue
@@ -665,14 +746,9 @@ class IndexValuationService:
             fields = {k: aligned.get(k) for k in (
                 "pe_pct", "pb_pct", "xilv_pct", "pct_source",
                 "pct_source_main", "pct_recalc")}
-            self._align_cache[code] = (
+            _lru_put(self._align_cache, code, (
                 sig, {k: dict(v) if isinstance(v, dict) else v
-                      for k, v in fields.items()})
-            if len(self._align_cache) > 512:
-                self._align_cache.clear()
-                self._align_cache[code] = (
-                    sig, {k: dict(v) if isinstance(v, dict) else v
-                          for k, v in fields.items()})
+                      for k, v in fields.items()}))
             out.append(aligned)
         return out
 
@@ -714,10 +790,10 @@ class IndexValuationService:
                 mtime = 0.0
             ck = (zone, sym, mtime)
             if ck in self._ytd_cache:
-                return self._ytd_cache[ck]
+                return _lru_get(self._ytd_cache, ck)
             df = lake.load_data(zone, sym)
             val = compute_ytd_return(df)
-            self._ytd_cache[ck] = val
+            _lru_put(self._ytd_cache, ck, val)
             return val
         except Exception as exc:  # noqa: BLE001 —— 单个标的缺数据不影响整表
             logger.debug("计算 %s 今年收益失败：%s", sym, exc)

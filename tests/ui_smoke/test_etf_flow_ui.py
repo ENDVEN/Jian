@@ -30,7 +30,22 @@ from ui.widgets.etf_flow_m2 import TrendLegendItem
 from ui.views.etf_flow import EtfFlowView
 from ui.views.trading_system import PREF_KEY, TradingSystemView
 
+import ui.workers_etf_flow as worker_mod
+from ui.workers_etf_flow import CostPageLoadWorker, RescuePageLoadWorker
+
 app = QApplication.instance() or QApplication([])
+
+
+def _wait_until(pred, timeout: float = 8.0) -> bool:
+    """离屏等待后台 Worker 信号回主线程（处理事件循环，带超时）。"""
+    end = time.perf_counter() + timeout
+    while not pred():
+        app.processEvents()
+        if time.perf_counter() >= end:
+            break
+        time.sleep(0.005)
+    app.processEvents()
+    return bool(pred())
 
 
 def _seed_flow_data(root: str):
@@ -158,6 +173,46 @@ class TestEtfFlowUI(unittest.TestCase):
             self.assertIsNotNone(etf._last_refresh_sig)
             self.assertNotEqual(etf._last_refresh_sig, ("stale",))
         ts.deleteLater()
+
+    def test_data_signature_and_refresh_scope(self):
+        """★2.59：签名纳入轮次覆盖/走势分组；刷新只重算当前页签，非当前重页签延迟加载。"""
+        view = EtfFlowView(None)
+        view._goto_tab("cost")
+        app.processEvents()
+        self.assertTrue(_wait_until(lambda: view._cost_loaded and not view._cost_loading))
+        self.assertTrue(view._cost_loaded)
+        view._goto_tab("overview")
+        app.processEvents()
+        view.refresh_page()
+        self.assertFalse(view._cost_loaded)
+        self.assertFalse(view._rescue_loaded)
+        # 再进成本页：懒加载恢复正常且结果可用
+        view._goto_tab("cost")
+        app.processEvents()
+        self.assertTrue(_wait_until(lambda: view._cost_loaded and not view._cost_loading))
+        self.assertTrue(view._cost_loaded)
+        self.assertTrue(view._cost_data.get("ok"), view._cost_data.get("reason"))
+        # 数据签名纳入轮次覆盖与走势分组文件
+        sig_before = view._data_refresh_signature()
+        for fn in ("etf_flow_round_overrides.json", "etf_flow_trend_groups.json"):
+            p = os.path.join(settings.USER_DATA_DIR, fn)
+            old = None
+            if os.path.exists(p):
+                with open(p, "r", encoding="utf-8") as fh:
+                    old = fh.read()
+            time.sleep(0.02)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write("{}")
+            sig_after = view._data_refresh_signature()
+            self.assertNotEqual(sig_after, sig_before, fn)
+            if old is None:
+                os.remove(p)
+            else:
+                with open(p, "w", encoding="utf-8") as fh:
+                    fh.write(old)
+            sig_before = view._data_refresh_signature()
+        view.close()
+        view.deleteLater()
 
     def test_trend_legend_value_is_not_top_level_window(self):
         """★回归：图例值标签必须先入布局再 setVisible，否则会闪成独立小白窗。"""
@@ -756,7 +811,11 @@ class TestEtfFlowUI(unittest.TestCase):
 
         view = EtfFlowView(None)
         view._goto_tab("cost")
-        app.processEvents()
+        self.assertTrue(view._cost_loading)
+        self.assertFalse(view._cost_loaded)
+        self.assertFalse(view.lbl_cost_loading.isHidden())
+        self.assertTrue(_wait_until(lambda: view._cost_loaded and not view._cost_loading))
+        self.assertTrue(view.lbl_cost_loading.isHidden())
         self.assertTrue(view._cost_loaded)
         self.assertTrue(view._cost_data.get("ok"), view._cost_data.get("reason"))
         # 成本页只显示数据：全局编辑池隐藏；无成员/持仓编辑按钮
@@ -828,6 +887,7 @@ class TestEtfFlowUI(unittest.TestCase):
         order = view._cost_round_order()
         self.assertTrue(order)
         view._on_cost_round_selected(order[-1])
+        self.assertTrue(_wait_until(lambda: not view._cost_loading))
         self.assertTrue(view._cost_data.get("ok"))
         # 返回其他页签后编辑池按钮恢复
         view._goto_tab("overview")
@@ -893,6 +953,73 @@ class TestEtfFlowUI(unittest.TestCase):
         view.apply_theme()
         view.close()
         view.deleteLater()
+
+    def test_cost_rescue_background_load_worker_signals(self):
+        """★2.59 阶段 B：成本/救市后台加载 Worker 成功与失败信号。"""
+        ok_cost = {"ok": True, "rounds": [], "selected_index": 1,
+                   "rule_version": "etf_cost_rules_v1", "cost": {}}
+        with mock.patch.object(worker_mod, "load_cost_page_data",
+                               return_value=ok_cost) as fn:
+            got, errs = [], []
+            w = CostPageLoadWorker(pool=[], as_of_date=None, round_index=None)
+            w.finished.connect(got.append)
+            w.failed.connect(errs.append)
+            w.start()
+            self.assertTrue(w.wait(3000))
+            app.processEvents()
+            self.assertEqual(errs, [])
+            self.assertEqual(got, [ok_cost])
+            fn.assert_called_once()
+        with mock.patch.object(worker_mod, "load_cost_page_data",
+                               side_effect=RuntimeError("cost boom")):
+            errs2 = []
+            w2 = CostPageLoadWorker()
+            w2.failed.connect(errs2.append)
+            w2.start()
+            self.assertTrue(w2.wait(3000))
+            app.processEvents()
+            self.assertEqual(errs2, ["cost boom"])
+        ok_rescue = {"ok": True, "series": [], "table_episodes": [],
+                     "pool": {"count": 1}}
+        with mock.patch.object(worker_mod, "load_rescue_page_data",
+                               return_value=ok_rescue) as fn2:
+            got2, errs3 = [], []
+            w3 = RescuePageLoadWorker(as_of="")
+            w3.finished.connect(got2.append)
+            w3.failed.connect(errs3.append)
+            w3.start()
+            self.assertTrue(w3.wait(3000))
+            app.processEvents()
+            self.assertEqual(errs3, [])
+            self.assertEqual(got2, [ok_rescue])
+            fn2.assert_called_once()
+        with mock.patch.object(worker_mod, "load_rescue_page_data",
+                               side_effect=RuntimeError("rescue boom")):
+            errs4 = []
+            w4 = RescuePageLoadWorker()
+            w4.failed.connect(errs4.append)
+            w4.start()
+            self.assertTrue(w4.wait(3000))
+            app.processEvents()
+            self.assertEqual(errs4, ["rescue boom"])
+
+    def test_rescue_tab_async_loading_state(self):
+        """★2.59 阶段 B：救市页首次进入走后台加载，显示轻量加载态后回主线程渲染。"""
+        with mock.patch.dict(os.environ, {"JIAN_RESCUE_AUTO_REFRESH": "0"}):
+            view = EtfFlowView(None)
+            view._goto_tab("rescue")
+            self.assertTrue(view._rescue_loading)
+            self.assertFalse(view._rescue_loaded)
+            self.assertFalse(view.lbl_rescue_loading.isHidden())
+            self.assertTrue(_wait_until(
+                lambda: view._rescue_loaded and not view._rescue_loading))
+            self.assertTrue(view.lbl_rescue_loading.isHidden())
+            self.assertTrue(view._rescue_loaded)
+            self.assertFalse(view._rescue_loading)
+            # 本夹具无两融缓存：允许 ok=False，但必须已回主线程完成渲染
+            self.assertIn("ok", view._rescue_data)
+            view.close()
+            view.deleteLater()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from datetime import datetime
+from unittest import mock
 
 import pandas as pd
 
@@ -21,6 +22,7 @@ from data.index_valuation_history import (
 )
 from data.index_valuation_self import (
     SELF_HISTORY_COLUMNS, ZONE_INDEX_VALUATION_SELF, IndexValuationSelfService,
+    read_primary_state, write_primary_state,
 )
 from data.lake_schema import SCHEMA
 from data.market_db import get_lake
@@ -475,6 +477,71 @@ class TestIndexValuationSelfService(unittest.TestCase):
         self.assertEqual(fresh.load_primary_state(code)["primary_source"], "external")
         self.assertEqual(fresh.load_primary_state(code)["history"][-1]["action"],
                          "manual_revert")
+
+    def test_lru_helpers_bound_cache(self):
+        """★2.59：服务缓存 LRU 命中刷新位置、超限只淘汰最旧键。"""
+        from data.index_valuation_service import _lru_get, _lru_put
+        cache: dict = {}
+        for i in range(3):
+            _lru_put(cache, i, i * 10, limit=2)
+        self.assertEqual(list(cache.keys()), [1, 2])
+        self.assertEqual(_lru_get(cache, 1), 10)
+        self.assertEqual(list(cache.keys()), [2, 1])
+        self.assertIsNone(_lru_get(cache, 999))
+        _lru_put(cache, 3, 30, limit=2)
+        self.assertEqual(list(cache.keys()), [1, 3])
+
+    def test_apply_primary_sources_scans_sidecars_once(self):
+        """★2.59 质量批次 2：主表行只读存在的 sidecar，不再对每行逐个 open。"""
+        from data.index_valuation_service import IndexValuationService
+        code = "000811.CSI"
+        st = default_primary_state(code)
+        st["last_audit_at"] = "2026-12-18 09:00:00"
+        st["trailing_validated_days"] = 3
+        self.assertTrue(write_primary_state(self.lake, code, st))
+        ivs = IndexValuationService(lake=self.lake, now_fn=lambda: self.now)
+        rows = [
+            {"kind": "index", "code": code, "name": "细分有色"},
+            {"kind": "index", "code": "000300.SH", "name": "沪深300"},
+            {"kind": "index", "code": "930713.CSI", "name": "CS人工智"},
+            {"kind": "watch", "code": code, "name": "自选"},
+        ]
+        with mock.patch("data.index_valuation_self.read_primary_state",
+                        wraps=read_primary_state) as spy:
+            got = ivs._apply_primary_sources(rows)
+        self.assertEqual(spy.call_count, 1)
+        self.assertEqual(got[0].get("primary_source"), "external")
+        self.assertIn("primary_state", got[0])
+        self.assertEqual(got[0]["primary_state"]["trailing_validated_days"], 3)
+        self.assertNotIn("primary_state", got[1])
+        self.assertNotIn("primary_state", got[2])
+        self.assertNotIn("primary_state", got[3])
+        # 非试点/无 sidecar 的 190 行不会触发文件打开（输出与逐行读等价：无 primary_state）
+        got2 = ivs._apply_primary_sources(
+            [{"kind": "index", "code": "000300.SH", "name": "沪深300"}])
+        self.assertEqual(got2[0], {"kind": "index", "code": "000300.SH", "name": "沪深300"})
+
+    def test_pilot_overview_and_maintenance_meta_cache_invalidate_on_mtime(self):
+        """★2.59 质量批次 2：试点概览/维护回执按 mtime 缓存并自动失效。"""
+        from data.index_valuation_service import IndexValuationService
+        from data.self_calc_maintenance import SelfCalcMaintenanceService
+        ivs = IndexValuationService(lake=self.lake, now_fn=lambda: self.now)
+        first = ivs.pilot_primary_overview(["000811.CSI"])
+        with mock.patch("data.index_valuation_self.read_primary_state",
+                        side_effect=AssertionError("缓存命中不应重复读盘")):
+            second = ivs.pilot_primary_overview(["000811.CSI"])
+        self.assertEqual(first, second)
+        st = default_primary_state("000811.CSI")
+        st["last_audit_at"] = "2026-12-18 09:30:00"
+        self.assertTrue(write_primary_state(self.lake, "000811.CSI", st))
+        third = ivs.pilot_primary_overview(["000811.CSI"])
+        self.assertNotEqual(third[0]["last_audit_at"], first[0]["last_audit_at"])
+        # 维护回执写入后缓存自动失效
+        ms = SelfCalcMaintenanceService(lake=self.lake, now_fn=lambda: self.now)
+        self.assertEqual(ivs.maintenance_meta(), {})
+        self.assertTrue(ms.save_meta({"last_attempt_at": "2026-12-18 09:00:00",
+                                      "last_attempt_ok": True, "last_targets": 3}))
+        self.assertEqual(ivs.maintenance_meta().get("last_targets"), 3)
 
     def test_constituent_scale_fallback_for_shares(self):
         # 无 valuation 快照时：用成分缓存 scale ÷ price 近似总股本，仍可走总市值权重

@@ -25,8 +25,10 @@ from core.etf_cost_metrics import pool_daily_flow, prepare_etf_flow_frame
 from core.rescue_metrics import (RESCUE_RULES, RESCUE_RULES_VERSION,
                                  detect_pressure_episodes, enrich_rescue_events,
                                  summarize_margin_series)
+from data.etf_flow_common import (BENCHMARK_CODE, BENCHMARK_NAME, file_mtime,
+                                  load_benchmark_history)
 from data.etf_flow_store import load_pool
-from data.index_valuation_history import load_history as load_index_history
+from data.lake_cache import load_shared_data
 from data.margin_feed import (MARGIN_SOURCE_INFO, load_margin_cache,
                               refresh_margin_cache)
 from data.rescue_notes_store import notes_mtime, load_notes_safe
@@ -39,9 +41,6 @@ __all__ = [
     "pool_signature", "rescue_pool_signature",
     "BENCHMARK_NAME", "BENCHMARK_CODE",
 ]
-
-BENCHMARK_NAME = "中证全指"
-BENCHMARK_CODE = "000985.CSI"
 
 # 可选参考注记（来自用户截图/公开公告梳理；不要求长期人工维护完整事件表；
 # 正式页面主表为自动识别的数据驱动压力区段；用户本地注记见 rescue_notes_store）。
@@ -77,13 +76,6 @@ def _num(v):
     if x != x:
         return None
     return x
-
-
-def _mtime(path: str) -> float:
-    try:
-        return float(os.path.getmtime(path))
-    except OSError:
-        return 0.0
 
 
 def _margin_mtime(lake) -> float:
@@ -126,14 +118,14 @@ def _data_signature(lake, enabled, pool) -> tuple:
     share_dir = str(zones.get("etf_share_daily") or "")
     daily_dir = str(zones.get("etf_daily") or "")
     pool_file = os.path.join(settings.USER_DATA_DIR, "etf_flow_pool.json")
-    sig: list = [_mtime(pool_file)]
+    sig: list = [file_mtime(pool_file)]
     for e in sorted(enabled, key=lambda x: str(x.get("symbol") or "")):
         code = str(e.get("symbol") or "").strip()
         if not code:
             continue
         sig.append((code,
-                    _mtime(os.path.join(share_dir, f"{code}.parquet")),
-                    _mtime(os.path.join(daily_dir, f"{code}.parquet"))))
+                    file_mtime(os.path.join(share_dir, f"{code}.parquet")),
+                    file_mtime(os.path.join(daily_dir, f"{code}.parquet"))))
     return tuple(sig)
 
 
@@ -156,8 +148,8 @@ def pool_flow_series(pool=None, as_of: str = "", lake=None) -> dict:
         code = str(e.get("symbol") or "").strip()
         if not code:
             continue
-        dl = lake.load_data("etf_daily", code)
-        sh = lake.load_data("etf_share_daily", code)
+        dl = load_shared_data(lake, "etf_daily", code)
+        sh = load_shared_data(lake, "etf_share_daily", code)
         if dl is not None and len(dl) and "amount" in dl.columns:
             dd = dl[["date", "amount"]].copy()
             dd["date"] = dd["date"].astype(str).str.slice(0, 10)
@@ -288,32 +280,6 @@ def submit_table_episodes(episodes) -> list[dict]:
     return eps[-6:]
 
 
-def _load_benchmark(lake, as_of: str = "") -> dict:
-    out = {"name": BENCHMARK_NAME, "code": BENCHMARK_CODE,
-           "source": "missing", "series": []}
-    try:
-        hist = load_index_history(lake, BENCHMARK_CODE)
-        if hist is None or len(hist) == 0 or "close" not in hist.columns:
-            return out
-        h = hist.copy()
-        h["date"] = h["date"].astype(str).str.slice(0, 10)
-        if as_of:
-            h = h.loc[h["date"] <= str(as_of)[:10]]
-        cl = pd.to_numeric(h["close"], errors="coerce")
-        ok = cl.notna() & (cl > 0)
-        if not ok.any():
-            return out
-        h = h.loc[ok, ["date"]].copy()
-        h["close"] = cl[ok].astype(float).round(4)
-        h = h.drop_duplicates("date", keep="last").sort_values("date")
-        out["series"] = [{"date": str(r.date)[:10], "close": float(r.close)}
-                         for r in h.itertuples(index=False)]
-        out["source"] = "index_valuation_history"
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("救市监测中证全指基准读取失败：%s", exc)
-    return out
-
-
 def _series_payload(df) -> list[dict]:
     series: list[dict] = []
     if df is None or len(df) == 0:
@@ -425,7 +391,8 @@ def load_rescue_page_data(as_of: str = "", rules: dict | None = None,
         "table_episodes": table_episodes,
         "notes": notes,
         "notes_error": notes_safe.get("error") or "",
-        "benchmark": _load_benchmark(lake, as_of_s),
+        "benchmark": load_benchmark_history(
+            lake, as_of_s, log_label="救市监测中证全指基准"),
         "cache_rows": int(len(df)),
     }
     _CACHE["key"] = key

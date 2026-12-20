@@ -65,6 +65,13 @@ def _num(series) -> pd.Series:
     return pd.to_numeric(series, errors="coerce")
 
 
+def _fast_num(series) -> pd.Series:
+    """已是数值列时直接复用，避免重复 `pd.to_numeric` 全量转换（口径与 `_num` 一致）。"""
+    if isinstance(series, pd.Series) and pd.api.types.is_numeric_dtype(series):
+        return series
+    return _num(series)
+
+
 def _merge_rules(rules: dict | None) -> dict:
     out = dict(COST_ROUND_RULES)
     if isinstance(rules, dict):
@@ -164,45 +171,73 @@ def prepare_etf_flow_frame(frame, code: str = "", index: str = "") -> pd.DataFra
     ]].reset_index(drop=True)
 
 
+_POOL_DAILY_COLUMNS = [
+    "date", "net_sub_yi", "aum_yi", "n_valid", "n_pos", "n_neg",
+    "n_groups", "n_groups_pos", "n_groups_neg", "n_groups_total", "cum_yi",
+]
+
+
 def pool_daily_flow(etf_df) -> pd.DataFrame:
-    """已规整的 ETF 日表（可多只）→ 全池按日净申赎/规模（不填 0 伪造缺失）。"""
+    """已规整的 ETF 日表（可多只）→ 全池按日净申赎/规模（不填 0 伪造缺失）。
+
+    ★2.59 性能：整表向量化 groupby 聚合（原逐日 Python 循环在 24 只 × 2k 日上约 2s），
+    口径与原逐日循环完全一致（空值不填 0、组数只统计有效方向）。
+    """
     if etf_df is None or len(etf_df) == 0:
-        return pd.DataFrame(columns=[
-            "date", "net_sub_yi", "aum_yi", "n_valid", "n_pos", "n_neg",
-            "n_groups", "n_groups_pos", "n_groups_neg", "n_groups_total", "cum_yi"])
-    df = pd.DataFrame(etf_df).copy()
+        return pd.DataFrame(columns=_POOL_DAILY_COLUMNS)
+    df = pd.DataFrame(etf_df)
     if "date" not in df.columns:
         return pd.DataFrame()
-    df["date"] = df["date"].map(_date_str)
     if "net_sub_yi" not in df.columns or "aum_yi" not in df.columns:
         return pd.DataFrame()
-    rows = []
-    for date, g in df.groupby("date", sort=True):
-        flow = g["net_sub_yi"]
-        valid = flow.notna()
-        aum_vals = g["aum_yi"].dropna() if "aum_yi" in g.columns else pd.Series(dtype=float)
-        if "index" in g.columns:
-            pos_groups = g.loc[valid & (g["net_sub_yi"] > 0), "index"].nunique()
-            neg_groups = g.loc[valid & (g["net_sub_yi"] < 0), "index"].nunique()
-            total_groups = g.loc[valid, "index"].nunique()
-        else:
-            pos_groups = neg_groups = total_groups = 0
-        rows.append({
-            "date": str(date)[:10],
-            "net_sub_yi": float(flow[valid].sum()) if valid.any() else None,
-            "aum_yi": float(aum_vals.sum()) if len(aum_vals) else None,
-            "n_valid": int(valid.sum()),
-            "n_pos": int((flow > 0).sum()),
-            "n_neg": int((flow < 0).sum()),
-            "n_groups": int(pos_groups),
-            "n_groups_pos": int(pos_groups),
-            "n_groups_neg": int(neg_groups),
-            "n_groups_total": int(total_groups),
+    dates = df["date"].map(_date_str)
+    flow = _num(df["net_sub_yi"])
+    aum = _num(df["aum_yi"])
+    valid = flow.notna()
+    pos = flow > 0
+    neg = flow < 0
+    work = pd.DataFrame({
+        "date": dates.to_numpy(),
+        "_flow": flow.to_numpy(),
+        "_aum": aum.to_numpy(),
+        "_valid": valid.to_numpy(dtype=bool),
+        "_pos": pos.to_numpy(dtype=bool),
+        "_neg": neg.to_numpy(dtype=bool),
+    })
+    grouped = work.groupby("date", sort=True)
+    out = pd.DataFrame({
+        "net_sub_yi": grouped["_flow"].sum(min_count=1),
+        "aum_yi": grouped["_aum"].sum(min_count=1),
+        "n_valid": grouped["_valid"].sum().astype(int),
+        "n_pos": grouped["_pos"].sum().astype(int),
+        "n_neg": grouped["_neg"].sum().astype(int),
+    })
+    if "index" in df.columns:
+        idx_df = pd.DataFrame({
+            "date": dates.to_numpy(),
+            "_index": df["index"].to_numpy(),
+            "_valid": valid.to_numpy(dtype=bool),
+            "_pos": pos.to_numpy(dtype=bool),
+            "_neg": neg.to_numpy(dtype=bool),
         })
-    out = pd.DataFrame(rows)
+        total_groups = idx_df.loc[idx_df["_valid"]].groupby("date")["_index"].nunique()
+        pos_groups = idx_df.loc[idx_df["_pos"]].groupby("date")["_index"].nunique()
+        neg_groups = idx_df.loc[idx_df["_neg"]].groupby("date")["_index"].nunique()
+        out["n_groups"] = pos_groups.reindex(out.index).fillna(0).astype(int)
+        out["n_groups_pos"] = out["n_groups"]
+        out["n_groups_neg"] = neg_groups.reindex(out.index).fillna(0).astype(int)
+        out["n_groups_total"] = total_groups.reindex(out.index).fillna(0).astype(int)
+    else:
+        for col in ("n_groups", "n_groups_pos", "n_groups_neg", "n_groups_total"):
+            out[col] = 0
+    out = out.reset_index()
+    out["date"] = out["date"].astype(str).str.slice(0, 10)
+    out = out[_POOL_DAILY_COLUMNS[:-1]]
     if len(out):
         out["cum_yi"] = out["net_sub_yi"].fillna(0.0).cumsum()
-    return out
+    else:
+        out["cum_yi"] = pd.Series(dtype=float)
+    return out[_POOL_DAILY_COLUMNS]
 
 
 def apply_cost_confidence(etf_df, pool_daily=None, rules: dict | None = None) -> pd.DataFrame:
@@ -826,18 +861,26 @@ def apply_round_overrides(rounds, overrides) -> list[dict]:
     return out
 
 
-def _slice_round(sub: pd.DataFrame, start: str, end: str) -> pd.DataFrame:
+def _slice_round(sub: pd.DataFrame, start: str, end: str, *,
+                 dates=None) -> pd.DataFrame:
     if len(sub) == 0 or "date" not in sub.columns:
         return sub.iloc[0:0].copy()
-    dates = sub["date"].astype(str).str.slice(0, 10)
+    if dates is None:
+        dates = sub["date"].astype(str).str.slice(0, 10)
+    else:
+        dates = dates.reindex(sub.index)
     return sub.loc[(dates >= str(start)[:10]) & (dates <= str(end)[:10])].copy()
 
 
-def _latest_metric_map(etf_df: pd.DataFrame, end: str, col: str) -> dict[str, float]:
+def _latest_metric_map(etf_df: pd.DataFrame, end: str, col: str, *,
+                       dates=None) -> dict[str, float]:
     out: dict[str, float] = {}
     if etf_df is None or len(etf_df) == 0 or col not in etf_df.columns:
         return out
-    dates = etf_df["date"].astype(str).str.slice(0, 10)
+    if dates is None:
+        dates = etf_df["date"].astype(str).str.slice(0, 10)
+    else:
+        dates = dates.reindex(etf_df.index)
     sub = etf_df.loc[dates <= str(end)[:10], ["code", "date", col]].copy()
     sub[col] = _num(sub[col])
     sub = sub.dropna(subset=[col])
@@ -872,7 +915,7 @@ def _round_metrics_for_slice(
     valid = sub.loc[sub["net_sub_yi"].notna()].copy()
     if len(valid) == 0:
         return out
-    valid["net_sub_yi"] = _num(valid["net_sub_yi"])
+    valid["net_sub_yi"] = _fast_num(valid["net_sub_yi"])
     total_abs = float(valid["net_sub_yi"].abs().sum())
     out["net_inflow_yi"] = round(float(valid["net_sub_yi"].sum()), 4)
     out["positive_inflow_yi"] = round(float(valid.loc[valid["net_sub_yi"] > 0, "net_sub_yi"].sum()), 4)
@@ -881,7 +924,7 @@ def _round_metrics_for_slice(
     # NAV 口径：net_sub / nav_used 折算份额，现值 = 份额 × 最新 NAV
     if "nav_used" in valid.columns:
         nav_valid = valid.copy()
-        nav_valid["nav_used"] = _num(nav_valid["nav_used"])
+        nav_valid["nav_used"] = _fast_num(nav_valid["nav_used"])
         nav_valid = nav_valid.loc[nav_valid["nav_used"] > 0]
         nav_valid["code"] = nav_valid["code"].astype(str)
         nav_valid = nav_valid.loc[nav_valid["code"].isin(nav_latest)]
@@ -901,7 +944,7 @@ def _round_metrics_for_slice(
     # VWAP 口径：同样用净申赎份额单位法（缺失 vwap 的行不纳入）
     if "vwap" in valid.columns:
         vw_valid = valid.copy()
-        vw_valid["vwap"] = _num(vw_valid["vwap"])
+        vw_valid["vwap"] = _fast_num(vw_valid["vwap"])
         vw_valid = vw_valid.loc[vw_valid["vwap"] > 0]
         vw_valid["code"] = vw_valid["code"].astype(str)
         vw_valid = vw_valid.loc[vw_valid["code"].isin(vwap_latest)]
@@ -928,12 +971,12 @@ def _round_metrics_for_slice(
         w = w.where(w > 0, 0.0)
         total_w = float(w.sum())
         if total_w > 0:
-            cf = _num(valid["conf"]).fillna(0.0)
+            cf = _fast_num(valid["conf"]).fillna(0.0)
             out["conf_score"] = int(max(0, min(100, round(float((cf * w).sum() / total_w) * 100.0))))
-            base = _num(valid["conf_base"]) if "conf_base" in valid.columns else cf
+            base = _fast_num(valid["conf_base"]) if "conf_base" in valid.columns else cf
             gr = valid["conf_group_res"].astype(float) if "conf_group_res" in valid.columns else pd.Series(0.0, index=valid.index)
             pr = valid["conf_pool_res"].astype(float) if "conf_pool_res" in valid.columns else pd.Series(0.0, index=valid.index)
-            qu = _num(valid["conf_quality"]).fillna(1.0) if "conf_quality" in valid.columns else pd.Series(1.0, index=valid.index)
+            qu = _fast_num(valid["conf_quality"]).fillna(1.0) if "conf_quality" in valid.columns else pd.Series(1.0, index=valid.index)
             out["conf_factors"] = {
                 "local": int(max(0, min(100, round(float((base.fillna(0) * w).sum() / total_w) * 100.0)))),
                 "group": int(max(0, min(100, round(float((gr * w).sum() / total_w) * 100.0)))),
@@ -960,16 +1003,20 @@ def _round_metrics_for_slice(
     return out
 
 
-def _round_phase_frames(df, start, end, peak=None):
+def _round_phase_frames(df, start, end, peak=None, *, dates=None):
     """按轮次起止与峰值日切出 [建仓阶段, 出货阶段] 日表；缺 peak 时用区间内累计净流入最高日。"""
-    dates = df["date"].astype(str).str.slice(0, 10)
+    if dates is None:
+        dates = df["date"].astype(str).str.slice(0, 10)
+    else:
+        dates = dates.reindex(df.index)
     s = str(start or "")[:10]
     e = str(end or "")[:10]
-    sub = df.loc[(dates >= s) & (dates <= e)].copy()
+    mask = (dates >= s) & (dates <= e)
+    sub = df.loc[mask].copy()
     p = str(peak or "")[:10]
     if len(sub) == 0:
         return sub, sub, sub, p or e
-    sub_dates = sub["date"].astype(str).str.slice(0, 10)
+    sub_dates = dates.loc[sub.index]
     if not p or p < s or p > e:
         if "net_sub_yi" in sub.columns:
             daily = _num(sub.groupby("date", sort=True)["net_sub_yi"].sum(min_count=1)).fillna(0.0)
@@ -982,7 +1029,8 @@ def _round_phase_frames(df, start, end, peak=None):
 
 
 def _round_evidence_confidence(df: pd.DataFrame, start: str, end: str,
-                               round_rec: dict, summary: dict) -> dict:
+                               round_rec: dict, summary: dict, *,
+                               dates=None) -> dict:
     """轮次级资金证据置信度（v2 四因子，0-100）。
 
     解决旧口径「按日局部证据加权平均」把持续多日的大额吸筹/出货稀释成 50~60 的问题：
@@ -998,7 +1046,8 @@ def _round_evidence_confidence(df: pd.DataFrame, start: str, end: str,
            "label": None, "kind": None, "peak": str(round_rec.get("peak") or "")[:10]}
     if df is None or len(df) == 0:
         return out
-    sub, acc, dist, peak = _round_phase_frames(df, start, end, round_rec.get("peak"))
+    sub, acc, dist, peak = _round_phase_frames(df, start, end,
+                                               round_rec.get("peak"), dates=dates)
     out["peak"] = peak
     if len(sub) == 0:
         return out
@@ -1055,14 +1104,14 @@ def _round_evidence_confidence(df: pd.DataFrame, start: str, end: str,
     # 4) 证据质量 = 有效证据覆盖 + 数据覆盖
     phase_rows = sub.iloc[0:0]
     if "net_sub_yi" in sub.columns:
-        acc_pos = acc.loc[_num(acc["net_sub_yi"]) > 0] if len(acc) else acc
-        dist_neg = dist.loc[_num(dist["net_sub_yi"]) < 0] if len(dist) else dist
+        acc_pos = acc.loc[_fast_num(acc["net_sub_yi"]) > 0] if len(acc) else acc
+        dist_neg = dist.loc[_fast_num(dist["net_sub_yi"]) < 0] if len(dist) else dist
         phase_rows = pd.concat([acc_pos, dist_neg], ignore_index=False)
     wide_min = float(COST_CONFIDENCE_RULES["wide_conf_min"])
     ev_score = 100.0 if "conf" not in df.columns else 50.0
     if len(phase_rows) and "conf" in phase_rows.columns:
-        w = _num(phase_rows["net_sub_yi"]).abs().fillna(0.0)
-        cf = _num(phase_rows["conf"]).fillna(0.0)
+        w = _fast_num(phase_rows["net_sub_yi"]).abs().fillna(0.0)
+        cf = _fast_num(phase_rows["conf"]).fillna(0.0)
         tot_w = float(w.sum())
         if tot_w > 0:
             ev_score = 100.0 * float((w * (cf >= wide_min).astype(float)).sum() / tot_w)
@@ -1086,7 +1135,7 @@ def _round_evidence_confidence(df: pd.DataFrame, start: str, end: str,
 
     # label/kind：按阶段方向资金金额加权的每日标签
     if len(phase_rows) and "conf_label" in phase_rows.columns:
-        w = _num(phase_rows["net_sub_yi"]).abs().fillna(0.0)
+        w = _fast_num(phase_rows["net_sub_yi"]).abs().fillna(0.0)
         lbl = phase_rows["conf_label"].fillna("低置信").astype(str)
         by_lbl = w.groupby(lbl).sum()
         by_lbl = by_lbl[by_lbl > 0]
@@ -1117,6 +1166,7 @@ def compute_round_cost(etf_df, round_rec: dict, *, as_of: str | None = None) -> 
     if "date" not in df.columns:
         return {"ok": False, "error": "缺少 date 列", "groups": [], "etfs": []}
     df["date"] = df["date"].map(_date_str)
+    date_vec = df["date"]
     start = str(round_rec.get("start") or "")[:10]
     completed = bool(round_rec.get("completed"))
     end_raw = str(round_rec.get("end") or "")[:10]
@@ -1129,12 +1179,12 @@ def compute_round_cost(etf_df, round_rec: dict, *, as_of: str | None = None) -> 
         end = min(as_of or max_date, max_date)
     if not start or not end:
         return {"ok": False, "error": "轮次起止为空", "groups": [], "etfs": []}
-    sub = _slice_round(df, start, end)
+    sub = _slice_round(df, start, end, dates=date_vec)
     if len(sub) == 0:
         return {"ok": False, "error": "轮次区间无数据", "start": start, "end": end,
                 "groups": [], "etfs": []}
-    nav_latest = _latest_metric_map(df, end, "nav_used")
-    vwap_latest = _latest_metric_map(df, end, "vwap")
+    nav_latest = _latest_metric_map(df, end, "nav_used", dates=date_vec)
+    vwap_latest = _latest_metric_map(df, end, "vwap", dates=date_vec)
     summary = _round_metrics_for_slice(
         sub, df, end, nav_latest=nav_latest, vwap_latest=vwap_latest)
     summary.update({
@@ -1144,7 +1194,8 @@ def compute_round_cost(etf_df, round_rec: dict, *, as_of: str | None = None) -> 
         "index": int(round_rec.get("index") or 0),
         "peak": str(round_rec.get("peak") or ""),
     })
-    round_conf = _round_evidence_confidence(df, start, end, round_rec, summary)
+    round_conf = _round_evidence_confidence(df, start, end, round_rec, summary,
+                                            dates=date_vec)
     if round_conf.get("peak") and not summary.get("peak"):
         summary["peak"] = round_conf["peak"]
     if round_conf.get("score") is not None:
@@ -1161,10 +1212,12 @@ def compute_round_cost(etf_df, round_rec: dict, *, as_of: str | None = None) -> 
     groups = []
     etfs = []
     group_keys = []
+    sub_index = None
     if "index" in sub.columns:
+        sub_index = sub["index"].astype(str)
         group_keys = sorted({str(x or "") for x in sub["index"].dropna().tolist()})
     for g in group_keys:
-        gsub = sub.loc[sub["index"].astype(str) == g]
+        gsub = sub.loc[sub_index == g]
         gmet = _round_metrics_for_slice(
             gsub, df, end, nav_latest=nav_latest, vwap_latest=vwap_latest)
         active_codes = sorted({
@@ -1179,9 +1232,10 @@ def compute_round_cost(etf_df, round_rec: dict, *, as_of: str | None = None) -> 
             "member_codes": sorted(total_codes),
         })
         groups.append(gmet)
-    if "code" in sub.columns:
+    sub_code = sub["code"].astype(str) if "code" in sub.columns else None
+    if sub_code is not None:
         for code in sorted({str(x) for x in sub["code"].dropna().unique()}):
-            csub = sub.loc[sub["code"].astype(str) == code]
+            csub = sub.loc[sub_code == code]
             cmet = _round_metrics_for_slice(
                 csub, df, end, nav_latest=nav_latest, vwap_latest=vwap_latest)
             pos = csub.loc[csub["net_sub_yi"] > 0] if "net_sub_yi" in csub.columns else csub.iloc[0:0]
@@ -1323,6 +1377,13 @@ def compute_exit_behavior(completed_rounds, etf_df) -> dict:
         }
     df = pd.DataFrame(etf_df).copy()
     df["date"] = df["date"].map(_date_str)
+    work_cols = ["date"] + [c for c in ("code", "net_sub_yi", "nav_used", "vwap")
+                            if c in df.columns]
+    work = df[work_cols].copy()
+    for col in ("net_sub_yi", "nav_used", "vwap"):
+        if col in work.columns:
+            work[col] = _fast_num(work[col])
+    date_vec = work["date"]
     per_round = []
     ret_nav_vals: list[float] = []
     ret_vwap_vals: list[float] = []
@@ -1332,15 +1393,16 @@ def compute_exit_behavior(completed_rounds, etf_df) -> dict:
             continue
         start = str(rec.get("start") or "")[:10]
         end = str(rec.get("end") or "")[:10]
-        _sub, acc, dist, peak = _round_phase_frames(df, start, end, rec.get("peak"))
+        _sub, acc, dist, peak = _round_phase_frames(
+            work, start, end, rec.get("peak"), dates=date_vec)
         round_nav = []
         round_vwap = []
-        if "net_sub_yi" in df.columns and len(acc) and len(dist) and "code" in df.columns:
-            for code in sorted(set(acc["code"].astype(str)) & set(dist["code"].astype(str))):
-                a = acc.loc[acc["code"].astype(str) == code].copy()
-                d = dist.loc[dist["code"].astype(str) == code].copy()
-                a["net_sub_yi"] = _num(a["net_sub_yi"])
-                d["net_sub_yi"] = _num(d["net_sub_yi"])
+        if "net_sub_yi" in work.columns and len(acc) and len(dist) and "code" in work.columns:
+            acc_by_code = {c: g for c, g in acc.groupby(acc["code"].astype(str), sort=False)}
+            dist_by_code = {c: g for c, g in dist.groupby(dist["code"].astype(str), sort=False)}
+            for code in sorted(set(acc_by_code) & set(dist_by_code)):
+                a = acc_by_code[code]
+                d = dist_by_code[code]
                 pos = a.loc[a["net_sub_yi"] > 0]
                 neg = d.loc[d["net_sub_yi"] < 0]
                 if len(pos) == 0 or len(neg) == 0:
@@ -1351,9 +1413,9 @@ def compute_exit_behavior(completed_rounds, etf_df) -> dict:
                 if weight <= 0:
                     continue
                 en = ex = ev = xv = None
-                if "nav_used" in df.columns:
-                    pn = _num(pos["nav_used"])
-                    xn = _num(neg["nav_used"])
+                if "nav_used" in work.columns:
+                    pn = pos["nav_used"]
+                    xn = neg["nav_used"]
                     okp = pn.notna() & (pn > 0)
                     okx = xn.notna() & (xn > 0)
                     if okp.any() and okx.any() and float(pos.loc[okp, "net_sub_yi"].sum()) > 0 \
@@ -1362,9 +1424,9 @@ def compute_exit_behavior(completed_rounds, etf_df) -> dict:
                         ex = _weighted_avg(xn[okx], -neg.loc[okx, "net_sub_yi"])
                 if en and ex and en > 0 and ex > 0:
                     round_nav.append((ex / en - 1.0, weight))
-                if "vwap" in df.columns:
-                    pv = _num(pos["vwap"])
-                    xv_s = _num(neg["vwap"])
+                if "vwap" in work.columns:
+                    pv = pos["vwap"]
+                    xv_s = neg["vwap"]
                     okp = pv.notna() & (pv > 0)
                     okx = xv_s.notna() & (xv_s > 0)
                     if okp.any() and okx.any() and float(pos.loc[okp, "net_sub_yi"].sum()) > 0 \

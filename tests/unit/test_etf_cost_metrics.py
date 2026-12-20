@@ -342,5 +342,89 @@ class EtfCostMetricsTest(unittest.TestCase):
         self.assertEqual(beh["per_round"][0]["peak"], dates[3])
 
 
+def _reference_pool_daily_flow(etf_df) -> pd.DataFrame:
+    """旧版逐日循环实现（行为刻画基准，仅测试用；不得在业务代码里调用）。"""
+    if etf_df is None or len(etf_df) == 0:
+        return pd.DataFrame(columns=[
+            "date", "net_sub_yi", "aum_yi", "n_valid", "n_pos", "n_neg",
+            "n_groups", "n_groups_pos", "n_groups_neg", "n_groups_total", "cum_yi"])
+    df = pd.DataFrame(etf_df).copy()
+    if "date" not in df.columns:
+        return pd.DataFrame()
+    df["date"] = df["date"].map(lambda v: str(v or "").strip().replace("/", "-")[:10])
+    if "net_sub_yi" not in df.columns or "aum_yi" not in df.columns:
+        return pd.DataFrame()
+    rows = []
+    for date, g in df.groupby("date", sort=True):
+        flow = pd.to_numeric(g["net_sub_yi"], errors="coerce")
+        valid = flow.notna()
+        aum_vals = pd.to_numeric(g["aum_yi"], errors="coerce").dropna()
+        if "index" in g.columns:
+            pos_groups = g.loc[valid & (flow > 0), "index"].nunique()
+            neg_groups = g.loc[valid & (flow < 0), "index"].nunique()
+            total_groups = g.loc[valid, "index"].nunique()
+        else:
+            pos_groups = neg_groups = total_groups = 0
+        rows.append({
+            "date": str(date)[:10],
+            "net_sub_yi": float(flow[valid].sum()) if valid.any() else None,
+            "aum_yi": float(aum_vals.sum()) if len(aum_vals) else None,
+            "n_valid": int(valid.sum()),
+            "n_pos": int((flow > 0).sum()),
+            "n_neg": int((flow < 0).sum()),
+            "n_groups": int(pos_groups),
+            "n_groups_pos": int(pos_groups),
+            "n_groups_neg": int(neg_groups),
+            "n_groups_total": int(total_groups),
+        })
+    out = pd.DataFrame(rows)
+    if len(out):
+        out["cum_yi"] = out["net_sub_yi"].fillna(0.0).cumsum()
+    return out
+
+
+class PoolDailyFlowEquivalenceTest(unittest.TestCase):
+    """★2.59：pool_daily_flow 向量化后与原逐日循环口径逐字段一致。"""
+
+    def test_equals_reference_on_edge_cases(self):
+        dates = _dates(4)
+        frame = pd.DataFrame([
+            {"date": dates[0], "code": "A", "index": "沪深300", "net_sub_yi": 2.0, "aum_yi": 100.0},
+            {"date": dates[0], "code": "B", "index": "中证500", "net_sub_yi": -1.0, "aum_yi": 50.0},
+            {"date": dates[0], "code": "C", "index": "沪深300", "net_sub_yi": 0.0, "aum_yi": None},
+            {"date": dates[1], "code": "A", "index": "沪深300", "net_sub_yi": None, "aum_yi": 100.0},
+            {"date": dates[1], "code": "B", "index": None, "net_sub_yi": None, "aum_yi": None},
+            {"date": dates[2], "code": "A", "index": "沪深300", "net_sub_yi": -3.5, "aum_yi": 80.0},
+            {"date": dates[2], "code": "B", "index": "中证500", "net_sub_yi": -0.5, "aum_yi": 55.0},
+            {"date": dates[2], "code": "C", "index": "沪深300", "net_sub_yi": 4.5, "aum_yi": 20.0},
+            {"date": dates[3], "code": "A", "index": "沪深300", "net_sub_yi": 0.0, "aum_yi": 0.0},
+        ])
+        exp = _reference_pool_daily_flow(frame)
+        got = pool_daily_flow(frame)
+        pd.testing.assert_frame_equal(got.reset_index(drop=True),
+                                      exp.reset_index(drop=True),
+                                      check_dtype=False, rtol=1e-9, atol=1e-12)
+        self.assertEqual(list(got.columns), list(exp.columns))
+        # 非标准日期写法（斜杠/带时间）同样规整
+        alt = frame.copy()
+        alt["date"] = alt["date"] + " 00:00:00"
+        alt2 = alt.copy()
+        alt2["date"] = alt2["date"].str.replace("-", "/")
+        pd.testing.assert_frame_equal(
+            pool_daily_flow(alt).reset_index(drop=True),
+            pool_daily_flow(alt2).reset_index(drop=True), check_dtype=False)
+        # 无 index 列：组数口径为 0
+        no_idx = frame.drop(columns=["index"])
+        pd.testing.assert_frame_equal(
+            pool_daily_flow(no_idx).reset_index(drop=True),
+            _reference_pool_daily_flow(no_idx).reset_index(drop=True),
+            check_dtype=False, rtol=1e-9, atol=1e-12)
+        self.assertTrue((pool_daily_flow(no_idx)[
+            ["n_groups", "n_groups_pos", "n_groups_neg", "n_groups_total"]] == 0).all().all())
+        # 空/缺列安全
+        self.assertTrue(pool_daily_flow(None).empty)
+        self.assertTrue(pool_daily_flow(frame.drop(columns=["aum_yi"])).empty)
+
+
 if __name__ == "__main__":
     unittest.main()

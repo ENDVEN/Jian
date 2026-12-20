@@ -26,15 +26,13 @@ from core.etf_flow_state import EtfFlowFilterState
 from core.index_valuation import BAND_LABELS
 from core.index_valuation_detail import band_stats, percentile_rank
 from core.preferences import preferences
-from data.etf_flow_cost_service import (load_cost_page_data,
-                                        reset_round_boundaries,
-                                        save_round_boundary_override,
-                                        save_round_partition)
+from data.etf_flow_cost_service import (reset_round_boundaries,
+                                       save_round_boundary_override,
+                                       save_round_partition)
 from data.etf_flow_service import history_coverage, load_pool_overview_and_meta
 from data.etf_flow_store import load_pool, load_trend_groups
 from data.market_db import get_lake
-from data.rescue_monitor_service import (BENCHMARK_NAME, invalidate_rescue_cache,
-                                         load_rescue_page_data)
+from data.rescue_monitor_service import BENCHMARK_NAME, invalidate_rescue_cache
 from ui.dialogs.etf_flow_backfill import BackfillDialog
 from ui.dialogs.etf_flow_history import HistoryDateDialog
 from ui.dialogs.etf_flow_pool import PoolEditDialog
@@ -57,8 +55,9 @@ from ui.widgets.etf_rescue_parts import (RescueChart, RescueEpisodeTable,
                                          RescueHeroCard, RescueNotesPanel)
 from ui.widgets.index_detail_parts import LegendStrip
 from ui.widgets.index_val_parts import band_color
-from ui.workers import (EtfFlowBackfillWorker, EtfFlowRangeBackfillWorker,
-                        EtfFlowRefreshWorker, RescueRefreshWorker)
+from ui.workers import (CostPageLoadWorker, EtfFlowBackfillWorker,
+                        EtfFlowRangeBackfillWorker, EtfFlowRefreshWorker,
+                        RescuePageLoadWorker, RescueRefreshWorker)
 
 __all__ = ["EtfFlowView", "UI_PREFS_KEY"]
 
@@ -169,6 +168,17 @@ class EtfFlowView(QWidget):
         self._rescue_episodes_on = True
         self._rescue_range = "5y"
         self._rescue_worker: RescueRefreshWorker | None = None
+        # ★2.59 阶段 B：成本/救市首屏与切轮在后台线程计算，不阻塞 GUI
+        self._cost_worker: CostPageLoadWorker | None = None
+        self._cost_loading = False
+        self._cost_req_token = 0
+        self._cost_active_token = 0
+        self._cost_pending: tuple | None = None
+        self._rescue_load_worker: RescuePageLoadWorker | None = None
+        self._rescue_loading = False
+        self._rescue_req_token = 0
+        self._rescue_active_token = 0
+        self._rescue_pending = False
         self._rescue_auto_date = ""
         self._last_refresh_sig = None
         self._base_meta = f"规则 {DEFAULT_RULE_VERSION} · 0–100 · 七态 · 推测标签"
@@ -764,6 +774,12 @@ class EtfFlowView(QWidget):
         lay.setContentsMargins(2, 2, 4, 4)
         lay.setSpacing(10)
 
+        self.lbl_cost_loading = QLabel("正在后台计算成本跟踪数据…")
+        self.lbl_cost_loading.setObjectName("EtfNote")
+        self.lbl_cost_loading.setWordWrap(True)
+        self.lbl_cost_loading.setVisible(False)
+        lay.addWidget(self.lbl_cost_loading)
+
         # ---- 轮次条 ----
         round_card = QFrame()
         round_card.setObjectName("EtfCostRoundCard")
@@ -1038,6 +1054,12 @@ class EtfFlowView(QWidget):
         lay.setContentsMargins(2, 2, 4, 4)
         lay.setSpacing(10)
 
+        self.lbl_rescue_loading = QLabel("正在后台加载救市监测数据…")
+        self.lbl_rescue_loading.setObjectName("EtfNote")
+        self.lbl_rescue_loading.setWordWrap(True)
+        self.lbl_rescue_loading.setVisible(False)
+        lay.addWidget(self.lbl_rescue_loading)
+
         # ---- Hero ----
         self.rescue_hero = RescueHeroCard()
         lay.addWidget(self.rescue_hero)
@@ -1205,24 +1227,94 @@ class EtfFlowView(QWidget):
         idx = self._tab_index.get("rescue")
         return idx is not None and self.tabs.currentIndex() == idx
 
+    def _is_cost_active(self) -> bool:
+        idx = self._tab_index.get("cost")
+        return idx is not None and self.tabs.currentIndex() == idx
+
     def _load_rescue_data(self, force: bool = False) -> None:
+        """★2.59 阶段 B：救市本地数据在后台 Worker 计算，GUI 线程只做轻量加载态。
+
+        - 首次进入显示「正在后台加载救市监测数据…」，完成后回主线程渲染；
+        - 已有缓存时保留当前画面，不闪白；
+        - 期间再次请求记 pending，旧结果按请求令牌丢弃后再算最新一次。
+        """
         if not force and self._rescue_loaded:
             self._render_rescue()
             return
-        active = self._is_rescue_active()
-        if active:
+        if not force and self._rescue_loading:
+            if self._is_rescue_active():
+                self._set_tabs_meta("正在加载救市监测…")
+            return
+        self._rescue_req_token += 1
+        token = self._rescue_req_token
+        if self._rescue_load_worker is not None and self._rescue_load_worker.isRunning():
+            self._rescue_pending = True
+            if self._is_rescue_active():
+                self._set_tabs_meta("正在加载救市监测…")
+            return
+        self._start_rescue_load_worker(token)
+
+    def _start_rescue_load_worker(self, token: int) -> None:
+        self._rescue_active_token = int(token)
+        self._rescue_loading = True
+        if self._is_rescue_active():
             self._set_tabs_meta("正在加载救市监测…")
-        try:
-            data = load_rescue_page_data(as_of=self._as_of_date or "")
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("救市监测加载失败：%s", exc)
-            data = {"ok": False, "reason": str(exc), "series": [], "episodes": [],
-                    "table_episodes": [], "notes": [], "notes_error": "",
-                    "summary": {}, "benchmark": {}, "pool": {"count": 0}}
+        if hasattr(self, "lbl_rescue_loading"):
+            self.lbl_rescue_loading.setVisible(not self._rescue_loaded)
+        worker = RescuePageLoadWorker(as_of=self._as_of_date or "", parent=self)
+        self._rescue_load_worker = worker
+        worker.finished.connect(self._on_rescue_load_finished)
+        worker.failed.connect(self._on_rescue_load_failed)
+        worker.start()
+
+    def _finish_rescue_load_worker(self) -> None:
+        worker = self._rescue_load_worker
+        self._rescue_load_worker = None
+        if worker is not None:
+            try:
+                worker.deleteLater()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _after_stale_rescue_worker(self) -> None:
+        self._rescue_loading = False
+        pending = self._rescue_pending
+        self._rescue_pending = False
+        if pending:
+            self._start_rescue_load_worker(self._rescue_req_token)
+            return
+        if hasattr(self, "lbl_rescue_loading"):
+            self.lbl_rescue_loading.setVisible(False)
+        if self._is_rescue_active() and not self._rescue_loaded:
+            self._load_rescue_data(force=True)
+
+    def _on_rescue_load_finished(self, data) -> None:
+        self._finish_rescue_load_worker()
+        if self._rescue_active_token != self._rescue_req_token:
+            self._after_stale_rescue_worker()
+            return
+        self._rescue_loading = False
+        self._apply_rescue_page_data(data)
+
+    def _on_rescue_load_failed(self, reason: str) -> None:
+        self._finish_rescue_load_worker()
+        if self._rescue_active_token != self._rescue_req_token:
+            self._after_stale_rescue_worker()
+            return
+        logger.warning("救市监测后台加载失败：%s", reason)
+        self._rescue_loading = False
+        self._apply_rescue_page_data({
+            "ok": False, "reason": str(reason), "series": [], "episodes": [],
+            "table_episodes": [], "notes": [], "notes_error": "",
+            "summary": {}, "benchmark": {}, "pool": {"count": 0}})
+
+    def _apply_rescue_page_data(self, data) -> None:
+        if hasattr(self, "lbl_rescue_loading"):
+            self.lbl_rescue_loading.setVisible(False)
         self._rescue_data = dict(data or {})
         self._rescue_loaded = True
         self._render_rescue()
-        if active:
+        if self._is_rescue_active():
             if self._rescue_data.get("ok"):
                 date = self._rescue_data.get("data_date") or "—"
                 self._set_tabs_meta(f"救市监测 · 截至 {date} · 只读")
@@ -1516,6 +1608,40 @@ class EtfFlowView(QWidget):
         if self._rescue_worker is not None and self._rescue_worker.isRunning():
             self._rescue_worker.wait(3000)
 
+    def _invalidate_cost_requests(self) -> None:
+        """作废在途/排队的成本加载请求（数据或回看日期变化时调用）。"""
+        self._cost_req_token += 1
+        self._cost_pending = None
+
+    def _invalidate_rescue_requests(self) -> None:
+        """作废在途/排队的救市加载请求。"""
+        self._rescue_req_token += 1
+        self._rescue_pending = False
+
+    def cancel_page_loads(self, wait: bool = True) -> None:
+        """关闭/退出时停止成本/救市后台加载线程（等待结束避免 QThread 析构崩溃）。"""
+        self._cost_req_token += 1
+        self._rescue_req_token += 1
+        self._cost_pending = None
+        self._rescue_pending = False
+        for attr in ("_cost_worker", "_rescue_load_worker"):
+            w = getattr(self, attr, None)
+            if w is not None:
+                try:
+                    w.finished.disconnect()
+                    w.failed.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+                if w.isRunning() and wait:
+                    w.wait(6000)
+                try:
+                    w.deleteLater()
+                except Exception:  # noqa: BLE001
+                    pass
+                setattr(self, attr, None)
+        self._cost_loading = False
+        self._rescue_loading = False
+
     def _on_tab_changed(self, idx: int) -> None:
         cost_idx = self._tab_index.get("cost")
         is_cost = cost_idx is not None and idx == cost_idx
@@ -1543,26 +1669,102 @@ class EtfFlowView(QWidget):
             self._load_cost_data()
 
     def _load_cost_data(self, round_index: int | None = None, force: bool = False) -> None:
-        if not force and self._cost_loaded and round_index is None:
-            self._render_cost()
-            return
-        self._set_tabs_meta("正在计算成本跟踪…")
+        """★2.59 阶段 B：成本页首屏/切轮在后台 Worker 计算，不再同步阻塞 GUI 线程。
+
+        - 首次进入显示轻量加载态；完成后回主线程渲染（结果仍缓存于服务层）；
+        - 滑块/按钮快速切轮时只保留最新请求（旧结果按请求令牌丢弃）；
+        - 已有数据时保留旧画面直到新结果返回，避免闪白。
+        """
+        if round_index is None and not force:
+            if self._cost_loaded:
+                self._render_cost()
+                return
+            if self._cost_loading:
+                if self._is_cost_active():
+                    self._set_tabs_meta("正在后台计算成本跟踪…")
+                return
         want = round_index if round_index is not None else self._cost_selected_round
-        try:
-            data = load_cost_page_data(pool=self._pool or None,
-                                       as_of_date=self._as_of_date,
-                                       round_index=want)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("成本跟踪加载失败：%s", exc)
-            data = {"ok": False, "reason": str(exc), "rounds": [], "cost": {},
-                    "exit_behavior": {}, "exit_position": {}}
+        self._cost_req_token += 1
+        token = self._cost_req_token
+        if self._cost_worker is not None and self._cost_worker.isRunning():
+            self._cost_pending = (want, token)
+            if self._is_cost_active():
+                self._set_tabs_meta("正在后台计算成本跟踪…")
+            return
+        self._start_cost_load_worker(want, token)
+
+    def _start_cost_load_worker(self, round_index, token: int) -> None:
+        self._cost_active_token = int(token)
+        self._cost_loading = True
+        if self._is_cost_active():
+            self._set_tabs_meta("正在切换轮次…" if self._cost_loaded
+                                else "正在后台计算成本跟踪…")
+        if hasattr(self, "lbl_cost_loading"):
+            self.lbl_cost_loading.setVisible(not self._cost_loaded)
+        if hasattr(self, "btn_cost_adjust"):
+            self.btn_cost_adjust.setEnabled(False)
+        worker = CostPageLoadWorker(pool=self._pool or None,
+                                    as_of_date=self._as_of_date,
+                                    round_index=round_index, parent=self)
+        self._cost_worker = worker
+        worker.finished.connect(self._on_cost_load_finished)
+        worker.failed.connect(self._on_cost_load_failed)
+        worker.start()
+
+    def _finish_cost_load_worker(self) -> None:
+        worker = self._cost_worker
+        self._cost_worker = None
+        if worker is not None:
+            try:
+                worker.deleteLater()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _after_stale_cost_worker(self) -> None:
+        self._cost_loading = False
+        pending = self._cost_pending
+        self._cost_pending = None
+        if pending is not None:
+            want, token = pending
+            self._start_cost_load_worker(want, token)
+            return
+        if hasattr(self, "lbl_cost_loading"):
+            self.lbl_cost_loading.setVisible(False)
+        if self._is_cost_active() and not self._cost_loaded:
+            self._load_cost_data(round_index=self._cost_selected_round, force=True)
+
+    def _on_cost_load_finished(self, data) -> None:
+        self._finish_cost_load_worker()
+        if self._cost_active_token != self._cost_req_token:
+            self._after_stale_cost_worker()
+            return
+        self._cost_loading = False
+        self._apply_cost_page_data(data)
+
+    def _on_cost_load_failed(self, reason: str) -> None:
+        self._finish_cost_load_worker()
+        if self._cost_active_token != self._cost_req_token:
+            self._after_stale_cost_worker()
+            return
+        logger.warning("成本跟踪后台加载失败：%s", reason)
+        self._cost_loading = False
+        self._apply_cost_page_data({"ok": False, "reason": str(reason), "rounds": [],
+                                    "cost": {}, "exit_behavior": {},
+                                    "exit_position": {}})
+
+    def _apply_cost_page_data(self, data) -> None:
+        if hasattr(self, "lbl_cost_loading"):
+            self.lbl_cost_loading.setVisible(False)
         self._cost_data = dict(data or {})
         self._cost_loaded = True
+        if self._is_cost_active():
+            if self._cost_data.get("ok"):
+                self._set_tabs_meta(
+                    f"成本跟踪 · {self._cost_data.get('rule_version') or '—'} · 只读")
+            else:
+                self._set_tabs_meta("成本跟踪 · 暂无数据")
         if self._cost_data.get("ok"):
             self._cost_selected_round = int(self._cost_data.get("selected_index") or 0)
-            self._set_tabs_meta(f"成本跟踪 · {self._cost_data.get('rule_version') or '—'} · 只读")
-        else:
-            self._set_tabs_meta("成本跟踪 · 暂无数据")
         self._render_cost()
 
     def _on_cost_round_selected(self, round_index: int) -> None:
@@ -2030,7 +2232,8 @@ class EtfFlowView(QWidget):
             except Exception:  # noqa: BLE001
                 pool = []
         sig: list[float] = []
-        for fn in ("etf_flow_pool.json", "etf_flow_sources.json", "etf_flow_quotes.json"):
+        for fn in ("etf_flow_pool.json", "etf_flow_sources.json", "etf_flow_quotes.json",
+                   "etf_flow_round_overrides.json", "etf_flow_trend_groups.json"):
             try:
                 sig.append(float(os.path.getmtime(os.path.join(settings.USER_DATA_DIR, fn))))
             except OSError:
@@ -2108,10 +2311,20 @@ class EtfFlowView(QWidget):
             self._last_refresh_sig = self._data_refresh_signature()
         except Exception:  # noqa: BLE001
             self._last_refresh_sig = None
+        # ★2.59：刷新只重算当前页签；非当前的成本/救市页签标记失效，切过去再懒加载，
+        # 避免在概览页刷新时同步重算两份重数据（行为结果不变，仅延后计算时机）。
+        cost_active = self._is_cost_active()
+        rescue_active = self._is_rescue_active()
+        if self._cost_loaded and not cost_active:
+            self._cost_loaded = False
+            self._invalidate_cost_requests()
+        if self._rescue_loaded and not rescue_active:
+            self._rescue_loaded = False
+            self._invalidate_rescue_requests()
         self._render()
-        if self._cost_loaded:
+        if cost_active and (self._cost_loaded or self._cost_loading):
             self._load_cost_data(round_index=self._cost_selected_round, force=True)
-        if self._rescue_loaded:
+        if rescue_active and (self._rescue_loaded or self._rescue_loading):
             self._load_rescue_data(force=True)
         _cost = time.perf_counter() - _t0
         if _cost > 0.15:                      # 卡顿可观测：日志里直接看到每次刷新的真实耗时
@@ -2936,6 +3149,7 @@ class EtfFlowView(QWidget):
         self.cancel_backfill()
         self.cancel_range_backfill(True)
         self.cancel_rescue_refresh()
+        self.cancel_page_loads(True)
         super().closeEvent(event)
 
     def shutdown(self) -> None:
@@ -2943,3 +3157,4 @@ class EtfFlowView(QWidget):
         self.cancel_backfill()
         self.cancel_range_backfill(True)
         self.cancel_rescue_refresh()
+        self.cancel_page_loads(True)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -26,6 +27,18 @@ import ui.workers_etf_flow as worker_mod
 from ui.workers_etf_flow import RescueRefreshWorker
 
 app = QApplication.instance() or QApplication([])
+
+
+def _wait_until(pred, timeout: float = 8.0) -> bool:
+    """等待后台 Worker 结果回主线程（处理事件循环，带超时）。"""
+    end = time.perf_counter() + timeout
+    while not pred():
+        app.processEvents()
+        if time.perf_counter() >= end:
+            break
+        time.sleep(0.005)
+    app.processEvents()
+    return bool(pred())
 
 
 def _seed_rescue_data() -> tuple[str, str]:
@@ -103,6 +116,8 @@ class RescueUITest(unittest.TestCase):
         view = EtfFlowView(None)
         view.resize(1360, 1100)
         view._goto_tab("rescue")
+        self.assertTrue(_wait_until(
+            lambda: view._rescue_loaded and not view._rescue_loading))
         app.processEvents()
         return view
 
@@ -210,6 +225,7 @@ class RescueUITest(unittest.TestCase):
             pool[1]["enabled"] = False
             save_pool(pool)
             view._load_rescue_data(force=True)
+            self.assertTrue(_wait_until(lambda: not view._rescue_loading))
             app.processEvents()
             self.assertEqual(view._rescue_data["pool"]["count"], 1)
             row2 = view.rescue_table.rows_data()[0]
@@ -226,6 +242,7 @@ class RescueUITest(unittest.TestCase):
             self.assertIsNotNone(n1)
             self.assertIsNotNone(n2)
             view._on_rescue_notes_changed()
+            self.assertTrue(_wait_until(lambda: not view._rescue_loading))
             app.processEvents()
             self.assertEqual(view.rescue_notes_panel.list.count(), 2)
             self.assertFalse(view.rescue_notes_panel.list.isHidden())
@@ -240,6 +257,7 @@ class RescueUITest(unittest.TestCase):
             with open(notes_path(), "w", encoding="utf-8") as fh:
                 fh.write("{{{not json")
             view._load_rescue_data(force=True)
+            self.assertTrue(_wait_until(lambda: not view._rescue_loading))
             app.processEvents()
             self.assertTrue(view._rescue_data.get("ok"))
             self.assertEqual(view._rescue_data.get("notes"), [])
