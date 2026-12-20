@@ -232,6 +232,57 @@ class TestSelfCalcMaintenance(unittest.TestCase):
         self.assertEqual(self.stock.recorded, [])
         self.assertEqual(self.self_svc.calls, [])
 
+    def test_auto_targets_include_existing_self_history_codes(self):
+        """★2.61 D3 自算扩面：自动维护纳入本地已有自算历史的指数；显式 codes 不扩面。"""
+        from data.index_valuation_self import ZONE_INDEX_VALUATION_SELF
+        self.lake.save_data(ZONE_INDEX_VALUATION_SELF, "930632.CSI", pd.DataFrame(
+            [{"date": "2026-12-17", "pe": 14.0}]))
+        svc = self._svc()
+        groups = svc.target_groups()
+        self.assertIn("930632.CSI", groups["pilot_codes"])
+        self.assertIn("000811.CSI", groups["pilot_codes"])
+        explicit = svc.target_groups(codes=["TEST.CSI"])
+        self.assertEqual(explicit["pilot_codes"], ["TEST.CSI"])
+
+    def test_all_network_steps_failing_still_records_local_history(self):
+        """★2.61 D3：所有联网补数步骤异常时仍记录个股/试点本地自算历史与元数据。"""
+        class _BadDetail(_FakeDetail):
+            def fetch_constituents(self, code):
+                raise RuntimeError("reference site down")
+
+        class _BadSync(_FakeSync):
+            def refresh_fin_report(self, q):
+                raise RuntimeError("eastmoney down")
+
+            def refresh_one(self, symbol, zone="", min_date="", **kwargs):
+                raise RuntimeError("sina down")
+
+        class _BadDividend(_FakeDividend):
+            def refresh_symbols(self, symbols, **kwargs):
+                raise RuntimeError("cninfo down")
+
+        self.stock._reports = []
+        self.stock._last = {"600519": ("", None), "000001": ("", None)}
+        svc = self._svc(detail_service=_BadDetail(status={
+            "TEST.CSI": {"exists": False, "needs": True}}),
+            sync=_BadSync(), dividend_service=_BadDividend())
+        summary = svc.run(codes=["TEST.CSI"], fetch_constituents=True,
+                          fetch_reports=True, fetch_raw=True,
+                          refresh_dividends=True, record_stock_history=True,
+                          record_pilot=True)
+        self.assertTrue(summary["ok"])
+        for key in ("constituents", "fin_reports", "dividends", "raw_daily"):
+            step = summary["steps"][key]
+            failed = ("error" in step or bool(step.get("errors"))
+                      or int(step.get("failed") or 0) > 0
+                      or any(not r.get("ok") for r in (step.get("results") or [])))
+            self.assertTrue(failed, f"{key} 应记录失败但被吞掉: {step}")
+        self.assertEqual(len(self.stock.recorded), 1)
+        self.assertEqual(sorted(self.stock.recorded[-1][0]), ["000001", "600519"])
+        self.assertEqual(len(self.self_svc.calls), 1)
+        self.assertEqual(self.self_svc.calls[-1][0], ["TEST.CSI"])
+        self.assertTrue(svc.load_meta().get("last_attempt_ok"))
+
     def test_backfill_dividends_helper_with_fake_service(self):
         class _Svc:
             def refresh_symbols(self, symbols, force=False, max_age_hours=24,

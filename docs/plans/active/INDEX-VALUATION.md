@@ -336,6 +336,22 @@ Row = {
   - **D3 本地自算扩面**：指数/个股/组合自算底稿与历史持续本地积累，满足校验后经人工确认切换主源；确保自选/组合/试点的自算链路不依赖参考站。
   - **D4 断源演练**：mock 全源失败（刷新抛错/超时）验证页面读取本地缓存与历史分位照常、自算维护可运行、离线包导入后功能完整；补相应单测/UI 冒烟断言。
 
+**2026-12-21 D1/D2/D4 进展（工作区，待验收/提交）**：
+- **D2 备源（已实现初版）**：新增 `data/index_valuation_backup.py` 蛋卷指数估值备源 Provider（公开接口 `danjuanfunds.com/djapi/index_eva/dj`，实测匹配注册表 **40/190** 只宽基/行业/主题指数；提供 PE/PB/ROE/股息率（yeild×100=xilv）/PE·PB 分位；无股息率分位；0 视为缺失不填 0；行 `source=蛋卷基金估值（备源）`、`partial_coverage=True`）。`ProviderChain` 主源全失败才回退备源并记录 `last_partial_coverage`；服务层 `merge_partial_snapshot_rows` 合并：覆盖指数用备源新值、未覆盖/全空保留上次成功快照并标 `stale=True`（UI 显示更新于旧日期）、历史只追加本次覆盖行、meta 记 `partial_backup/covered_codes`，不混源。主源恢复后全量刷新自动回到主源。
+- **备源候选评估（已否决，留档）**：中证指数官网 indicator.xls 仅约 20 个交易日、只有 PE/股息率（无 PB/ROE），且 PE 口径与参考站不一致（000811 官网 17.40 vs 主源 11.23），只能作校验参考非替代；乐咕乐股仅 12 只宽基、只有 PE/PB、无股息率/ROE；东财 `push2` 指数行情字段 f162/f167/f173 返回 `-` 无估值；同花顺无 `.CSI` 指数能力。
+- **D1 本地兜底**：`load_constituents(refresh=True)` / `load_funds(refresh=True)` 联网失败时回退本地旧缓存（不再返回空态），无缓存仍安全空态。
+- **D4 断源演练（已补单测）**：新增 `tests/unit/test_index_valuation_resilience.py` 6 条——备源代码映射/字段换算/占位过滤、ProviderChain 回退与全失败错误、部分覆盖合并与不混源、主源恢复回归、主备全断旧快照/历史/元数据可用（status=failed）、详情成分/基金缓存保留。
+- **D1 本地备份/导出（复用现有离线数据包，2026-12-21 实现）**：不新增独立备份功能，离线包登记表新增 `local_backup` 类别（`publishable=review`、不进默认全量包，导出界面显式勾选）：`stock_valuation_self`、`index_valuation_self`（成对 sidecar `.primary.json` + 随附文件 `*.primary.json`/`maintenance.meta.json`，孤立主源状态不丢）、`portfolio_valuation_self`、`index_detail_constituents`、`index_detail_funds`（新增 `json_dir` 存储适配 user 目录 JSON 缓存目录）；合并导入缺则补/同则跳、已有不同 JSON/孤立状态默认保留本地（覆盖模式才替换，沿用现有备份回滚）。本机真实数据只读探针：4 项有数据（40 文件/约 0.9MB：个股自算 9、指数自算 4、成分缓存 18、基金缓存 9），构建+verify 通过。
+- **D3 自算扩面（2026-12-21 首版实现，工作区）**：
+  - 新增 `self_history_codes(lake)`：只按本地 `index_valuation_self/*.parquet` 发现已开始积累自算历史的指数（跳过隐藏/临时/JSON）；
+  - `record_pilot_snapshots()`（未显式指定 codes 时）与 `SelfCalcMaintenanceService.target_groups()`（自动维护 codes=None 时）自动纳入「固定试点 + 本地已有自算历史指数」，已启用的自算指数不再因固定试点名单停更；显式 codes 仍严格按传入列表（脚本/诊断行为不变）；
+  - `IndexValuationService.refresh()` **外部刷新失败路径同样用本地底稿记录自算试点快照**（成功/失败共用 `_record_self_calc_pilots`，失败只告警不掩盖原错误、不改主源状态），断源期间本地自算持续积累；
+  - `SelfCalcMaintenanceService.run()` 各联网补数步骤独立 try/except 容错：任一源异常不阻断后续步骤与本地个股/组合/试点自算历史记录；
+  - `pilot_primary_overview()` 默认概览同时展示已有自算历史的指数（可观测扩面状态）。
+  - 单测：`test_index_valuation_resilience.py`（全源断开刷新失败仍调用本地自算记录且旧快照/失败 meta 保留）、`test_self_calc_maintenance.py`（自动目标纳入已有自算历史、显式 codes 不扩面、全部联网步骤异常仍记录个股/试点历史与元数据）、`test_index_valuation_self.py`（历史代码发现与概览纳入）。
+  - 说明：当前写入门槛 `MIN_WEIGHT_COVERAGE_PCT=99`；本机只读实测 000811 覆盖约 96.9%、000300 约 8.2%，暂未达到 99% 写入门槛（记录步骤会返回 `low_coverage` 跳过），需后台继续补齐缺失成分的 raw/财报/分红底稿后自动开始积累；不改门槛、不自动切主源。
+- **待做**：备源历史能力/更全覆盖研究；实机验收上述改动；D3 后续可考虑按覆盖率/数据量自动扩展候选并提示准备度。
+
 **阶段 C 试点与 2.49 交互/关联基金落地（2026-12-18，2.49 待实机验收，未 push）**：
 - **阶段 C 纯计算** `core/index_valuation_self.py`：按成分权重聚合个股自算 → 指数 PE/PB（加权调和平均，亏损/负值剔除）、ROE（个股 TTM ROE = EPS_TTM ÷ 最新每股净资产，加权平均；与参考站实测 21.4% 对齐到 0.1pp 内）、股息率（有底稿时算术平均）；单项权重覆盖与整体数据覆盖分别记录；`compare_index_snapshot` 单日对账（PE/PB ≤5% 匹配、≥15% mismatch；ROE ≤1pp/≥3pp；股息率 ≤0.20pp/≥0.50pp；核心缺失或成分覆盖 <99% ⇒ pending）；`summarize_index_audit` 统计中位/P90、连续通过天数与 `switch_ready`（≥20 交易日 + 中位 PE/PB ≤3% + 人工确认，绝不自动切）；`switch_decision` 给出建议主源。
 - **阶段 C 数据服务** `data/index_valuation_self.py` + `scripts/audit_index_self_valuation.py`：只读本地成分缓存 + `fin_report` + `kline_daily_raw`（经 `StockValuationService`），新增 derived 分区 `index_valuation_self`（`index/valuation_self`，`lake_schema.INDEX_VALUATION_SELF`、`market_db.zones`、`pack_registry.KNOWN_EXCLUDED` 登记）；`record_snapshot` 幂等按日追加（实际积累）；`audit` 支持实际积累与 `lookback_days` 静态当前权重诊断（诊断不写历史、不计入切换门槛，明确标注）；`PILOT_CODES=("000811.CSI",)`，主列表后台刷新成功后顺手记录试点当日自算（失败/缺缓存跳过，不阻断外部刷新）。

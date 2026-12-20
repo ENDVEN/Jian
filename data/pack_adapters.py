@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import fnmatch
 import io
 import logging
 import os
@@ -19,7 +20,8 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "PackRoots", "AssetUnit", "asset_folder", "local_target_path", "pack_path_for",
-    "is_ignored_name", "iter_local_units", "list_data_files", "list_clearable_files",
+    "is_ignored_name", "matches_extra", "iter_local_units", "list_data_files",
+    "list_clearable_files",
     "inspect_parquet", "validate_contract", "validate_json_bytes",
     "local_asset_summary",
 ]
@@ -66,8 +68,11 @@ def _safe_rel(rel: str) -> str:
 
 
 def asset_folder(asset, roots: PackRoots) -> str:
-    """资产在数据湖里所在目录（json_doc 用 user_data_dir）。"""
+    """资产在数据湖里所在目录（json_doc 用 user_data_dir；json_dir 用 user 下子目录）。"""
     if asset.source_root == "user":
+        if asset.storage == "json_dir":
+            return os.path.join(roots.user_data_dir,
+                                *str(asset.rel_path).replace("\\", "/").split("/"))
         return roots.user_data_dir
     return os.path.join(roots.lake_root, *str(asset.rel_path).replace("\\", "/").split("/"))
 
@@ -75,6 +80,15 @@ def asset_folder(asset, roots: PackRoots) -> str:
 def local_target_path(asset, rel_path: str, roots: PackRoots) -> str:
     """manifest 文件 → 本机目标绝对路径（只按登记表映射，绝不信任任意绝对路径）。"""
     if asset.source_root == "user":
+        if asset.storage == "json_dir":
+            safe = _safe_rel(rel_path)
+            base = asset_folder(asset, roots)
+            target = os.path.join(base, *safe.split("/"))
+            base_abs = os.path.abspath(base)
+            target_abs = os.path.abspath(target)
+            if os.path.commonpath([base_abs, target_abs]) != base_abs:
+                raise ValueError(f"目标路径越出资产目录: {rel_path!r}")
+            return target_abs
         # json_doc：目标就是登记表的 rel_path；manifest 的 path 也必须是它
         return os.path.join(roots.user_data_dir,
                             *str(asset.rel_path).replace("\\", "/").split("/"))
@@ -94,6 +108,9 @@ def pack_path_for(asset, rel_path: str) -> str:
     prefix = "aux" if asset.source_root == "user" else "lake"
     safe = _safe_rel(rel_path)
     if asset.source_root == "user":
+        if asset.storage == "json_dir":
+            base = str(asset.rel_path).replace("\\", "/").strip("/")
+            return f"{prefix}/{base}/{safe}" if base else f"{prefix}/{safe}"
         # rel_path 必须等于登记表 rel_path（json_doc 单文件）
         expected = str(asset.rel_path).replace("\\", "/").strip("/")
         if safe != expected:
@@ -109,8 +126,33 @@ def is_ignored_name(name: str) -> bool:
     return (not n) or n.startswith(".") or n.lower().endswith(".tmp")
 
 
+def matches_extra(asset, name: str) -> bool:
+    """文件名是否命中资产登记的随附文件通配（`AssetDef.extras`）。"""
+    pats = tuple(getattr(asset, "extras", ()) or ())
+    if not pats:
+        return False
+    text = str(name or "")
+    return any(fnmatch.fnmatchcase(text, str(pat)) for pat in pats)
+
+
 def iter_local_units(asset, roots: PackRoots) -> list[AssetUnit]:
     """扫描本机该资产已有文件（含成对 sidecar）；按文件名排序。"""
+    if asset.storage == "json_dir":
+        folder = asset_folder(asset, roots)
+        if not os.path.isdir(folder):
+            return []
+        out: list[AssetUnit] = []
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return []
+        for name in names:
+            if is_ignored_name(name) or not name.lower().endswith(".json"):
+                continue
+            path = os.path.join(folder, name)
+            if os.path.isfile(path):
+                out.append(AssetUnit(path=_safe_rel(name), abs_path=path, kind="data"))
+        return out
     if asset.source_root == "user" or asset.storage == "json_doc":
         target = local_target_path(asset, asset.rel_path, roots)
         if os.path.isfile(target):
@@ -137,6 +179,17 @@ def iter_local_units(asset, roots: PackRoots) -> list[AssetUnit]:
             sc_path = os.path.join(folder, sc_name)
             if os.path.isfile(sc_path):
                 out.append(AssetUnit(path=sc_name, abs_path=sc_path, kind="sidecar"))
+    # 随附文件（不需要配对 parquet，如孤立主源状态 json/维护回执）；按普通数据文件入包
+    extra_pats = tuple(getattr(asset, "extras", ()) or ())
+    if extra_pats:
+        seen = {u.path for u in out}
+        for name in names:
+            if name in seen or is_ignored_name(name) or not matches_extra(asset, name):
+                continue
+            path = os.path.join(folder, name)
+            if os.path.isfile(path):
+                out.append(AssetUnit(path=name, abs_path=path, kind="data"))
+                seen.add(name)
     return out
 
 
@@ -162,6 +215,22 @@ def local_asset_summary(asset, roots: PackRoots) -> dict:
 
 def list_clearable_files(asset, roots: PackRoots) -> list[AssetUnit]:
     """覆盖所选分区时要备份/清空的本地文件（目录下全部普通文件）。"""
+    if asset.storage == "json_dir":
+        folder = asset_folder(asset, roots)
+        if not os.path.isdir(folder):
+            return []
+        out: list[AssetUnit] = []
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return []
+        for name in names:
+            p = os.path.join(folder, name)
+            if not os.path.isfile(p):
+                continue
+            out.append(AssetUnit(path=_safe_rel(name), abs_path=p,
+                                 kind="data" if name.lower().endswith(".json") else "other"))
+        return out
     if asset.source_root == "user" or asset.storage == "json_doc":
         target = local_target_path(asset, asset.rel_path, roots)
         if os.path.isfile(target):

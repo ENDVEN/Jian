@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 __all__ = [
     "PACK_FORMAT", "PACK_SCHEMA", "STATE_SCHEMA", "PACK_SUFFIX",
-    "AssetDef", "ASSETS", "KNOWN_EXCLUDED",
+    "AssetDef", "ASSETS", "KNOWN_EXCLUDED", "PACKABLE_CATEGORIES",
     "asset_for", "packable_assets", "default_asset_keys", "resolve_asset_keys",
     "PackRegistryError",
 ]
@@ -29,7 +29,10 @@ STATE_SCHEMA = 1
 PACK_SUFFIX = ".jianpack"
 
 PUBLIC_CATEGORIES = ("public_market", "public_ref")
-STORAGES = ("parquet_symbol", "parquet_date", "parquet_flat", "json_doc")
+# ★2.60：本地备份资产（自算历史/本地详情缓存）复用同一离线包导出/导入；
+# 不在默认全量包内（需在导出界面显式勾选，publishable=review），不混入公开发布资产。
+PACKABLE_CATEGORIES = PUBLIC_CATEGORIES + ("local_backup",)
+STORAGES = ("parquet_symbol", "parquet_date", "parquet_flat", "json_doc", "json_dir")
 MERGE_POLICIES = ("by_coverage", "by_date", "keep_local")
 
 
@@ -49,6 +52,7 @@ class AssetDef:
     zone: str = ""                 # 数据湖分区名（绑 lake_schema / DataLakeManager）
     dataset: str = ""              # contracts.DATASETS 数据集名（无 zone 合约时用）
     sidecars: tuple = ()           # 与主 parquet 成对搬运的后缀（如 .meta.json）
+    extras: tuple = ()             # 目录内随附文件通配（如 *.primary.json / 固定文件名）
     schema_version: int = 1        # 该资产 manifest 结构版本（只增可选列）
     publishable: str = "review"    # allowed / review / forbidden
     default_include: bool = False  # 默认打包选择是否勾选
@@ -231,6 +235,62 @@ _ASSETS = (
         license_note="公开映射数据，按来源条款使用。",
         merge_policy="keep_local",
     ),
+    # ---------------- 本地备份（复用同一离线包，仅显式勾选；不进入默认全量包） ----------------
+    AssetDef(
+        "stock_valuation_self", "个股自算估值历史（本地备份）", "local_backup",
+        "parquet_symbol", "lake", "fundamentals/self_valuation",
+        zone="stock_valuation_self",
+        publishable="review", default_include=False, pack_group="backup",
+        sources=("本地自算（财报 + 日线 + 分红底稿）",),
+        source_note="本地个股 PE(TTM)/PB(LF)/ROE/股息率自算历史（从启用日起逐日积累）；"
+                    "用于本机备份/迁移，非公开发布数据；合并导入按覆盖期比较。",
+        license_note="本地自算派生数据，仅供本机备份迁移。",
+        merge_policy="by_coverage", date_col="date",
+    ),
+    AssetDef(
+        "index_valuation_self", "指数自算估值历史与主源状态（本地备份）", "local_backup",
+        "parquet_symbol", "lake", "index/valuation_self",
+        zone="index_valuation_self",
+        sidecars=(".meta.json", ".primary.json"),
+        extras=("*.primary.json", "maintenance.meta.json"),
+        publishable="review", default_include=False, pack_group="backup",
+        sources=("本地自算（成分股 + 财报 + 分红底稿）",),
+        source_note="国内指数本地自算历史（从启用日逐日积累）与主源状态 sidecar"
+                    "（<code>.primary.json，人工确认/回退记录）；用于本机备份/迁移。",
+        license_note="本地自算派生数据，仅供本机备份迁移。",
+        merge_policy="by_coverage", date_col="date",
+    ),
+    AssetDef(
+        "portfolio_valuation_self", "组合自算估值历史（本地备份）", "local_backup",
+        "parquet_symbol", "lake", "fundamentals/portfolio_self_valuation",
+        zone="portfolio_valuation_self",
+        publishable="review", default_include=False, pack_group="backup",
+        sources=("本地自算聚合",),
+        source_note="组合自身 PE/PB/ROE/股息率自算历史（从启用日逐日积累）；"
+                    "用于本机备份/迁移，不足 20 日分位显示「—」。",
+        license_note="本地自算派生数据，仅供本机备份迁移。",
+        merge_policy="by_coverage", date_col="date",
+    ),
+    AssetDef(
+        "index_detail_constituents", "指数成分股与行业缓存（本地备份）", "local_backup",
+        "json_dir", "user", "index_detail/constituents",
+        publishable="review", default_include=False, pack_group="backup",
+        sources=("参考站公开接口（本地缓存）",),
+        source_note="指数详情页成分股/多行业体系（申万/中证/Wind）本地 JSON 缓存；"
+                    "用于本机备份/迁移，源站断开时可离线查看已缓存详情。",
+        license_note="本地缓存数据，仅供本机备份迁移。",
+        merge_policy="keep_local",
+    ),
+    AssetDef(
+        "index_detail_funds", "指数关联基金缓存（本地备份）", "local_backup",
+        "json_dir", "user", "index_detail/funds",
+        publishable="review", default_include=False, pack_group="backup",
+        sources=("参考站公开接口（本地缓存）",),
+        source_note="指数详情页关联基金（热门/全部/场内/场外）本地 JSON 缓存；"
+                    "用于本机备份/迁移。",
+        license_note="本地缓存数据，仅供本机备份迁移。",
+        merge_policy="keep_local",
+    ),
 )
 
 ASSETS: dict[str, AssetDef] = {a.key: a for a in _ASSETS}
@@ -243,9 +303,6 @@ KNOWN_EXCLUDED = {
     "etf_flow_pool.json": "private：用户可编辑 ETF 池",
     "etf_flow_trend_groups.json": "private：用户可编辑趋势分组",
     "etf_flow_quotes.json": "derived：最新行情快照",
-    "fundamentals/self_valuation": "derived：本地个股自算估值历史（从启用日积累）",
-    "fundamentals/portfolio_self_valuation": "derived：组合本地自算估值历史（从启用日积累）",
-    "index/valuation_self": "derived：国内指数本地自算历史（从启用日积累）",
     "etf_flow_sources.json": "derived：来源回执",
     "preferences.json": "private：用户偏好",
     "portfolios.json": "private：用户组合",
@@ -270,7 +327,7 @@ def asset_for(key: str) -> AssetDef:
 
 def packable_assets() -> dict[str, AssetDef]:
     return {k: a for k, a in ASSETS.items()
-            if a.category in PUBLIC_CATEGORIES and a.publishable != "forbidden"}
+            if a.category in PACKABLE_CATEGORIES and a.publishable != "forbidden"}
 
 
 def default_asset_keys() -> list[str]:
@@ -296,8 +353,8 @@ def resolve_asset_keys(keys=None) -> list[str]:
         if k not in ASSETS:
             raise PackRegistryError(f"未登记的数据资产: {k!r}")
         a = ASSETS[k]
-        if a.category not in PUBLIC_CATEGORIES:
-            raise PackRegistryError(f"资产 {k} 不是可分发公共数据（category={a.category}）")
+        if a.category not in PACKABLE_CATEGORIES:
+            raise PackRegistryError(f"资产 {k} 不是可打包数据（category={a.category}）")
         if a.publishable == "forbidden":
             raise PackRegistryError(f"资产 {k} 标记为禁止发布（forbidden）")
         if k not in out:

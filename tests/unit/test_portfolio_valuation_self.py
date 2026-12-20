@@ -10,7 +10,7 @@ import pandas as pd
 from config import settings
 from data.lake_schema import PORTFOLIO_VALUATION_SELF, SCHEMA, schema_for
 from data.market_db import get_lake
-from data.pack_registry import KNOWN_EXCLUDED
+from data.pack_registry import asset_for, packable_assets
 from data.portfolio_valuation_self import (
     PORTFOLIO_SELF_COLUMNS, ZONE_PORTFOLIO_VALUATION_SELF,
     PortfolioValuationSelfService, portfolio_file_id,
@@ -35,7 +35,8 @@ class TestPortfolioValuationSelf(unittest.TestCase):
         self.assertIn(ZONE_PORTFOLIO_VALUATION_SELF, SCHEMA)
         self.assertEqual(schema_for(ZONE_PORTFOLIO_VALUATION_SELF),
                          PORTFOLIO_VALUATION_SELF)
-        self.assertIn("fundamentals/portfolio_self_valuation", KNOWN_EXCLUDED)
+        self.assertIn("portfolio_valuation_self", packable_assets())
+        self.assertEqual(asset_for("portfolio_valuation_self").category, "local_backup")
         agg = {"pe": 10.0, "pb": 2.0, "roe": 0.12, "xilv": 2.5,
                "components": 3, "pe_count": 2, "pb_count": 3,
                "roe_count": 3, "xilv_count": 2}

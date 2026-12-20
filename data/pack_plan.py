@@ -149,7 +149,9 @@ def _decide_data_file(reg, f: dict, target: str, mode: str):
             return "same", "内容一致"
     except OSError:
         pass
-    if reg.storage == "json_doc" or reg.merge_policy == "keep_local":
+    if (reg.storage in ("json_doc", "json_dir")
+            or ad.matches_extra(reg, str(f.get("path") or ""))
+            or reg.merge_policy == "keep_local"):
         return "keep_local", "本地已有不同版本（默认保留本地）"
     if reg.merge_policy == "by_date" or reg.storage == "parquet_date":
         return "keep_local", "同日文件本地已有不同内容（默认保留本地）"

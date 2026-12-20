@@ -26,7 +26,7 @@ from data.index_valuation_self import (
 )
 from data.lake_schema import SCHEMA
 from data.market_db import get_lake
-from data.pack_registry import KNOWN_EXCLUDED
+from data.pack_registry import asset_for, packable_assets
 
 
 def _reports(symbol="600519", eps_last=1.8, bps=8.0, roe=12.5):
@@ -289,7 +289,10 @@ class TestIndexValuationSelfService(unittest.TestCase):
 
     def test_compute_record_idempotent_and_audit_actual_vs_diagnostic(self):
         self.assertIn(ZONE_INDEX_VALUATION_SELF, SCHEMA)
-        self.assertIn("index/valuation_self", KNOWN_EXCLUDED)
+        # ★2.60：指数自算历史与主源状态作为「本地备份」资产纳入离线包（非公开默认包）
+        self.assertIn("index_valuation_self", packable_assets())
+        self.assertEqual(asset_for("index_valuation_self").category, "local_backup")
+        self.assertIn(".primary.json", asset_for("index_valuation_self").sidecars)
         snap = self.svc.compute_snapshot("000811.CSI", "2026-12-17")
         self.assertEqual(snap["date"], "2026-12-17")
         self.assertIsNotNone(snap["pe"])
@@ -542,6 +545,27 @@ class TestIndexValuationSelfService(unittest.TestCase):
         self.assertTrue(ms.save_meta({"last_attempt_at": "2026-12-18 09:00:00",
                                       "last_attempt_ok": True, "last_targets": 3}))
         self.assertEqual(ivs.maintenance_meta().get("last_targets"), 3)
+
+    def test_self_history_codes_discovers_local_parquet_only(self):
+        """★2.61 D3：本地已积累自算历史的指数自动发现（忽略 json/隐藏/临时文件）。"""
+        from data.index_valuation_self import self_history_codes
+        self.assertTrue(self.lake.save_data(
+            ZONE_INDEX_VALUATION_SELF, "930632.CSI",
+            pd.DataFrame([{"date": "2026-12-17", "pe": 14.0}])))
+        folder = self.lake.folder_of(ZONE_INDEX_VALUATION_SELF)
+        with open(os.path.join(folder, "maintenance.meta.json"), "w",
+                  encoding="utf-8") as fh:
+            fh.write("{}")
+        with open(os.path.join(folder, ".hidden.parquet"), "w",
+                  encoding="utf-8") as fh:
+            fh.write("")
+        self.assertEqual(self_history_codes(self.lake), ["930632.CSI"])
+        # D3 观测：试点主源概览默认纳入已有自算历史的指数（不限于固定试点列表）
+        from data.index_valuation_service import IndexValuationService
+        ivs = IndexValuationService(lake=self.lake, now_fn=lambda: self.now)
+        overview = ivs.pilot_primary_overview()
+        codes = [str(x.get("code") or "") for x in overview]
+        self.assertIn("930632.CSI", codes)
 
     def test_constituent_scale_fallback_for_shares(self):
         # 无 valuation 快照时：用成分缓存 scale ÷ price 近似总股本，仍可走总市值权重

@@ -24,10 +24,11 @@ from core.index_valuation_detail import (
 from core.stock_valuation import SELF_CALC_SOURCE
 from data import index_registry
 from data.asset_codes import normalize_code
+from data.index_valuation_backup import DanjuanIndexValuationProvider
 from data.index_valuation_feed import (
     IndexValuationFetchError, ProviderChain, ReferenceIndexValuationProvider,
-    SOURCE_NAME, normalize_snapshot_rows, rows_from_frame, snapshot_data_date,
-    snapshot_frame,
+    SOURCE_NAME, api_covered_codes, merge_partial_snapshot_rows,
+    normalize_snapshot_rows, rows_from_frame, snapshot_data_date, snapshot_frame,
 )
 from data.index_valuation_history import (
     HISTORY_METRICS, ZONE_INDEX_VALUATION_HISTORY, append_snapshot_history,
@@ -189,8 +190,11 @@ class IndexValuationService:
         elif provider is not None:
             self._provider = provider
         else:
-            # 阶段 A 内置主源仍是参考站（其余公开源字段不全，待校验/备源接入）；链式框架就绪
-            self._provider = ProviderChain([ReferenceIndexValuationProvider()])
+            # 主源参考站；主源全失败时自动回退蛋卷备源（部分覆盖，未覆盖指数保留旧快照）
+            self._provider = ProviderChain([
+                ReferenceIndexValuationProvider(),
+                DanjuanIndexValuationProvider(),
+            ])
         self._now_fn = now_fn
         self._ytd_cache: dict[tuple[str, str, float], float | None] = {}
         self._hist_cache: dict[str, tuple[float, object]] = {}
@@ -304,8 +308,16 @@ class IndexValuationService:
         try:
             blocks = self._provider.fetch_categories()
             source_name = self._source_name()
+            partial = bool(getattr(self._provider, "last_partial_coverage", False))
             rows = normalize_snapshot_rows(blocks, source=source_name,
                                            fetched_at=attempt_str)
+            covered: set[str] = set()
+            if partial:
+                # 备源只覆盖部分指数：未覆盖/全空的指数保留上次成功快照（旧行标 stale），不混源
+                covered = api_covered_codes(blocks)
+                prev_rows = rows_from_frame(lake.load_data(ZONE_INDEX_VALUATION,
+                                                           SNAPSHOT_NAME))
+                rows = merge_partial_snapshot_rows(rows, prev_rows, covered)
             if not rows:
                 raise RuntimeError("指数估值数据为空（未写入缓存）")
             df = snapshot_frame(rows)
@@ -313,12 +325,17 @@ class IndexValuationService:
                 raise RuntimeError("指数估值快照落盘失败")
             hist = {}
             try:
-                hist = append_snapshot_history(lake, rows, fetched_at=attempt_str)
+                hist_rows = ([r for r in rows
+                              if str(r.get("code") or "").strip() in covered]
+                             if partial else rows)
+                hist = append_snapshot_history(lake, hist_rows, fetched_at=attempt_str)
             except Exception as exc:  # noqa: BLE001 —— 历史追加失败不否定本次快照
                 logger.warning("追加指数估值历史失败（忽略）：%s", exc)
             meta = {
                 "schema": 1,
                 "source": source_name,
+                "partial_backup": bool(partial),
+                "covered_codes": len(covered) if partial else 0,
                 "last_success_at": attempt_str,
                 "as_of_date": snapshot_data_date(rows),
                 "last_attempt_at": attempt_str,
@@ -337,16 +354,9 @@ class IndexValuationService:
             self._ctx_cache.clear()
             self._align_cache.clear()
             self._rows_cache.clear()
-            # ★2.49 阶段 C 试点：仅在后台刷新成功后顺手记录试点指数当日自算快照
+            # ★2.49 阶段 C 试点：刷新成功后顺手记录试点指数当日自算快照
             # （无成分缓存/无本地底稿时自动跳过；不阻断主刷新、不改变外部主源）
-            try:
-                from data.index_valuation_self import IndexValuationSelfService  # noqa: PLC0415
-                pilot_res = IndexValuationSelfService(
-                    lake=lake, now_fn=self._now_fn).record_pilot_snapshots()
-                if pilot_res:
-                    logger.info("阶段 C 试点自算记录：%s", pilot_res)
-            except Exception as exc:  # noqa: BLE001 —— 试点失败不影响外部快照刷新
-                logger.warning("阶段 C 试点自算记录失败（忽略）：%s", exc)
+            self._record_self_calc_pilots(lake, "刷新成功")
             return self.load_snapshot(now=attempt_dt)
         except Exception as exc:
             meta = dict(prev) if prev else {}
@@ -364,7 +374,23 @@ class IndexValuationService:
             meta.setdefault("last_success_at", "")
             meta.setdefault("as_of_date", "")
             save_meta(lake, meta)
+            # ★2.61 D3：外部源断开导致刷新失败时，本地自算仍按本地底稿继续积累
+            # （不依赖源站；失败/无缓存自动跳过，不改变外部主源状态机）
+            self._record_self_calc_pilots(lake, "刷新失败后本地自算")
             raise
+
+    def _record_self_calc_pilots(self, lake, phase: str) -> dict:
+        """在当前线程用本地底稿记录自算试点快照（两路径共用；失败只告警不影响主流程）。"""
+        try:
+            from data.index_valuation_self import IndexValuationSelfService  # noqa: PLC0415
+            res = IndexValuationSelfService(
+                lake=lake, now_fn=self._now_fn).record_pilot_snapshots()
+            if res:
+                logger.info("自算试点记录（%s）：%s", phase, res)
+            return res if isinstance(res, dict) else {}
+        except Exception as exc:  # noqa: BLE001 —— 自算失败不影响指数估值主流程
+            logger.warning("自算试点记录失败（%s，忽略）：%s", phase, exc)
+            return {}
 
     # ---------------- 自动更新判据 ----------------
     def auto_refresh_due(self, snapshot: dict | None = None,
@@ -514,12 +540,17 @@ class IndexValuationService:
         try:
             from data.index_valuation_self import (  # noqa: PLC0415
                 ZONE_INDEX_VALUATION_SELF, pilot_codes, read_primary_state,
-                primary_source_label,
+                primary_source_label, self_history_codes,
             )
         except Exception:  # noqa: BLE001
             return []
         lake = self._lake_obj()
         codes_list = [str(c or "").strip() for c in pilot_codes(codes)]
+        if codes is None:
+            # ★2.61 D3 自算扩面：默认概览同时展示本地已积累自算历史的指数
+            for extra in self_history_codes(lake):
+                if extra and extra not in codes_list:
+                    codes_list.append(extra)
         codes_list = [c for c in codes_list if c]
         folder = lake.folder_of(ZONE_INDEX_VALUATION_SELF)
         key_parts = [tuple(codes_list)]

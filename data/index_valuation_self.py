@@ -43,8 +43,8 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "ZONE_INDEX_VALUATION_SELF", "SELF_INDEX_COLUMNS", "SELF_HISTORY_COLUMNS",
-    "PILOT_CODES", "pilot_codes", "read_primary_state", "write_primary_state",
-    "IndexValuationSelfService",
+    "PILOT_CODES", "pilot_codes", "self_history_codes", "read_primary_state",
+    "write_primary_state", "IndexValuationSelfService",
 ]
 
 ZONE_INDEX_VALUATION_SELF = "index_valuation_self"
@@ -63,6 +63,30 @@ def pilot_codes(codes=None) -> list[str]:
     if env:
         return [c.strip() for c in env.replace("，", ",").split(",") if c.strip()]
     return list(PILOT_CODES)
+
+
+def self_history_codes(lake=None) -> list[str]:
+    """本地已开始积累自算历史的指数代码（★2.61 D3 自算扩面）。
+
+    只按本地 `index_valuation_self` 分区内已有 `.parquet` 文件发现，不联网、不猜代码；
+    用于让任何已启用的自算指数（不限于固定试点列表）持续自动积累，以及离线候选发现。
+    """
+    lake = lake if lake is not None else get_lake()
+    try:
+        folder = lake.folder_of(ZONE_INDEX_VALUATION_SELF)
+        names = os.listdir(folder)
+    except (OSError, AttributeError):
+        return []
+    out = []
+    for name in sorted(names):
+        if not name.lower().endswith(".parquet"):
+            continue
+        if name.startswith(".") or name.lower().endswith(".tmp"):
+            continue
+        stem = name[:-len(".parquet")]
+        if stem and stem not in out:
+            out.append(stem)
+    return out
 
 
 def _state_path(lake, code: str) -> str:
@@ -366,9 +390,19 @@ class IndexValuationSelfService:
         return {"status": status if ok else "error", "row": rec}
 
     def record_pilot_snapshots(self, codes=None, asof=None) -> dict:
-        """每日刷新后为试点指数幂等记录自算快照并更新对账/主源状态（无缓存/覆盖不足则跳过）。"""
+        """每日刷新后为试点指数幂等记录自算快照并更新对账/主源状态（无缓存/覆盖不足则跳过）。
+
+        ★2.61 D3 自算扩面：未显式指定 codes 时，在试点列表之外自动纳入本地**已有自算历史**
+        的指数，保证已启用的自算指数持续积累、不因固定试点名单而停更；显式 codes 仍严格
+        按传入列表执行（脚本/测试行为不变）。
+        """
         out: dict[str, str] = {}
-        for code in pilot_codes(codes):
+        code_list = pilot_codes(codes)
+        if codes is None:
+            for extra in self_history_codes(self._lake_obj()):
+                if extra and extra not in code_list:
+                    code_list.append(extra)
+        for code in code_list:
             code = str(code or "").strip()
             if not code:
                 continue

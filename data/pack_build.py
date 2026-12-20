@@ -129,7 +129,8 @@ def build_pack(out_path: str, *, asset_keys=None, roots: ad.PackRoots = None,
                 "kind": u.kind, "rows": 0, "date_min": "", "date_max": "",
             }
             if u.kind == "data":
-                if str(asset.storage).startswith("parquet"):
+                if (str(asset.storage).startswith("parquet")
+                        and u.path.lower().endswith(".parquet")):
                     try:
                         info = ad.inspect_parquet(data, asset.date_col)
                     except ValueError as e:

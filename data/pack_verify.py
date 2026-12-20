@@ -130,6 +130,7 @@ def _verify_manifest_shape(manifest: dict, app_v: str, report: VerifyReport) -> 
         if not isinstance(ma.get("date_range"), list) or len(ma.get("date_range") or []) != 2:
             report.errors.append(f"资产 {key} date_range 非法")
         entries = []
+        declared_paths = {str(x.get("path") or "") for x in files if isinstance(x, dict)}
         for i, f in enumerate(files):
             if not isinstance(f, dict):
                 report.errors.append(f"资产 {key} files[{i}] 不是对象")
@@ -154,9 +155,18 @@ def _verify_manifest_shape(manifest: dict, app_v: str, report: VerifyReport) -> 
             if reg.storage == "json_doc":
                 if rel != reg.rel_path or kind != "data":
                     report.errors.append(f"资产 {key} json 文件定义非法: {rel}")
+            elif reg.storage == "json_dir":
+                if kind != "data" or not rel.lower().endswith(".json"):
+                    report.errors.append(f"资产 {key} json 文件定义非法: {rel}")
             elif rel.lower().endswith(".parquet"):
                 if kind != "data":
                     report.errors.append(f"资产 {key} parquet 文件 kind 非法: {rel}")
+            elif _sidecar_base(rel, reg) and _sidecar_base(rel, reg) in declared_paths:
+                if kind != "sidecar":
+                    report.errors.append(f"资产 {key} sidecar 文件 kind 非法: {rel}")
+            elif ad.matches_extra(reg, rel):
+                if kind != "data":
+                    report.errors.append(f"资产 {key} 随附文件 kind 非法: {rel}")
             elif _sidecar_base(rel, reg):
                 if kind != "sidecar":
                     report.errors.append(f"资产 {key} sidecar 文件 kind 非法: {rel}")

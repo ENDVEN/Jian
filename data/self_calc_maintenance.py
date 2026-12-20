@@ -26,7 +26,8 @@ from datetime import date, datetime, timedelta
 from data.dividends import DIVIDEND_TTL_HOURS, DividendService
 from data.fundamentals import latest_report_date
 from data.index_valuation_detail import IndexValuationDetailService
-from data.index_valuation_self import IndexValuationSelfService, pilot_codes
+from data.index_valuation_self import (IndexValuationSelfService, pilot_codes,
+                                       self_history_codes)
 from data.market_db import get_lake
 from data.stock_valuation_service import StockValuationService, universe_symbols
 
@@ -261,9 +262,17 @@ class SelfCalcMaintenanceService:
 
     # ---------------- 目标池 / 各步骤 ----------------
     def target_groups(self, codes=None) -> dict:
-        """返回 `{"pilot_codes":[...], "pilot_symbols":[...], "stock_symbols":[...]}`。"""
+        """返回 `{"pilot_codes":[...], "pilot_symbols":[...], "stock_symbols":[...]}`。
+
+        ★2.61 D3：自动维护（codes=None）时，试点列表 + 本地已有自算历史的指数一起持续维护；
+        显式传入 codes（脚本/诊断）时严格按传入集合，不自动扩面。
+        """
         lake = self._lake_obj()
         p_codes = pilot_codes(codes)
+        if codes is None:
+            for extra in self_history_codes(lake):
+                if extra and extra not in p_codes:
+                    p_codes.append(extra)
         detail = self._detail_obj()
         pilot_symbols: list[str] = []
         for code in p_codes:
@@ -433,23 +442,35 @@ class SelfCalcMaintenanceService:
                          "steps": {}, "cancelled": False}
         groups = self.target_groups(codes)
         if fetch_constituents:
-            summary["steps"]["constituents"] = self.ensure_constituents(
-                codes, force=force, should_stop=should_stop, progress=progress)
+            try:
+                summary["steps"]["constituents"] = self.ensure_constituents(
+                    codes, force=force, should_stop=should_stop, progress=progress)
+            except Exception as exc:  # noqa: BLE001 —— 单步异常不阻断后续与本地自算记录
+                summary["steps"]["constituents"] = {"error": str(exc)[:160]}
             # 成分刷新后重新取目标池（试点成分股可能新增）
             groups = self.target_groups(codes)
         symbols = groups["stock_symbols"]
         if fetch_reports:
-            summary["steps"]["fin_reports"] = self.ensure_fin_reports(
-                quarters=quarters, max_fetch=max_reports, force=False,
-                should_stop=should_stop, progress=progress)
+            try:
+                summary["steps"]["fin_reports"] = self.ensure_fin_reports(
+                    quarters=quarters, max_fetch=max_reports, force=False,
+                    should_stop=should_stop, progress=progress)
+            except Exception as exc:  # noqa: BLE001
+                summary["steps"]["fin_reports"] = {"error": str(exc)[:160]}
         if refresh_dividends:
-            summary["steps"]["dividends"] = self.ensure_dividends(
-                symbols, force=force, max_refresh=max_dividends,
-                should_stop=should_stop, progress=progress)
+            try:
+                summary["steps"]["dividends"] = self.ensure_dividends(
+                    symbols, force=force, max_refresh=max_dividends,
+                    should_stop=should_stop, progress=progress)
+            except Exception as exc:  # noqa: BLE001
+                summary["steps"]["dividends"] = {"error": str(exc)[:160]}
         if fetch_raw:
-            summary["steps"]["raw_daily"] = self.ensure_raw_daily(
-                symbols, force=force, max_refresh=max_raw,
-                should_stop=should_stop, progress=progress)
+            try:
+                summary["steps"]["raw_daily"] = self.ensure_raw_daily(
+                    symbols, force=force, max_refresh=max_raw,
+                    should_stop=should_stop, progress=progress)
+            except Exception as exc:  # noqa: BLE001
+                summary["steps"]["raw_daily"] = {"error": str(exc)[:160]}
         cancelled = callable(should_stop) and bool(should_stop())
         summary["cancelled"] = cancelled
         if record_stock_history and not cancelled:

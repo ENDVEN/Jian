@@ -26,7 +26,7 @@ __all__ = [
     "API_BASE", "SOURCE_NAME", "SNAPSHOT_COLUMNS", "IndexValuationFetchError",
     "ReferenceIndexValuationProvider", "ProviderChain",
     "normalize_snapshot_rows", "snapshot_frame", "rows_from_frame",
-    "snapshot_data_date",
+    "snapshot_data_date", "api_covered_codes", "merge_partial_snapshot_rows",
 ]
 
 API_BASE = "https://ai2.jiucaishuo.com/api"
@@ -137,6 +137,7 @@ class ProviderChain:
         self.providers = [p for p in (providers or []) if p is not None]
         self.last_source_name = ""
         self.last_errors: list[str] = []
+        self.last_partial_coverage = False
 
     def fetch_categories(self) -> list[dict]:
         errors = []
@@ -148,6 +149,8 @@ class ProviderChain:
                     raise IndexValuationFetchError("返回为空")
                 self.last_source_name = name
                 self.last_errors = errors
+                self.last_partial_coverage = bool(
+                    getattr(provider, "partial_coverage", False))
                 return blocks
             except Exception as exc:  # noqa: BLE001 —— 主源失败切下一个
                 msg = f"{name}: {str(exc)[:160]}"
@@ -155,6 +158,7 @@ class ProviderChain:
                 logger.warning("指数估值 Provider 失败，尝试下一个：%s", msg)
         self.last_source_name = ""
         self.last_errors = errors
+        self.last_partial_coverage = False
         reason = "；".join(errors) if errors else "未配置任何数据源 Provider"
         raise IndexValuationFetchError(f"所有数据源均失败（{reason}）")
 
@@ -347,6 +351,55 @@ def rows_from_frame(df: pd.DataFrame | None) -> list[dict]:
                 and row["roe"] is None):
             row["xilv"] = None
         out.append(row)
+    return out
+
+
+def api_covered_codes(api_blocks) -> set[str]:
+    """本次 API 回包实际覆盖到的指数代码集合。"""
+    out: set[str] = set()
+    for block in (api_blocks or []):
+        for raw in (block or {}).get("rows") or []:
+            if not isinstance(raw, dict):
+                continue
+            code = _as_text(raw.get("code"))
+            if code:
+                out.add(code)
+    return out
+
+
+_METRIC_KEYS = ("pe", "pb", "xilv", "roe")
+
+
+def merge_partial_snapshot_rows(new_rows: list[dict], prev_rows: list[dict],
+                                covered_codes) -> list[dict]:
+    """部分覆盖备源合并：覆盖到的指数用新行；未覆盖/新行全空的保留上次成功快照。
+
+    · 保留的旧行标 `stale=True`（数据日期不随本次更新推进，UI 会显示「更新于」旧日期）；
+    · 不跨行/跨字段混源：覆盖行全部字段来自备源并带备源 source 标签，未覆盖行完全保留旧值；
+    · 若无历史旧行（首次运行且主源失败）则保留新行（指标为空，诚实显示「—」）。
+    """
+    covered = {str(c) for c in (covered_codes or set())}
+    prev_by: dict[str, dict] = {}
+    for rec in (prev_rows or []):
+        if not isinstance(rec, dict):
+            continue
+        code = _as_text(rec.get("code"))
+        if code:
+            prev_by[code] = rec
+    out: list[dict] = []
+    for row in (new_rows or []):
+        row = dict(row)
+        code = _as_text(row.get("code"))
+        if code in covered and any(row.get(k) is not None for k in _METRIC_KEYS):
+            out.append(row)
+            continue
+        prev = prev_by.get(code)
+        if prev is None:
+            out.append(row)
+            continue
+        old = dict(prev)
+        old["stale"] = True
+        out.append(old)
     return out
 
 

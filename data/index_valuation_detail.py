@@ -24,6 +24,7 @@ from core.index_valuation import as_float
 from core.index_valuation_detail import (
     MIN_HISTORY_POINTS, join_bond_yield,
 )
+from data.index_valuation_backup import DanjuanIndexValuationProvider
 from data.index_valuation_feed import (
     IndexValuationFetchError, ProviderChain, ReferenceIndexValuationProvider,
 )
@@ -321,7 +322,10 @@ class IndexValuationDetailService:
         elif provider is not None:
             self._provider = provider
         else:
-            self._provider = ProviderChain([ReferenceIndexValuationProvider()])
+            self._provider = ProviderChain([
+                ReferenceIndexValuationProvider(),
+                DanjuanIndexValuationProvider(),
+            ])
         self._now_fn = now_fn
         self._bond_fetcher = bond_fetcher
         self._cache_dir = cache_dir
@@ -381,32 +385,40 @@ class IndexValuationDetailService:
             raise RuntimeError("10 年期国债收益率缓存落盘失败")
         return df
 
-    def load_constituents(self, code: str, refresh: bool = False) -> dict:
-        """读本地缓存（UI 同步调用，绝不联网）；`refresh=True` 才尝试联网刷新。"""
-        code = str(code or "").strip()
+    def _read_constituents_cache(self, code: str) -> dict | None:
         path = self._constituents_path(code)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(payload, dict) or payload.get("stocks") is None:
+            return None
+        payload.setdefault("ok", bool(payload.get("stocks")
+                                     or payload.get("industries")))
+        payload.setdefault("code", code)
+        if not isinstance(payload.get("industries_by_system"), dict):
+            payload["industries_by_system"] = {
+                "sw": list(payload.get("industries") or []),
+                "zz": [], "wind": [],
+            }
+        return payload
+
+    def load_constituents(self, code: str, refresh: bool = False) -> dict:
+        """读本地缓存（UI 同步调用，绝不联网）；`refresh=True` 才尝试联网刷新。
+
+        ★2.60：联网刷新失败时保留并回退本地旧缓存（断源仍可看已缓存成分股），无缓存才空态。
+        """
+        code = str(code or "").strip()
         if not refresh:
-            try:
-                with open(path, encoding="utf-8") as fh:
-                    payload = json.load(fh)
-                if isinstance(payload, dict) and payload.get("stocks") is not None:
-                    payload.setdefault("ok", bool(payload.get("stocks")
-                                                 or payload.get("industries")))
-                    payload.setdefault("code", code)
-                    if not isinstance(payload.get("industries_by_system"), dict):
-                        payload["industries_by_system"] = {
-                            "sw": list(payload.get("industries") or []),
-                            "zz": [], "wind": [],
-                        }
-                    return payload
-            except (OSError, ValueError):
-                pass
-            return empty_constituents(code)
+            cached = self._read_constituents_cache(code)
+            return cached if cached is not None else empty_constituents(code)
         try:
             return self.fetch_constituents(code)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("获取成分股失败 [%s]: %s", code, exc)
-            return empty_constituents(code)
+            logger.warning("获取成分股失败 [%s]（保留旧缓存）：%s", code, exc)
+            cached = self._read_constituents_cache(code)
+            return cached if cached is not None else empty_constituents(code)
 
     def fetch_constituents(self, code: str, now: datetime | None = None) -> dict:
         raw = self._provider.fetch_constituents(code)
@@ -417,26 +429,34 @@ class IndexValuationDetailService:
         _atomic_write_json(self._constituents_path(code), data)
         return data
 
+    def _read_funds_cache(self, code: str) -> dict | None:
+        try:
+            with open(self._funds_path(code), encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(payload, dict) or not isinstance(payload.get("groups"), dict):
+            return None
+        payload.setdefault("ok", any(payload["groups"].values()))
+        payload.setdefault("code", code)
+        payload.setdefault("count", 0)
+        return payload
+
     def load_funds(self, code: str, refresh: bool = False) -> dict:
-        """读关联基金缓存（UI 同步调用，绝不联网）；`refresh=True` 才尝试联网刷新。"""
+        """读关联基金缓存（UI 同步调用，绝不联网）；`refresh=True` 才尝试联网刷新。
+
+        ★2.60：联网刷新失败时保留并回退本地旧缓存，无缓存才空态。
+        """
         code = str(code or "").strip()
         if not refresh:
-            try:
-                with open(self._funds_path(code), encoding="utf-8") as fh:
-                    payload = json.load(fh)
-                if isinstance(payload, dict) and isinstance(payload.get("groups"), dict):
-                    payload.setdefault("ok", any(payload["groups"].values()))
-                    payload.setdefault("code", code)
-                    payload.setdefault("count", 0)
-                    return payload
-            except (OSError, ValueError):
-                pass
-            return empty_funds(code)
+            cached = self._read_funds_cache(code)
+            return cached if cached is not None else empty_funds(code)
         try:
             return self.fetch_funds(code)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("获取关联基金失败 [%s]: %s", code, exc)
-            return empty_funds(code)
+            logger.warning("获取关联基金失败 [%s]（保留旧缓存）：%s", code, exc)
+            cached = self._read_funds_cache(code)
+            return cached if cached is not None else empty_funds(code)
 
     def fetch_funds(self, code: str, now: datetime | None = None) -> dict:
         raw = self._provider.fetch_funds(code)
