@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import io
 import os
+import subprocess
 import sys
 
 def _force_utf8_stdout() -> None:
@@ -50,18 +51,61 @@ def describe(path: str) -> tuple:
     return (first or '—', pub, lines)
 
 
-def build() -> str:
-    rows = []
-    for base, dirs, files in os.walk(ROOT):
+def iter_py_files(root: str = ROOT) -> list[tuple[str, str]]:
+    """返回可入清单的 `.py` 文件 [(相对路径, 绝对路径)]（升序）。
+
+    ★2.62 事故修复：只收 **git 可见文件**（已跟踪 + 未忽略的未跟踪），绝不把
+    `.gitignore` 里的本地临时脚本（`_tmp_*`、`tmp_*` 等）写进 MODULE_INDEX——
+    否则本地 `check_docs` 通过、CI 干净检出缺文件，`--check` 必红。
+    无 git 环境（导出包/临时目录）回落 os.walk，但同样过滤 `_tmp_*` / `tmp_*` /
+    SKIP_DIRS / 隐藏目录。
+    """
+    def _skip_name(name: str) -> bool:
+        return name.startswith('_tmp_') or name.startswith('tmp_')
+
+    try:
+        proc = subprocess.run(
+            ['git', '-c', 'core.quotepath=false', 'ls-files', '-z',
+             '--cached', '--others', '--exclude-standard'],
+            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=15,
+        )
+        if proc.returncode == 0:
+            out: list[tuple[str, str]] = []
+            for raw in proc.stdout.decode('utf-8', errors='surrogateescape').split('\0'):
+                rel = raw.strip()
+                if not rel or not rel.endswith('.py'):
+                    continue
+                norm = rel.replace('\\', '/')
+                parts = norm.split('/')
+                if any(p in SKIP_DIRS or p.startswith('.') for p in parts[:-1]):
+                    continue
+                if _skip_name(parts[-1]):
+                    continue
+                full = os.path.join(root, norm)
+                if os.path.isfile(full):
+                    out.append((norm, full))
+            return sorted(out)
+    except Exception:  # noqa: BLE001 —— 无 git/超时则回落目录扫描
+        pass
+    out = []
+    for base, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith('.'))
         for f in sorted(files):
-            if not f.endswith('.py'):
+            if not f.endswith('.py') or _skip_name(f):
                 continue
             full = os.path.join(base, f)
-            rel = os.path.relpath(full, ROOT).replace(os.sep, '/')
-            desc, pub, lines = describe(full)
-            desc = desc.replace('|', '/')[:88]
-            rows.append((rel, desc, pub, lines))
+            rel = os.path.relpath(full, root).replace(os.sep, '/')
+            out.append((rel, full))
+    return sorted(out)
+
+
+def build() -> str:
+    rows = []
+    for rel, full in iter_py_files(ROOT):
+        desc, pub, lines = describe(full)
+        desc = desc.replace('|', '/')[:88]
+        rows.append((rel, desc, pub, lines))
     rows.sort()
     head = ('---\nstatus: reference\ntopic: 逐文件清单（自动生成，勿手改）\n'
             'read_when: 想知道"哪个文件干什么"（先看这里，再看 CODEMAP）\n'
@@ -84,6 +128,13 @@ def main() -> int:
         cur = io.open(OUT, encoding='utf-8').read()
         if cur != text:
             print('MODULE_INDEX 已过期 —— 运行 `py scripts/gen_codemap.py` 重新生成')
+            cur_lines = cur.splitlines()
+            new_lines = text.splitlines()
+            cur_set, new_set = set(cur_lines), set(new_lines)
+            for line in [l for l in cur_lines if l not in new_set][:3]:
+                print('  仅当前清单有:', line)
+            for line in [l for l in new_lines if l not in cur_set][:3]:
+                print('  仅代码生成有:', line)
             return 1
         print('MODULE_INDEX 与代码一致')
         return 0

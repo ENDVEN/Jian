@@ -1,6 +1,8 @@
 name: CI
 
 # static      = 确定性、零依赖检查（不 pip install，几十秒跑完）。
+#               ★2.62：MODULE_INDEX 只收 git 可见 .py（不再被 .gitignore 临时脚本污染）；
+#               version_commit.py 提交前也跑 check_docs 同源预检，杜绝带病 push。
 # unit        = 纯内核单测（pandas/numpy/pyarrow/akshare，不读 ~/.jian_data、不联网）；
 #               当前 225 条；不依赖 PyQt，CI 全部执行，不再 skip。
 # integration = 临时种子湖 + 同步门面，跨模块但不碰网络/用户目录。
@@ -123,8 +125,26 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
+      # 显式绑定 Qt 离屏插件目录并先自检：避免偶发找不到 qoffscreen.dll 时
+      # 100 条测试在 4 秒内集体失败且日志只有一句 exit code 1。
+      - name: 绑定 Qt 离屏插件
+        shell: pwsh
+        run: |
+          $pluginDir = python -c "from PyQt6.QtCore import QLibraryInfo; print(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))"
+          $off = Join-Path $pluginDir 'platforms\qoffscreen.dll'
+          if (-not (Test-Path $off)) {
+            Write-Host "Qt 插件目录: $pluginDir"
+            Get-ChildItem (Join-Path $pluginDir 'platforms') -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+            throw "未找到 Qt offscreen 插件: $off"
+          }
+          "QT_QPA_PLATFORM_PLUGIN_PATH=$pluginDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Qt 插件目录: $pluginDir"
+
+      - name: Qt 离屏自检
+        run: python -u -c "from PyQt6.QtWidgets import QApplication; app = QApplication([]); print('Qt offscreen OK')"
+
       - name: UI 测试子集
-        run: python -m unittest discover -s tests/ui_smoke -t . -v
+        run: python -u -X faulthandler -m unittest discover -s tests/ui_smoke -t . -v
 
       - name: UI 启动子集
-        run: python tests/ui_smoke/smoke_boot.py
+        run: python -u tests/ui_smoke/smoke_boot.py

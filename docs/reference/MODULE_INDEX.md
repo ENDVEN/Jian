@@ -13,7 +13,6 @@ verified: auto
 
 | 文件 | 一句话 | 顶层符号 | 行数 |
 |---|---|---|---|
-| `_tmp_probe.py` | — | 1 | 52 |
 | `config/__init__.py` | — | 0 | 0 |
 | `config/settings.py` | — | 0 | 333 |
 | `core/__init__.py` | — | 0 | 0 |
@@ -160,12 +159,12 @@ verified: auto
 | `scripts/build_data_pack.py` | 离线数据包构建 CLI（DATA-PACK DP1）。 | 3 | 108 |
 | `scripts/check_docs.py` | 文档契约自检（秒级、不依赖 Qt）：写完/搬完文档跑一次。 | 9 | 100 |
 | `scripts/compact_snapshots.py` | P5 快照压实入口（默认只预演）。 | 1 | 53 |
-| `scripts/gen_codemap.py` | 生成 `docs/reference/MODULE_INDEX.md`：**每个 .py 一行**（路径 · 一句话 · 公共符号 · 行数）。 | 4 | 81 |
+| `scripts/gen_codemap.py` | 生成 `docs/reference/MODULE_INDEX.md`：**每个 .py 一行**（路径 · 一句话 · 公共符号 · 行数）。 | 5 | 128 |
 | `scripts/probe_startup.py` | 启动耗时探针（★2.03 / ARCH-PERF P0-5）—— **同一把尺子**，不参与运行。 | 1 | 63 |
 | `scripts/repair_data.py` | P5 数据修复入口（默认只预演，不写盘）。 | 1 | 106 |
 | `scripts/repair_history.py` | 旧版日线修复脚本（已退役）。 | 1 | 103 |
 | `scripts/sync_roster.py` | — | 2 | 48 |
-| `scripts/version_commit.py` | 版本号自动递增提交：py scripts/version_commit.py "短词组 短词组" [--push]。 | 8 | 152 |
+| `scripts/version_commit.py` | 版本号自动递增提交：py scripts/version_commit.py "短词组 短词组" [--push]。 | 9 | 181 |
 | `tests/__init__.py` | — | 0 | 0 |
 | `tests/integration/__init__.py` | — | 0 | 0 |
 | `tests/integration/test_data_pipeline.py` | Integration 层：真实数据湖 + 同步门面 + 多模块，但**不碰网络、不碰用户目录**。 | 2 | 65 |
@@ -199,6 +198,7 @@ verified: auto
 | `tests/unit/test_backfill.py` | — | 2 | 68 |
 | `tests/unit/test_bootstrap_history.py` | — | 1 | 20 |
 | `tests/unit/test_bootstrap_once.py` | — | 1 | 33 |
+| `tests/unit/test_ci_guard.py` | CI 静态检查护栏：MODULE_INDEX 生成器只收 git 可见 .py，不收录 .gitignore 临时脚本。 | 2 | 49 |
 | `tests/unit/test_compaction.py` | — | 1 | 47 |
 | `tests/unit/test_contracts_catalog.py` | — | 4 | 161 |
 | `tests/unit/test_core_math_and_store.py` | 指标 / 净额 / 参数文本 / 组合成分 diff 的纯函数测试（★2.04 / B1 第四层）。 | 4 | 105 |

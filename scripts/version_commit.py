@@ -17,6 +17,8 @@ import subprocess
 import sys
 from datetime import date
 
+from ast import parse as _ast_parse
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION_JSON = os.path.join(ROOT, "version.json")
 SETTINGS = os.path.join(ROOT, "config", "settings.py")
@@ -82,12 +84,43 @@ def sub_once(text: str, pattern: str, repl: str, path: str) -> str:
     return out
 
 
+def preflight() -> None:
+    """提交前本地护栏（与 CI static 同源）：语法 + MODULE_INDEX/文档契约。
+
+    2.61 事故：本地忽略文件 `_tmp_probe.py` 被写进 MODULE_INDEX，push 后 CI
+    干净检出缺该文件而 gen_codemap --check 必红。除 gen_codemap 改为只收 git
+    可见文件外，这里在改动版本号前再拦一次，避免带病提交。
+    """
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    try:
+        import gen_codemap
+        for rel, full in gen_codemap.iter_py_files(ROOT):
+            try:
+                _ast_parse(read(full), filename=rel)
+            except SyntaxError as exc:
+                raise RuntimeError(
+                    f"语法检查失败：{rel}:{exc.lineno}: {exc.msg}") from exc
+    finally:
+        sys.path.pop(0)
+    proc = subprocess.run(
+        [sys.executable, os.path.join("scripts", "check_docs.py")],
+        cwd=ROOT, text=True, encoding="utf-8", errors="replace",
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    if proc.returncode != 0:
+        print(proc.stdout.strip())
+        raise RuntimeError(
+            "提交前检查失败（scripts/check_docs.py）—— 先修复再提交"
+            "（改了 .py 先跑 py scripts/gen_codemap.py）")
+
+
 def main() -> int:
     _force_utf8_stdout()
     args = sys.argv[1:]
     do_push = "--push" in args
     args = [a for a in args if a != "--push"]
     desc = validate_desc(" ".join(args))
+    preflight()
 
     with io.open(VERSION_JSON, encoding="utf-8") as fh:
         meta = json.load(fh)
