@@ -175,7 +175,7 @@ verified: auto
 | `tests/ui_smoke/__init__.py` | — | 0 | 0 |
 | `tests/ui_smoke/smoke_boot.py` | UI smoke 子集：离屏启动主窗口 + 惰性建页 + 组合页首次可见。 | 1 | 143 |
 | `tests/ui_smoke/test_desk_routes.py` | — | 1 | 14 |
-| `tests/ui_smoke/test_download_resilience.py` | — | 5 | 254 |
+| `tests/ui_smoke/test_download_resilience.py` | — | 5 | 270 |
 | `tests/ui_smoke/test_enrich_scheduler.py` | — | 1 | 21 |
 | `tests/ui_smoke/test_etf_flow_ui.py` | ETF-FLOW-TOPIC M1 UI 冒烟：交易系统子分类排序、国家队跟踪页、池编辑。 | 3 | 1133 |
 | `tests/ui_smoke/test_etf_p2.py` | ETF-LOF P2 冒烟（★2.42）：回测/参数研究统一读口 + 基准映射接线。 | 7 | 205 |
@@ -354,7 +354,7 @@ verified: auto
 | `ui/widgets/desk_readout.py` | 读数条的业务翻译（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 5/6）。 | 1 | 80 |
 | `ui/widgets/desk_watch.py` | ★ 自选股（1.23 自 `ui/views/trading_desk.py` 拆出 · §7-B6 STEP 6；v6.24 加分组 · §7-B8 R1/R2）。 | 1 | 523 |
 | `ui/widgets/download_bar.py` | 主窗口底部的**下载状态条** (v1.43 · §7-B11) —— 后台下载时的唯一全局可见出口。 | 1 | 232 |
-| `ui/widgets/download_queue_panel.py` | 下载队列面板 (v1.43 · §7-B11) —— **主窗口内的浮层**，不是独立窗口。 | 4 | 338 |
+| `ui/widgets/download_queue_panel.py` | 下载队列面板 (v1.43 · §7-B11) —— **主窗口内的浮层**，不是独立窗口。 | 4 | 340 |
 | `ui/widgets/draw_overlay.py` | 公式叠层的**唯一渲染器**（§7-B3 B③ · P3）。 | 4 | 239 |
 | `ui/widgets/etf_cost_parts.py` | 国家队跟踪 · 成本跟踪页组件（★2.53 / design/2.53-etf-cost-tracking）。 | 18 | 1363 |
 | `ui/widgets/etf_flow_m2.py` | 国家队跟踪 M2 组件：摘要卡 / 双向强度条 / 归一化份额折线图 / 可点选图例。 | 7 | 442 |

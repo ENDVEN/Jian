@@ -186,7 +186,10 @@ class DownloadQueuePanel(QFrame):
         self._progress_timer.timeout.connect(self.refresh)
         hub.jobs_changed.connect(self.refresh)
         hub.job_progress.connect(self._schedule_refresh)
-        hub.job_finished.connect(lambda *_: self.refresh())
+        hub.job_finished.connect(self._on_job_finished)
+        self.refresh()
+
+    def _on_job_finished(self, *_args) -> None:
         self.refresh()
 
     def _schedule_refresh(self, *_args) -> None:

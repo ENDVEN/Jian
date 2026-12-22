@@ -73,6 +73,10 @@ class TestDownloadBarCrashHardening(unittest.TestCase):
         bar.refresh()
         self.assertEqual((bar.bar.minimum(), bar.bar.maximum()), (0, 100))
         self.assertEqual(bar.bar.value(), 40)
+        panel._progress_timer.stop()
+        panel.deleteLater()
+        bar.deleteLater()
+        hub.deleteLater()
 
     def test_queue_panel_coalesces_progress_refresh(self):
         from PyQt6.QtCore import QObject, pyqtSignal
@@ -98,14 +102,26 @@ class TestDownloadBarCrashHardening(unittest.TestCase):
 
         hub = _Hub()
         panel = DownloadQueuePanel(hub)
-        calls = []
-        orig = panel.refresh
-        panel._progress_timer.timeout.disconnect()
-        panel._progress_timer.timeout.connect(lambda: (calls.append(1), orig()))
-        for i in range(20):
-            hub.job_progress.emit(1, i, 20, "A")
-        self.assertLessEqual(len(calls), 1)      # 尚未到 120ms 不重建表
-        self.assertTrue(panel._progress_timer.isActive())
+        try:
+            calls = []
+            orig = panel.refresh
+            panel._progress_timer.timeout.disconnect()
+            panel._progress_timer.timeout.connect(lambda: (calls.append(1), orig()))
+            for i in range(20):
+                hub.job_progress.emit(1, i, 20, "A")
+            self.assertLessEqual(len(calls), 1)      # 尚未到 120ms 不重建表
+            self.assertTrue(panel._progress_timer.isActive())
+        finally:
+            # 必须停掉单次定时器并解绑临时 lambda：否则 120ms 后会落入后续测试的
+            # processEvents，若 panel/hub 已被 GC 会抛未捕获异常并让 PyQt 直接 abort
+            # （★2.63 CI 事故：崩在 test_etf_flow_ui 的 app.processEvents()）。
+            panel._progress_timer.stop()
+            try:
+                panel._progress_timer.timeout.disconnect()
+            except TypeError:
+                pass
+            panel.deleteLater()
+            hub.deleteLater()
 
 
 class _StubService:
