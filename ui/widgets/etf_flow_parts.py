@@ -20,7 +20,7 @@ from ui.widgets.styles import ui_font
 __all__ = [
     "build_etf_flow_qss", "qss_color", "to_qcolor", "tone_color",
     "SignalGauge", "MiniBar", "MetricCard", "CompCard", "RankList",
-    "ElidedLabel", "make_chip",
+    "DualTrackCard", "ElidedLabel", "make_chip",
 ]
 
 _RGBA_RE = re.compile(r"^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$")
@@ -87,6 +87,18 @@ QFrame#EtfHero {{ background: {c['surface']}; border: 1px solid {c['border']}; b
 QFrame#EtfComp {{ background: {c['surface_alt']}; border: 1px solid {c['border']}; border-radius: 9px; }}
 QFrame#EtfSourceCard {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 10px; }}
 QFrame#EtfCallout {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 12px; }}
+QFrame#EtfTrack {{ background: {c['surface_alt']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+QLabel#EtfTrackKick {{ font-size: 11px; font-weight: 700; color: {c['muted']}; }}
+QLabel#EtfTrackBadge {{ font-size: 10px; font-weight: 700; border-radius: 7px; padding: 1px 6px;
+    background: {c['surface']}; border: 1px solid {c['border']}; color: {c['muted']}; }}
+QLabel#EtfTrackDate {{ font-size: 10.5px; font-weight: 700; color: {c['faint']}; }}
+QLabel#EtfTrackValue {{ font-size: 25px; font-weight: 800; color: {c['text']}; }}
+QLabel#EtfTrackUnit {{ font-size: 12px; font-weight: 600; color: {c['muted']}; }}
+QLabel#EtfTrackSub {{ font-size: 11px; color: {c['faint']}; }}
+QLabel#EtfTrackLine {{ font-size: 11.5px; color: {c['text_secondary']}; }}
+QFrame#EtfCrossStrip {{ background: {c['surface_alt']}; border: 1px solid {c['border']}; border-radius: 9px; }}
+QLabel#EtfCrossTitle {{ font-size: 12.5px; font-weight: 700; color: {c['text']}; }}
+QLabel#EtfCrossDesc {{ font-size: 12px; color: {c['text_secondary']}; }}
 QFrame#EtfRankRow {{ background: transparent; border: none; border-bottom: 1px solid {c['border']}; }}
 QFrame#EtfRankRow:hover {{ background: {c['row_hover']}; }}
 QLabel#EtfTitle {{ font-size: 22px; font-weight: 700; color: {c['text']}; }}
@@ -580,23 +592,30 @@ class RankList(QFrame):
         lay.setContentsMargins(12, 10, 12, 8)
         lay.setSpacing(4)
         head = QHBoxLayout()
-        t = QLabel(title)
-        t.setObjectName("EtfCardTitle")
-        head.addWidget(t)
+        self.lbl_title = QLabel(title)
+        self.lbl_title.setObjectName("EtfCardTitle")
+        head.addWidget(self.lbl_title)
         head.addStretch(1)
         if legend:
-            leg = QLabel(f"● {legend}")
-            leg.setObjectName("EtfRankLegend")
-            leg.setStyleSheet(f"color:{qss_color(theme_tokens().heat_text)};")
-            head.addWidget(leg)
-        m = QLabel(meta)
-        m.setObjectName("EtfCardMeta")
-        head.addWidget(m)
+            self.lbl_legend = QLabel(f"● {legend}")
+            self.lbl_legend.setObjectName("EtfRankLegend")
+            self.lbl_legend.setStyleSheet(f"color:{qss_color(theme_tokens().heat_text)};")
+            head.addWidget(self.lbl_legend)
+        self.lbl_meta = QLabel(meta)
+        self.lbl_meta.setObjectName("EtfCardMeta")
+        head.addWidget(self.lbl_meta)
         lay.addLayout(head)
         self._body = QVBoxLayout()
         self._body.setSpacing(0)
         lay.addLayout(self._body)
         lay.addStretch(1)
+
+    def set_header(self, title: str | None = None, meta: str | None = None) -> None:
+        """动态切换榜单标题/口径（同一数据日下随份额/明线口径变化）。"""
+        if title is not None:
+            self.lbl_title.setText(str(title))
+        if meta is not None:
+            self.lbl_meta.setText(str(meta))
 
     def _clear(self) -> None:
         while self._body.count():
@@ -635,6 +654,151 @@ class RankList(QFrame):
                            bar_color, val_color)
             row.clicked.connect(self.row_clicked)
             self._body.addWidget(row)
+
+
+def _tone_palette(tone: str, t: ThemeTokens) -> tuple[str, str, str]:
+    """tone -> (背景, 边框, 文字)；未知 tone 回落中性 token。"""
+    key = str(tone or "muted")
+    table = {
+        "pos": (t.positive_soft, t.positive_border, t.positive),
+        "neg": (t.negative_soft, t.negative_border, t.negative),
+        "warn": (t.warning_soft, t.warning_border, t.warning),
+        "accent": (t.accent_soft, t.accent_border, t.accent),
+        "muted": (t.surface_alt, t.border, t.muted),
+    }
+    return table.get(key, (t.surface_alt, t.border, t.muted))
+
+
+class _TrackPanel(QFrame):
+    """明暗双轨中的单轨面板（左明线 / 右暗线）。"""
+
+    def __init__(self, kicker: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("EtfTrack")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self.lbl_kick = QLabel(kicker)
+        self.lbl_kick.setObjectName("EtfTrackKick")
+        head.addWidget(self.lbl_kick)
+        self.lbl_badge = QLabel("")
+        self.lbl_badge.setObjectName("EtfTrackBadge")
+        head.addWidget(self.lbl_badge)
+        head.addStretch(1)
+        self.lbl_date = QLabel("—")
+        self.lbl_date.setObjectName("EtfTrackDate")
+        head.addWidget(self.lbl_date)
+        lay.addLayout(head)
+        vrow = QHBoxLayout()
+        vrow.setSpacing(4)
+        self.lbl_value = QLabel("—")
+        self.lbl_value.setObjectName("EtfTrackValue")
+        vrow.addWidget(self.lbl_value, 0, Qt.AlignmentFlag.AlignBaseline)
+        self.lbl_unit = QLabel("亿")
+        self.lbl_unit.setObjectName("EtfTrackUnit")
+        vrow.addWidget(self.lbl_unit, 0, Qt.AlignmentFlag.AlignBaseline)
+        vrow.addStretch(1)
+        lay.addLayout(vrow)
+        self.lbl_sub = QLabel("—")
+        self.lbl_sub.setObjectName("EtfTrackSub")
+        self.lbl_sub.setWordWrap(True)
+        lay.addWidget(self.lbl_sub)
+        self.lbl_line = QLabel("")
+        self.lbl_line.setObjectName("EtfTrackLine")
+        self.lbl_line.setWordWrap(True)
+        lay.addWidget(self.lbl_line)
+        self.lbl_top = QLabel("")
+        self.lbl_top.setObjectName("EtfTrackSub")
+        self.lbl_top.setWordWrap(True)
+        lay.addWidget(self.lbl_top)
+
+    def set_data(self, d: dict) -> None:
+        t = theme_tokens()
+        d = d or {}
+        tone = str(d.get("tone") or "muted")
+        bg, bd, fg = _tone_palette(tone, t)
+        self.lbl_date.setText(str(d.get("date_text") or "—"))
+        badge = str(d.get("badge") or "")
+        self.lbl_badge.setText(badge)
+        self.lbl_badge.setVisible(bool(badge))
+        self.lbl_badge.setStyleSheet(
+            f"background:{qss_color(bg)}; border:1px solid {qss_color(bd)};"
+            f" color:{qss_color(fg)};")
+        self.lbl_value.setText(str(d.get("value_text") or "—"))
+        self.lbl_unit.setText(str(d.get("unit") or "亿"))
+        v_color = {"pos": t.positive, "neg": t.negative,
+                   "warn": t.warning, "accent": t.accent,
+                   "muted": t.muted}.get(tone, t.text)
+        self.lbl_value.setStyleSheet(f"color:{qss_color(v_color)};")
+        self.lbl_sub.setText(str(d.get("sub") or "—"))
+        line = str(d.get("line") or "")
+        self.lbl_line.setText(line)
+        self.lbl_line.setVisible(bool(line))
+        top = str(d.get("top") or "")
+        self.lbl_top.setText(top)
+        self.lbl_top.setVisible(bool(top))
+
+
+class DualTrackCard(QFrame):
+    """明暗对照卡：左=明线（二级市场盘面·行情日），右=暗线（一级申赎·份额日），底部判读条。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("EtfCard")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 11, 14, 11)
+        lay.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title = QLabel("明暗对照")
+        title.setObjectName("EtfCardTitle")
+        head.addWidget(title)
+        meta = QLabel("同一数据日：明线 = 二级市场盘面（外盘−内盘/量价） · 暗线 = 一级市场申赎（份额净申购）；缺失显示待披露/—")
+        meta.setObjectName("EtfCardMeta")
+        head.addWidget(meta)
+        head.addStretch(1)
+        lay.addLayout(head)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.panel_market = _TrackPanel("明线 · 二级市场买盘")
+        self.panel_share = _TrackPanel("暗线 · 一级市场申赎")
+        row.addWidget(self.panel_market, 1)
+        row.addWidget(self.panel_share, 1)
+        lay.addLayout(row)
+        strip = QFrame()
+        strip.setObjectName("EtfCrossStrip")
+        sl = QVBoxLayout(strip)
+        sl.setContentsMargins(10, 8, 10, 8)
+        sl.setSpacing(3)
+        self.lbl_cross_title = QLabel("—")
+        self.lbl_cross_title.setObjectName("EtfCrossTitle")
+        self.lbl_cross_title.setWordWrap(True)
+        sl.addWidget(self.lbl_cross_title)
+        self.lbl_cross_desc = QLabel("")
+        self.lbl_cross_desc.setObjectName("EtfCrossDesc")
+        self.lbl_cross_desc.setWordWrap(True)
+        sl.addWidget(self.lbl_cross_desc)
+        lay.addWidget(strip)
+
+    def set_data(self, light: dict, dark: dict, cross: dict) -> None:
+        t = theme_tokens()
+        self.panel_market.set_data(light or {})
+        self.panel_share.set_data(dark or {})
+        cross = cross or {}
+        tone = str(cross.get("tone") or "muted")
+        color = {
+            "positive": t.positive, "negative": t.negative,
+            "warning": t.warning, "accent": t.accent,
+            "muted": t.muted, "pos": t.positive, "neg": t.negative,
+            "warn": t.warning,
+        }.get(tone, t.muted)
+        self.lbl_cross_title.setText(str(cross.get("title") or "—"))
+        self.lbl_cross_title.setStyleSheet(f"color:{qss_color(color)};")
+        desc = str(cross.get("desc") or "")
+        self.lbl_cross_desc.setText(desc)
+        self.lbl_cross_desc.setVisible(bool(desc))
 
 
 def make_chip(text: str, kind: str = "normal") -> QLabel:

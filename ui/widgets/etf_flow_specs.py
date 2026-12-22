@@ -39,7 +39,8 @@ class PanelSpec:
 
 
 VIEW_SPECS = (
-    ViewSpec("overview", "概览", "overview", True, "评分 + 四指标 + 双榜 + 快照"),
+    ViewSpec("overview", "概览", "overview", True,
+             "暗线信号 + 明线四指标 + 明暗对照 + 三榜（放量/申购/明线资金）+ 快照"),
     ViewSpec("rescue", "救市监测", "rescue", True,
              "市场平均担保比例 · 自动压力区段 · 本地事件注记（只读）"),
     ViewSpec("trend", "资金走势", "trend", True, "归一化份额分组折线（分组可编辑）"),

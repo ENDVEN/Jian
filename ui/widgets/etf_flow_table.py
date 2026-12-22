@@ -43,6 +43,7 @@ DETAIL_COLUMNS = (
     ColumnSpec("amount", "成交额(亿)", 86, "right", "num"),
     ColumnSpec("ratio", "较20日均", 128, "right", "ratio"),
     ColumnSpec("active", "主动净买入(亿)", 116, "right", "active"),
+    ColumnSpec("em_main", "主力净流入·代(亿)", 132, "right", "em_flow"),
     ColumnSpec("pct", "涨跌", 78, "right", "pct"),
     ColumnSpec("shares", "份额(亿份)", 96, "right", "num"),
     ColumnSpec("flow", "份额净申购(亿)", 132, "right", "flow"),
@@ -99,12 +100,21 @@ def format_cell(item: dict, spec: ColumnSpec) -> str:
         r = _num(item.get("volume_ratio"))
         return "—" if r is None else f"{r:.2f}×"
     if k == "active":
-        return _fmt(item.get("active_net_buy_yi"), 2, signed=True)
+        v = item.get("quote_active_net_buy_yi")
+        if v is None:
+            v = item.get("active_net_buy_yi")
+        return _fmt(v, 2, signed=True)
+    if k == "em_main":
+        return _fmt(item.get("em_main_net_yi"), 2, signed=True)
     if k == "pct":
         return _fmt(item.get("pct"), 2, signed=True, suffix="%")
     if k == "shares":
+        if _num(item.get("shares_yi")) is None and item.get("share_pending"):
+            return "待披露"
         return _fmt(item.get("shares_yi"), 2)
     if k == "flow":
+        if _num(item.get("net_subscription_yi")) is None and item.get("share_pending"):
+            return "待披露"
         return _fmt(item.get("net_subscription_yi"), 2, signed=True)
     if k == "date":
         d = item.get("share_date") or item.get("data_date") or ""
@@ -153,7 +163,26 @@ class EtfFlowTableModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.ToolTipRole:
             if row.get("kind") == "data":
                 it = row["item"]
-                return f"{it.get('name')}（{it.get('symbol')}）"
+                base = f"{it.get('name')}（{it.get('symbol')}）"
+                spec = self._columns[col]
+                if spec.key == "active":
+                    d = str(it.get("active_net_buy_date") or it.get("quote_date") or "")
+                    if d:
+                        base += (f"\n主动净买入：数据日 {d}（外盘−内盘推算；"
+                                 "历史日优先本地快照归档，无归档时显示 —）")
+                    else:
+                        base += "\n主动净买入：该数据日无外盘−内盘数据（历史日可用东财主力资金代理列参考）"
+                elif spec.key == "em_main":
+                    base += ("\n主力净流入·代：东财超大单+大单净流入（订单拆分口径，"
+                             "非外盘−内盘；明线历史代理）")
+                elif spec.key in ("flow", "shares"):
+                    if it.get("share_pending"):
+                        base += "\n份额/净值尚未披露（交易所通常 T+1），显示待披露，不借用前一交易日"
+                    else:
+                        sd = str(it.get("share_date") or it.get("data_date") or "")
+                        if sd:
+                            base += f"\n份额数据日：{sd}"
+                return base
             return None
         if role == Qt.ItemDataRole.DisplayRole:
             if row.get("kind") == "data":
@@ -261,9 +290,18 @@ class EtfFlowTableModel(QAbstractTableModel):
                 if not grows and not (self._filter_group == g or (g == "core" and not filtered)):
                     continue
                 amt = sum(_num(it.get("amount_yi")) or 0.0 for it in grows)
-                flow = sum(_num(it.get("net_subscription_yi")) or 0.0 for it in grows)
-                summary = (f"成交额 {amt:,.1f} 亿 · 份额净申购 {flow:+,.1f} 亿"
-                           if grows else "暂无成分")
+                flow_vals = [_num(it.get("net_subscription_yi")) for it in grows]
+                has_flow = any(v is not None for v in flow_vals)
+                any_pending = any(it.get("share_pending") for it in grows)
+                if not grows:
+                    summary = "暂无成分"
+                elif has_flow:
+                    flow = sum(v for v in flow_vals if v is not None)
+                    summary = f"成交额 {amt:,.1f} 亿 · 份额净申购 {flow:+,.1f} 亿"
+                elif any_pending:
+                    summary = f"成交额 {amt:,.1f} 亿 · 份额待披露"
+                else:
+                    summary = f"成交额 {amt:,.1f} 亿 · 份额净申购 —"
                 rows.append({
                     "kind": "group", "group": g,
                     "label": GROUP_LABELS.get(g, g),
@@ -355,6 +393,9 @@ class EtfFlowDelegate(QStyledItemDelegate):
             key = spec.key
             val = item.get("mktcap_yi" if key == "mktcap" else
                            ("amount_yi" if key == "amount" else "shares_yi"))
+            if key == "shares" and val is None and item.get("share_pending"):
+                self._draw_text(p, rect, "待披露", ui_font(11), t.warning, right)
+                return
             digits = 2 if key == "shares" else 1
             txt = _fmt(val, digits)
             color = t.text if val is not None else t.faint
@@ -375,12 +416,23 @@ class EtfFlowDelegate(QStyledItemDelegate):
                                   t.heat if hot else t.accent)
             return
         if k == "active":
-            v = _num(item.get("active_net_buy_yi"))
+            v = _num(item.get("quote_active_net_buy_yi"))
+            if v is None:
+                v = _num(item.get("active_net_buy_yi"))
             if v is None:
                 self._draw_text(p, rect, "—", ui_font(12), t.faint, right)
                 return
             color = t.positive if v >= 0 else t.negative
             self._draw_text(p, rect, _fmt(v, 2, signed=True), ui_font(12, bold=True), color, right)
+            return
+        if k == "em_flow":
+            v = _num(item.get("em_main_net_yi"))
+            if v is None:
+                self._draw_text(p, rect, "—", ui_font(12), t.faint, right)
+                return
+            color = t.positive if v >= 0 else t.negative
+            self._draw_text(p, rect, _fmt(v, 2, signed=True), ui_font(11, bold=False),
+                            t.text_secondary, right)
             return
         if k == "pct":
             v = _num(item.get("pct"))
@@ -394,6 +446,9 @@ class EtfFlowDelegate(QStyledItemDelegate):
         if k == "flow":
             v = _num(item.get("net_subscription_yi"))
             if v is None:
+                if item.get("share_pending"):
+                    self._draw_text(p, rect, "待披露", ui_font(11), t.warning, right)
+                    return
                 self._draw_text(p, rect, "—", ui_font(12), t.faint, right)
                 return
             color = t.positive if v >= 0 else t.negative

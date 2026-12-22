@@ -58,14 +58,17 @@ class HistoryDateDialog(QDialog):
 
     def __init__(self, parent=None, dates=None, current: str | None = None,
                  earliest_date: str = HISTORY_EARLIEST_DATE,
-                 trading_dates=None, calendar_dates=None):
+                 trading_dates=None, calendar_dates=None,
+                 latest_view_date: str = ""):
         super().__init__(parent)
         self.setWindowTitle("历史回看")
         self.setModal(True)
         self.setMinimumSize(440, 530)
         self.setStyleSheet(build_history_qss())
         self._dates = sorted({str(d) for d in (dates or []) if str(d)})
-        self._available = set(self._dates)
+        self._latest_view = str(latest_view_date or (self._dates[-1] if self._dates else ""))
+        self._view_dates = sorted(set(self._dates) | ({self._latest_view} if self._latest_view else set()))
+        self._available = set(self._view_dates)
         self._current = str(current or "")
         self._earliest = str(earliest_date or HISTORY_EARLIEST_DATE)
         self._trading_dates = {str(d) for d in (trading_dates or []) if str(d)}
@@ -85,7 +88,8 @@ class HistoryDateDialog(QDialog):
         title.setObjectName("HistTitle")
         root.addWidget(title)
         hint = QLabel(
-            "高亮 = 本地已有可用数据；斜体 = 本地没有可用历史（回看时按需后台回补）；"
+            "高亮 = 本地可查看数据；斜体 = 本地没有可用历史（回看时按需后台回补）；"
+            "最新交易日（含今天）可直接查看（份额未披露时显示待披露）；"
             "非交易日会自动向前回退到最近有数据日。")
         hint.setObjectName("HistHint")
         hint.setWordWrap(True)
@@ -117,16 +121,22 @@ class HistoryDateDialog(QDialog):
             qmax = today
         if qmax < qmin:
             qmax = qmin
+        lv_q = QDate.fromString(self._latest_view, "yyyy-MM-dd") if self._latest_view else QDate()
+        if lv_q.isValid() and lv_q > qmax:
+            qmax = lv_q
         self.calendar.setDateRange(qmin, qmax)
         self._paint_formats(qmin, qmax)
 
         if self._dates:
-            init = self._current if self._current in self._available else self._dates[-1]
+            init = (self._current if self._current in self._available
+                    else (self._latest_view or self._dates[-1]))
             self.calendar.setSelectedDate(QDate.fromString(init, "yyyy-MM-dd"))
             self._resolved = init
             self._result = init
+            lv_txt = (f"；最新数据日 {self._latest_view}（可直接查看）"
+                      if self._latest_view else "")
             range_lbl = QLabel(
-                f"本地可用：{self._dates[0]} ~ {self._dates[-1]}（共 {len(self._dates)} 个交易日）；"
+                f"本地可用：{self._dates[0]} ~ {self._dates[-1]}（共 {len(self._dates)} 个交易日）{lv_txt}；"
                 f"更早或本地缺失的交易日（最早 {self._earliest}）可在回看时按需回补。")
         else:
             self.calendar.setSelectedDate(qmax)
@@ -215,7 +225,10 @@ class HistoryDateDialog(QDialog):
         requested = qdate.toString("yyyy-MM-dd")
         if not self._dates:
             return requested, True, False
-        if requested in self._available:
+        if self._latest_view and requested == self._latest_view:
+            # 最新数据日（今天/最新交易日）直接可看（份额未披露显示待披露），绝不回补/跳回前一日
+            return self._latest_view, False, False
+        if requested in self._view_dates:
             return requested, False, False
         local_min = self._dates[0]
         if requested < local_min:
@@ -224,7 +237,7 @@ class HistoryDateDialog(QDialog):
         if self._is_trading_day(requested):
             # 是交易日但本地没有可用份额/净值历史 → 不是“跳到更早日”，而是按需回补
             return requested, True, False
-        resolved = resolve_history_date(requested, self._dates)
+        resolved = resolve_history_date(requested, self._view_dates)
         snapped = bool(resolved and resolved != requested)
         return resolved, False, snapped
 
@@ -237,16 +250,25 @@ class HistoryDateDialog(QDialog):
         if not self._resolved:
             self.lbl_info.setText("请选择日期；早于本地范围可回看并补历史。")
             return
-        prefix = "当前回看：" if self._current else "最新交易日："
         if self._snapped and self._snapped_from:
             self.lbl_info.setText(
                 f"{self._snapped_from} 无数据，已向前回退到最近有数据日 {self._resolved}。")
-        else:
-            self.lbl_info.setText(f"{prefix}{self._resolved}")
+            return
+        if self._latest_view and self._resolved == self._latest_view:
+            self.lbl_info.setText(
+                f"最新数据日：{self._resolved}（所有面板统一按该日；份额未披露时显示待披露，不借用前一交易日）。")
+            return
+        prefix = "当前回看：" if self._current else "历史回看："
+        self.lbl_info.setText(f"{prefix}{self._resolved}")
 
     def _sync_buttons(self) -> None:
         self.btn_ok.setEnabled(bool(self._resolved))
-        self.btn_ok.setText("回看并补历史" if self._needs_backfill else "回看")
+        if self._needs_backfill:
+            self.btn_ok.setText("回看并补历史")
+        elif self._latest_view and self._resolved == self._latest_view:
+            self.btn_ok.setText("查看最新")
+        else:
+            self.btn_ok.setText("回看")
 
     def _on_clicked(self, qdate: QDate) -> None:
         requested = qdate.toString("yyyy-MM-dd")

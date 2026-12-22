@@ -43,6 +43,7 @@ AkShare → data/akshare_feed.py → ~/.jian_data/data_lake/*.parquet（Parquet 
 | 逐文件职责 | `docs/reference/MODULE_INDEX.md`（自动生成；`CODEMAP.md` 为过期手工版） |
 | 踩过的坑（151 条 + 早期 1–70） | `docs/playbook/INDEX.md`（按关键词搜，别通读） |
 | 设计样板状态 | `design/README.md` |
+| 国家队跟踪：历史「外盘−内盘」缺口、现用代理/量价替代及真实源接入必读 | `docs/plans/active/ETF-FLOW-TOPIC.md` §24（数据源缺口与替代口径登记） |
 
 ## 4. 五条硬规定（不可妥协）
 

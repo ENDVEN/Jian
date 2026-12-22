@@ -4,6 +4,8 @@
   · `etf_flow_pool.json`     可编辑 ETF 池（默认 20 核心 + 4 扩展观察）
   · `etf_flow_sources.json`  最近一次刷新各数据源回执
   · `etf_flow_quotes.json`   最新交易日腾讯行情快照（外盘/内盘推算，可选）
+  · `etf_flow_quotes_history.json` 按交易日归档的腾讯行情快照（明线本地历史）
+  · `etf_flow_moneyflow.json` 东财历史资金流（超大单+大单；历史明线代理，非外盘−内盘）
 原子写：`<file>.tmp` + `os.replace`。
 """
 from __future__ import annotations
@@ -18,10 +20,12 @@ from data.etf_flow_contracts import (default_pool, default_trend_groups,
 
 __all__ = [
     "POOL_FILE", "SOURCES_FILE", "QUOTES_FILE", "TREND_GROUPS_FILE",
-    "ROUND_OVERRIDES_FILE",
+    "ROUND_OVERRIDES_FILE", "QUOTE_HISTORY_FILE", "MONEYFLOW_FILE",
     "load_pool", "save_pool", "reset_default_pool",
     "load_source_receipts", "save_source_receipts",
     "load_quotes", "save_quotes",
+    "load_quote_history", "append_quotes_history",
+    "load_moneyflow_history", "merge_moneyflow_history",
     "load_trend_groups", "save_trend_groups", "reset_default_trend_groups",
     "load_round_overrides", "save_round_overrides", "clear_round_overrides",
 ]
@@ -31,6 +35,14 @@ SOURCES_FILE = "etf_flow_sources.json"
 QUOTES_FILE = "etf_flow_quotes.json"
 TREND_GROUPS_FILE = "etf_flow_trend_groups.json"
 ROUND_OVERRIDES_FILE = "etf_flow_round_overrides.json"
+QUOTE_HISTORY_FILE = "etf_flow_quotes_history.json"
+MONEYFLOW_FILE = "etf_flow_moneyflow.json"
+
+_QUOTE_HISTORY_KEYS = (
+    "price", "pct", "amount", "amount_yi", "active_net_buy_yi", "outer", "inner",
+    "prev_close", "open", "volume", "high", "low", "amplitude_pct", "ts",
+    "trade_date", "name",
+)
 
 
 def _path(name: str) -> str:
@@ -103,6 +115,100 @@ def save_quotes(quotes: dict) -> bool:
     data = dict(quotes or {})
     data.setdefault("updated_at", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     return _write_json(QUOTES_FILE, data)
+
+
+def load_quote_history() -> dict[str, dict[str, dict]]:
+    """读本地行情快照历史：`{date: {code: quote}}`；缺失/损坏回落空 dict。"""
+    raw = _read_json(QUOTE_HISTORY_FILE, {})
+    if not isinstance(raw, dict):
+        return {}
+    dates = raw.get("dates") if isinstance(raw.get("dates"), dict) else raw
+    out: dict[str, dict[str, dict]] = {}
+    for d, codes in dates.items():
+        ds = str(d or "")[:10]
+        if len(ds) != 10 or not isinstance(codes, dict):
+            continue
+        clean = {str(c): dict(q) for c, q in codes.items() if isinstance(q, dict)}
+        if clean:
+            out[ds] = clean
+    return out
+
+
+def append_quotes_history(quotes: dict, updated_at: str | None = None) -> bool:
+    """把最新腾讯行情快照按 trade_date 合并进本地历史（保留旧日期，不覆盖其他日期）。"""
+    if not isinstance(quotes, dict):
+        return False
+    if "quotes" in quotes and isinstance(quotes.get("quotes"), dict):
+        quotes = quotes["quotes"]
+    hist = load_quote_history()
+    changed = False
+    for code, q in quotes.items():
+        if not isinstance(q, dict):
+            continue
+        ds = str(q.get("trade_date") or "")[:10]
+        if len(ds) != 10 or ds[4] != "-":
+            continue
+        rec = {"trade_date": ds, "name": str(q.get("name") or "")}
+        for key in _QUOTE_HISTORY_KEYS:
+            if key == "trade_date" or key == "name":
+                continue
+            if q.get(key) is not None:
+                rec[key] = q.get(key)
+        hist.setdefault(ds, {})[str(code)] = rec
+        changed = True
+    if not changed:
+        return False
+    payload = {
+        "version": 1,
+        "updated_at": updated_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "dates": {d: hist[d] for d in sorted(hist)},
+    }
+    return _write_json(QUOTE_HISTORY_FILE, payload)
+
+
+def load_moneyflow_history() -> dict[str, dict[str, dict]]:
+    """读本地东财历史资金流：`{code: {date: rec}}`；缺失/损坏回落空 dict。"""
+    raw = _read_json(MONEYFLOW_FILE, {})
+    if not isinstance(raw, dict):
+        return {}
+    codes = raw.get("codes") if isinstance(raw.get("codes"), dict) else raw
+    out: dict[str, dict[str, dict]] = {}
+    for code, rows in codes.items():
+        if not isinstance(rows, dict):
+            continue
+        clean = {str(d)[:10]: dict(v) for d, v in rows.items() if isinstance(v, dict)}
+        if clean:
+            out[str(code)] = clean
+    return out
+
+
+def merge_moneyflow_history(new_data: dict, fetched_at: str | None = None) -> tuple[bool, int]:
+    """合并东财历史资金流（按代码/日期，保留旧日期）；返回 (是否写入, 合并条数)。"""
+    if not isinstance(new_data, dict) or not new_data:
+        return False, 0
+    hist = load_moneyflow_history()
+    merged = 0
+    for code, rows in new_data.items():
+        if not isinstance(rows, dict):
+            continue
+        bucket = hist.setdefault(str(code), {})
+        for d, rec in rows.items():
+            ds = str(d or "")[:10]
+            if len(ds) != 10 or ds[4] != "-" or not isinstance(rec, dict):
+                continue
+            item = dict(rec)
+            item["date"] = ds
+            bucket[ds] = item
+            merged += 1
+    if not merged:
+        return False, 0
+    payload = {
+        "version": 1,
+        "source": "eastmoney_fflow",
+        "updated_at": fetched_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "codes": {c: {d: hist[c][d] for d in sorted(hist[c])} for c in sorted(hist)},
+    }
+    return _write_json(MONEYFLOW_FILE, payload), merged
 
 
 def load_trend_groups() -> list[dict]:

@@ -14,15 +14,21 @@ import pandas as pd
 from config import settings
 from core.etf_flow_metrics import (DEFAULT_RULE_VERSION,
                                    available_overview_dates,
+                                   available_view_dates,
                                    compute_overview,
                                    compute_structure_series,
                                    compute_trend_series)
 from core.etf_flow_state import EtfFlowFilterState
 from data.etf_flow_contracts import HISTORY_EARLIEST_DATE
-from data.etf_flow_feed import (EtfFlowCancelled, fetch_etf_daily_adjusted,
+from data.etf_flow_feed import (EtfFlowCancelled, fetch_eastmoney_fflow,
+                                fetch_etf_daily_adjusted,
                                 fetch_etf_nav, fetch_sse_shares,
                                 fetch_szse_shares, fetch_tencent_quotes)
-from data.etf_flow_store import (load_pool, load_quotes, load_source_receipts,
+from data.etf_flow_store import (append_quotes_history,
+                                 load_moneyflow_history, load_pool,
+                                 load_quote_history, load_quotes,
+                                 load_source_receipts,
+                                 merge_moneyflow_history,
                                  save_quotes, save_source_receipts)
 from data.lake_cache import load_shared_data
 from data.market_db import get_lake
@@ -79,13 +85,17 @@ def load_cached_overview(pool=None, state: EtfFlowFilterState | None = None,
     """读本地缓存计算概览；无数据时返回 ok=False（不抛异常）。
 
     as_of_date 传入时按历史回看口径计算（只用截至该日的数据；非可用日只向前回退）。
+    所有面板统一按同一数据日对齐（份额未披露显示待披露，不借用前一日）。
     """
     pool, daily_map, share_map = _load_inputs(pool)
     quotes = load_quotes()
+    quote_history = load_quote_history()
+    moneyflow = load_moneyflow_history()
     version = state.signal_version if state is not None else DEFAULT_RULE_VERSION
     return compute_overview(pool, daily_map, share_map, quotes,
                             rule_version=version, as_of_date=as_of_date,
-                            cache={})
+                            cache={}, quote_history=quote_history,
+                            moneyflow=moneyflow)
 
 
 def available_history_dates(pool=None, state: EtfFlowFilterState | None = None) -> list[str]:
@@ -126,12 +136,19 @@ def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = No
     pool, daily_map, share_map = _load_inputs(pool)
     cache: dict = {}
     quotes = load_quotes()
+    quote_history = load_quote_history()
+    moneyflow = load_moneyflow_history()
     version = state.signal_version if state is not None else DEFAULT_RULE_VERSION
     overview = compute_overview(pool, daily_map, share_map, quotes,
                                 rule_version=version, as_of_date=as_of_date,
-                                cache=cache)
+                                cache=cache, quote_history=quote_history,
+                                moneyflow=moneyflow)
     history_dates = available_overview_dates(pool, daily_map, share_map, cache=cache)
-    trading_dates = sorted({d for df in daily_map.values() for d in _df_dates(df, cache)})
+    view_dates = available_view_dates(pool, daily_map, share_map, quotes,
+                                      quote_history=quote_history, cache=cache)
+    trading_dates = sorted(set(
+        {d for df in daily_map.values() for d in _df_dates(df, cache)}
+        | set(view_dates)))
     target_for_m2 = str(overview.get("target_date") or as_of_date or "")
     structure = compute_structure_series(
         pool, daily_map, share_map, end_date=target_for_m2 or None, days=20,
@@ -145,6 +162,11 @@ def load_pool_overview_and_meta(pool=None, state: EtfFlowFilterState | None = No
         "receipts": load_source_receipts(),
         "quotes_meta": {"updated_at": str((quotes or {}).get("updated_at") or "")},
         "history_dates": history_dates,
+        "view_dates": view_dates,
+        "latest_view_date": view_dates[-1] if view_dates else "",
+        "latest_share_date": (
+            str(overview.get("latest_share_date")
+                or (history_dates[-1] if history_dates else ""))),
         "trading_dates": trading_dates,
         "calendar_dates": _local_calendar_dates(),
         "coverage": _coverage_summary(pool, daily_map, share_map, history_dates,
@@ -323,7 +345,7 @@ def refresh_pool(pool=None, lookback: int = 120, progress_cb=None,
     codes = [str(e.get("symbol")) for e in entries]
     lake = get_lake()
     n = len(codes)
-    total = n + 4
+    total = n + 5
     done = 0
     errors: dict[str, list[str]] = {}
     receipts: dict[str, dict] = {}
@@ -466,13 +488,48 @@ def refresh_pool(pool=None, lookback: int = 120, progress_cb=None,
     errors["tencent_quote"] = [quote_err] if quote_err else []
     if quotes:
         save_quotes({"updated_at": _now(), "quotes": quotes})
+        try:
+            append_quotes_history(quotes, updated_at=_now())
+        except Exception as exc:  # noqa: BLE001
+            errors["tencent_quote"].append(f"快照归档失败: {type(exc).__name__}: {str(exc)[:80]}")
     receipts["tencent_quote"] = _receipt(
         "腾讯行情快照（外盘/内盘）", "tencent",
         "ok" if quotes and not quote_err else ("partial" if quotes else "error"),
         rows=len(quotes),
         data_date=max((q.get("trade_date") or "") for q in quotes.values()) if quotes else "",
-        error=quote_err, note="仅最新交易日；可选确认项")
+        error=quote_err,
+        note="仅最新交易日；明线盘面（外盘−内盘/量价），按日归档本地历史；可选确认项")
     tick("最新行情")
+
+    # 6.5) 东财历史资金流（明线代理：近约 120 交易日；优先本地归档后逐步积累外盘−内盘）
+    if cancel_cb and cancel_cb():
+        raise EtfFlowCancelled("已取消刷新")
+    flow_data, flow_err = ({}, [])
+    try:
+        flow_data, flow_err = fetch_eastmoney_fflow(
+            codes, cancel_cb=cancel_cb,
+            progress_cb=(lambda i, n, msg: progress_cb(done, total, msg)
+                         if progress_cb else None))
+    except EtfFlowCancelled:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        flow_err = [f"{type(exc).__name__}: {str(exc)[:80]}"]
+    flow_rows = sum(len(v) for v in flow_data.values())
+    flow_merged = 0
+    if flow_data:
+        try:
+            _ok, flow_merged = merge_moneyflow_history(flow_data, fetched_at=_now())
+        except Exception as exc:  # noqa: BLE001
+            flow_err.append(f"落盘失败: {type(exc).__name__}: {str(exc)[:80]}")
+    flow_dates = [d for rows in flow_data.values() for d in rows]
+    errors["eastmoney_fflow"] = list(flow_err or [])
+    receipts["eastmoney_fflow"] = _receipt(
+        "东财历史资金流（明线代理）", "eastmoney_fflow",
+        "ok" if flow_data and not flow_err else ("partial" if flow_data else "error"),
+        rows=flow_rows, data_date=max(flow_dates) if flow_dates else "",
+        error="; ".join(flow_err[:3]),
+        note=f"{len(flow_data)}/{n} 只 · 近约 120 交易日 · 主力=超大单+大单（订单拆分口径，非外盘−内盘）")
+    tick("历史资金流")
 
     # 7) 合并份额 + 净值并落盘（每只一个 parquet）
     fetched_at = _now()
@@ -514,6 +571,7 @@ def refresh_pool(pool=None, lookback: int = 120, progress_cb=None,
     return {
         "codes": n, "daily_ok": daily_ok, "share_ok": share_ok,
         "nav_ok": nav_ok, "quotes": len(quotes), "dates": len(dates),
+        "moneyflow_ok": len(flow_data), "moneyflow_merged": flow_merged,
         "start_date": start_date, "end_date": end_date,
         "errors": errors,
     }
@@ -529,7 +587,7 @@ def backfill_history(pool=None, target_date: str = "", lookback: int = 45,
     """
     def _tick(step: int, msg: str) -> None:
         if progress_cb:
-            progress_cb(int(step), 4, str(msg))
+            progress_cb(int(step), 5, str(msg))
 
     def _check() -> None:
         if cancel_cb and cancel_cb():
@@ -546,6 +604,7 @@ def backfill_history(pool=None, target_date: str = "", lookback: int = 45,
     lake = get_lake()
     errors: dict[str, list[str]] = {
         "sina_daily": [], "sse_share": [], "szse_share": [], "eastmoney_nav": [],
+        "eastmoney_fflow": [],
     }
 
     # 1) 日线覆盖检查/补齐（通常刷新时已抓全历史，无需再抓）
@@ -645,9 +704,30 @@ def backfill_history(pool=None, target_date: str = "", lookback: int = 45,
         nav_err = [f"{type(exc).__name__}: {str(exc)[:80]}"]
     errors["eastmoney_nav"] = list(nav_err or [])
 
+    # 3.5) 东财历史资金流（明线代理；仅覆盖近约 120 交易日，合并进本地归档）
+    _check()
+    _tick(4, "抓取历史资金流")
+    flow_data, flow_err = ({}, [])
+    try:
+        flow_data, flow_err = fetch_eastmoney_fflow(
+            codes, cancel_cb=cancel_cb,
+            progress_cb=(lambda i, n, msg: _tick(4, msg)))
+    except EtfFlowCancelled:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        flow_err = [f"{type(exc).__name__}: {str(exc)[:80]}"]
+    errors["eastmoney_fflow"] = list(flow_err or [])
+    flow_merged = 0
+    if flow_data:
+        try:
+            _ok, flow_merged = merge_moneyflow_history(flow_data, fetched_at=_now())
+        except Exception as exc:  # noqa: BLE001
+            errors["eastmoney_fflow"].append(
+                f"落盘失败: {type(exc).__name__}: {str(exc)[:80]}")
+
     # 4) 合并落盘（保留已有更早历史）
     _check()
-    _tick(4, "合并历史数据")
+    _tick(5, "合并历史数据")
     fetched_at = _now()
     share_ok = 0
     for e in entries:
@@ -684,6 +764,7 @@ def backfill_history(pool=None, target_date: str = "", lookback: int = 45,
         "codes": len(codes),
         "share_ok": share_ok,
         "nav_ok": len(nav_data),
+        "moneyflow_ok": len(flow_data), "moneyflow_merged": flow_merged,
         "errors": errors,
     }
 

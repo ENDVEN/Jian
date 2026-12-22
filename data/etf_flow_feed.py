@@ -4,8 +4,12 @@
   · 上交所官方份额（按日期）  query.sse.com.cn commonQuery.do
   · 深交所官方份额（按区间）  www.szse.cn/api/report/ShowReport CATALOGID=scsj_fund_jjgm
   · 东财历史净值              api.fund.eastmoney.com/f10/lsjz（每页 20 行）
-  · 腾讯行情快照              外盘/内盘 + 最新价（仅最新交易日，可选确认项）
+  · 东财历史资金流（明线代理） push2his.eastmoney.com fflow/daykline（近约 120 交易日，超大单+大单）
+  · 腾讯行情快照              外盘/内盘 + 最新价 + 成交额/涨跌（仅最新交易日；可落本地历史）
   · 新浪 ETF 日线             复用现有 AkShareFeed.fetch_etf_daily_adjusted
+
+数据源缺口与替代口径登记（后续接入必读）：docs/plans/active/ETF-FLOW-TOPIC.md §24
+（历史外盘−内盘无公开源；当前用本地快照归档 + 东财主力资金代理 + 日线量价兜底）。
 
 纯解析函数独立导出，便于单测；不依赖 Qt。
 """
@@ -26,9 +30,10 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "EtfFlowCancelled", "parse_sse_payload", "parse_szse_frame",
-    "parse_nav_payload", "parse_tencent_quotes",
+    "parse_nav_payload", "parse_tencent_quotes", "parse_eastmoney_fflow",
     "fetch_sse_shares", "fetch_szse_shares", "fetch_etf_nav",
-    "fetch_tencent_quotes", "fetch_etf_daily_adjusted",
+    "fetch_tencent_quotes", "fetch_eastmoney_fflow",
+    "fetch_etf_daily_adjusted",
 ]
 
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -37,6 +42,7 @@ _SSE_URL = "https://query.sse.com.cn/commonQuery.do"
 _SZSE_URL = "https://www.szse.cn/api/report/ShowReport"
 _NAV_URL = "https://api.fund.eastmoney.com/f10/lsjz"
 _TENCENT_URL = "https://qt.gtimg.cn/q="
+_EM_FFLOW_URL = "https://push2his.eastmoney.com/api/qt/stock/fflow/daykline/get"
 
 
 class EtfFlowCancelled(Exception):
@@ -136,7 +142,12 @@ def parse_nav_payload(payload) -> dict[str, float]:
 
 
 def parse_tencent_quotes(text: str) -> dict[str, dict]:
-    """解析 `qt.gtimg.cn/q=` 返回；字段 7/8=外盘/内盘（手），3=现价。"""
+    """解析 `qt.gtimg.cn/q=` 返回。
+
+    字段：3=现价、4=昨收、5=今开、6=成交量(手)、7/8=外盘/内盘(手)、
+    33/34=最高/最低、35=现价/成交量/成交额(元)、37=成交额(万元)。
+    仅解析实际存在且合理的字段；缺失字段保持 None，不造数。
+    """
     out: dict[str, dict] = {}
     for line in str(text or "").split(";"):
         if "=" not in line:
@@ -159,6 +170,28 @@ def parse_tencent_quotes(text: str) -> dict[str, dict]:
                 ts = str(cell).strip()
                 break
         trade_date = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}" if len(ts) >= 8 else ""
+        prev_close = _to_float(f[4])
+        open_price = _to_float(f[5])
+        volume = _to_float(f[6])
+        pct = None
+        if prev_close and prev_close > 0:
+            pct = round((price / prev_close - 1.0) * 100.0, 4)
+        high = _to_float(f[33]) if len(f) > 34 else None
+        low = _to_float(f[34]) if len(f) > 35 else None
+        amount = None
+        if len(f) > 35 and "/" in str(f[35]):
+            parts = str(f[35]).split("/")
+            if len(parts) >= 3:
+                cand = _to_float(parts[2])
+                if cand is not None and cand > 0:
+                    amount = cand
+        if amount is None and len(f) > 37:
+            wan = _to_float(f[37])
+            if wan is not None and wan > 0:
+                amount = wan * 1e4
+        amplitude_pct = None
+        if high is not None and low is not None and high >= low and prev_close and prev_close > 0:
+            amplitude_pct = round((high - low) / prev_close * 100.0, 4)
         out[code] = {
             "name": str(f[1] or code),
             "price": price,
@@ -167,6 +200,15 @@ def parse_tencent_quotes(text: str) -> dict[str, dict]:
             "active_net_buy_yi": round((outer - inner) * 100.0 * price / 1e8, 4),
             "ts": ts,
             "trade_date": trade_date,
+            "prev_close": prev_close,
+            "open": open_price,
+            "volume": volume,
+            "pct": pct,
+            "high": high,
+            "low": low,
+            "amplitude_pct": amplitude_pct,
+            "amount": amount,
+            "amount_yi": (round(amount / 1e8, 6) if amount is not None else None),
         }
     return out
 
@@ -335,7 +377,7 @@ def fetch_etf_nav(codes, start_date: str, end_date: str,
 
 
 def fetch_tencent_quotes(codes) -> dict[str, dict]:
-    """腾讯行情快照（外盘/内盘/最新价）；仅最新交易日。"""
+    """腾讯行情快照（外盘/内盘/最新价/成交额/涨跌）；仅最新交易日。"""
     want = [str(c) for c in codes if re.match(r"^\d{6}$", str(c))]
     if not want:
         return {}
@@ -344,6 +386,118 @@ def fetch_tencent_quotes(codes) -> dict[str, dict]:
     r = s.get(_TENCENT_URL + q, headers={"Referer": "https://finance.qq.com/"}, timeout=15)
     r.raise_for_status()
     return parse_tencent_quotes(r.text)
+
+
+def parse_eastmoney_fflow(payload) -> dict[str, dict]:
+    """解析东财 `fflow/daykline/get` 日线资金流。
+
+    klines 列（fields2=f51..f65）：日期、主力净额、小单净额、中单净额、大单净额、
+    超大单净额、主力占比、小单占比、中单占比、大单占比、超大单占比、收盘价、涨跌幅。
+    金额统一换算为亿元（保留 4 位），占比保留百分数数值；无效行忽略，不造数。
+    """
+    out: dict[str, dict] = {}
+    if not isinstance(payload, dict):
+        return out
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        return out
+    klines = data.get("klines")
+    if not isinstance(klines, list):
+        return out
+
+    def _yi(v):
+        x = _to_float(v)
+        return round(x / 1e8, 4) if x is not None else None
+
+    for raw in klines:
+        parts = str(raw or "").split(",")
+        if len(parts) < 13:
+            continue
+        d = _to_date_str(parts[0])
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+            continue
+        if _to_float(parts[1]) is None:
+            continue
+        out[d] = {
+            "date": d,
+            "main_net_yi": _yi(parts[1]),
+            "small_net_yi": _yi(parts[2]),
+            "medium_net_yi": _yi(parts[3]),
+            "large_net_yi": _yi(parts[4]),
+            "super_large_net_yi": _yi(parts[5]),
+            "main_ratio": _to_float(parts[6]),
+            "small_ratio": _to_float(parts[7]),
+            "medium_ratio": _to_float(parts[8]),
+            "large_ratio": _to_float(parts[9]),
+            "super_large_ratio": _to_float(parts[10]),
+            "close": _to_float(parts[11]),
+            "pct": _to_float(parts[12]),
+        }
+    return out
+
+
+def _fetch_em_fflow_one(code: str, cancel_cb=None) -> tuple[dict, str]:
+    _check_cancel(cancel_cb)
+    secid = ("1." if code[0] in "56" else "0.") + code
+    params = {
+        "lmt": "0", "klt": "101", "secid": secid,
+        "fields1": "f1,f2,f3,f7",
+        "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65",
+    }
+    last_err = ""
+    for _attempt in range(2):
+        _check_cancel(cancel_cb)
+        try:
+            s = _session()
+            r = s.get(_EM_FFLOW_URL, params=params, timeout=15,
+                      headers={"Referer": "https://quote.eastmoney.com/"})
+            r.raise_for_status()
+            rows = parse_eastmoney_fflow(r.json())
+            if not rows:
+                last_err = "空数据"
+                continue
+            return rows, ""
+        except EtfFlowCancelled:
+            raise
+        except Exception as e:  # noqa: BLE001
+            last_err = f"{type(e).__name__}: {str(e)[:80]}"
+            time.sleep(0.2)
+    return {}, f"EM flow {code}: {last_err}"
+
+
+def fetch_eastmoney_fflow(codes, progress_cb=None, cancel_cb=None):
+    """并发抓东财历史资金流（近约 120 交易日）；返回 ({code: {date: rec}}, errors)。"""
+    want = [str(c) for c in codes if re.match(r"^\d{6}$", str(c))]
+    data: dict[str, dict[str, dict]] = {}
+    errors: list[str] = []
+    if not want:
+        return data, errors
+    _check_cancel(cancel_cb)
+    done = 0
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futs = {ex.submit(_fetch_em_fflow_one, c, cancel_cb): c for c in want}
+        for fut in as_completed(futs):
+            if cancel_cb and cancel_cb():
+                for f in futs:
+                    f.cancel()
+                raise EtfFlowCancelled("已取消历史资金流")
+            c = futs[fut]
+            try:
+                rows, err = fut.result()
+            except EtfFlowCancelled:
+                for f in futs:
+                    f.cancel()
+                raise
+            except Exception as e:  # noqa: BLE001
+                rows, err = {}, f"EM flow {c}: {type(e).__name__}: {str(e)[:60]}"
+            if rows:
+                data[c] = rows
+            if err:
+                errors.append(err)
+            done += 1
+            if progress_cb:
+                progress_cb(done, len(want), f"历史资金流 {c}")
+    return data, errors
 
 
 def fetch_etf_daily_adjusted(symbol: str) -> pd.DataFrame:

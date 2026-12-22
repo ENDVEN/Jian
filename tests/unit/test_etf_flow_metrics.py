@@ -12,6 +12,7 @@ from config import settings
 from core.etf_flow_metrics import (METRICS, SIGNAL_V1, SIGNAL_V2, SIGNAL_V3,
                                    SIGNAL_V4, _frame_rows,
                                    available_overview_dates,
+                                   available_view_dates,
                                    build_trend_groups, compute_overview,
                                    compute_structure_series,
                                    compute_trend_series, get_metric,
@@ -23,8 +24,9 @@ from core.etf_flow_state import EtfFlowFilterState
 from data.etf_flow_contracts import (DEFAULT_POOL, default_pool,
                                      default_trend_groups, normalize_pool,
                                      normalize_trend_groups)
-from data.etf_flow_feed import (parse_nav_payload, parse_sse_payload,
-                                parse_szse_frame, parse_tencent_quotes)
+from data.etf_flow_feed import (parse_eastmoney_fflow, parse_nav_payload,
+                                parse_sse_payload, parse_szse_frame,
+                                parse_tencent_quotes)
 from data.etf_flow_store import (load_pool, load_quotes, load_source_receipts,
                                  load_trend_groups, reset_default_pool,
                                  reset_default_trend_groups, save_pool,
@@ -168,6 +170,41 @@ class TestStateAndRegistry(unittest.TestCase):
         self.assertIsNone(get_metric("nope"))
         snap = metric_registry_snapshot()
         self.assertTrue(any(x["id"] == "signal_score" for x in snap))
+
+    def test_quote_history_and_moneyflow_store(self):
+        from data.etf_flow_store import (append_quotes_history,
+                                         load_moneyflow_history,
+                                         load_quote_history,
+                                         merge_moneyflow_history)
+        quotes = {"quotes": {"510300": {
+            "trade_date": "2026-12-22", "price": 4.032,
+            "active_net_buy_yi": 90.66, "amount_yi": 195.6}}}
+        self.assertTrue(append_quotes_history(quotes, updated_at="2026-12-22 20:00:00"))
+        hist = load_quote_history()
+        self.assertIn("2026-12-22", hist)
+        self.assertAlmostEqual(hist["2026-12-22"]["510300"]["active_net_buy_yi"], 90.66)
+        # 二次归档保留旧日期
+        self.assertTrue(append_quotes_history(
+            {"510300": {"trade_date": "2026-12-23", "price": 4.1,
+                        "active_net_buy_yi": 1.0}}))
+        hist2 = load_quote_history()
+        self.assertIn("2026-12-22", hist2)
+        self.assertIn("2026-12-23", hist2)
+        # 资金流合并保留旧日期
+        ok, n = merge_moneyflow_history(
+            {"510300": {"2026-12-21": {"main_net_yi": -2.33}}},
+            fetched_at="2026-12-22 20:00:00")
+        self.assertTrue(ok)
+        self.assertEqual(n, 1)
+        ok2, n2 = merge_moneyflow_history(
+            {"510300": {"2026-12-22": {"main_net_yi": -3.76}}})
+        self.assertTrue(ok2)
+        self.assertEqual(n2, 1)
+        mf = load_moneyflow_history()
+        self.assertIn("2026-12-21", mf["510300"])
+        self.assertIn("2026-12-22", mf["510300"])
+        self.assertAlmostEqual(mf["510300"]["2026-12-21"]["main_net_yi"], -2.33)
+        self.assertFalse(merge_moneyflow_history({})[0])
 
     def test_signal_v2_four_states(self):
         # 1) 大额净赎回：必须识别为离场（对应用户截图场景）
@@ -518,12 +555,17 @@ class TestComputeOverview(unittest.TestCase):
         self.assertEqual(len(ov["rank_volume"]), 2)
         self.assertEqual(ov["rank_volume"][0]["symbol"], "510300")
         self.assertEqual(len(ov["rank_flow"]), 2)
+        self.assertEqual(ov["rank_flow_kind"], "share")
+        self.assertEqual(len(ov["rank_market"]), 2)
+        self.assertEqual(ov["rank_market_kind"], "active")
+        self.assertEqual(ov["rank_market"][0]["symbol"], "510300")
         self.assertEqual(len(ov["items"]), 3)
         ext = [x for x in ov["items"] if x["symbol"] == "588000"][0]
         self.assertEqual(ext["group"], "extended")
         self.assertEqual(ext["net_subscription_yi"], 0.0)  # 份额不变 = 0，不是缺失
         # extended 不参与核心评分与榜单
         self.assertNotIn("588000", [x["symbol"] for x in ov["rank_flow"]])
+        self.assertNotIn("588000", [x["symbol"] for x in ov["rank_market"]])
 
     def test_overview_v3_state_and_amplitude(self):
         pool, daily, shares, quotes = self._build()
@@ -544,21 +586,233 @@ class TestComputeOverview(unittest.TestCase):
         self.assertIn("outflow_persistence", ov["summary"])
         self.assertIn("breadth_outflow", ov["summary"])
 
-    def test_szse_lag_uses_common_date_and_note(self):
+    def test_available_view_dates_includes_quote_day(self):
+        pool, daily, shares, _ = self._build()
+        q = {
+            "510300": {"trade_date": "2026-11-24", "price": 4.1,
+                       "active_net_buy_yi": 1.0},
+            "159915": {"trade_date": "2026-11-24", "price": 2.0,
+                       "active_net_buy_yi": -1.0},
+        }
+        vd = available_view_dates(pool, daily, shares, q)
+        self.assertEqual(vd[-1], "2026-11-24")
+        self.assertIn("2026-11-23", vd)
+        # 份额确认日仍止于 11-23（available_overview_dates 只看份额覆盖）
+        self.assertEqual(available_overview_dates(pool, daily, shares)[-1], "2026-11-23")
+
+    def test_partial_share_on_latest_date_visible(self):
         pool, daily, shares, quotes = self._build(lag_szse=True)
-        # quotes 日期是 2026-11-23，但共同可得日回退到 11-22 -> 不混用
+        # 最新可查看日 = 2026-11-23（日线+行情）；B 份额未更新 → 页面仍按 11-23 对齐，份额未齐暂不评分
         ov = compute_overview(pool, daily, shares, quotes)
         self.assertTrue(ov["ok"])
-        self.assertEqual(ov["target_date"], "2026-11-22")  # 深交所指到 11-22 才两只都有份额
-        self.assertIsNone(ov["summary"]["active_net_buy_yi"])
-        self.assertTrue(any("共同可得日" in n for n in ov["notes"]))
-        # A 最新份额到 11-23，但目标日回退到 11-22（共同可得日）
+        self.assertEqual(ov["target_date"], "2026-11-23")
+        self.assertEqual(ov["latest_view_date"], "2026-11-23")
+        self.assertEqual(ov["latest_share_date"], "2026-11-22")
+        self.assertFalse(ov["share_complete"])
+        self.assertTrue(ov["share_partial"])
+        self.assertFalse(ov["share_pending"])
+        self.assertAlmostEqual(ov["summary"]["active_net_buy_yi"], 6.41)
+        self.assertEqual(ov["signal"]["state"], "partial")
+        self.assertIn("份额未齐", ov["signal"]["verdict"])
+        self.assertIn("share_partial", ov["signal"]["flags"])
+        self.assertIn("份额部分披露", ov["cross"]["title"])
+        self.assertIn("暂不评分", ov["cross"]["title"])
+        self.assertTrue(any("份额仅覆盖" in n for n in ov["notes"]))
         a = [x for x in ov["items"] if x["symbol"] == "510300"][0]
-        self.assertEqual(a["latest_share_date"], "2026-11-23")
-        self.assertEqual(ov["target_date"], "2026-11-22")
         b = [x for x in ov["items"] if x["symbol"] == "159915"][0]
-        self.assertEqual(b["latest_share_date"], "2026-11-22")
-        self.assertIsNotNone(b["net_subscription_yi"])
+        self.assertEqual(a["share_date"], "2026-11-23")
+        self.assertIsNotNone(a["net_subscription_yi"])
+        self.assertEqual(b["share_date"], "")
+        self.assertTrue(b["share_pending"])
+        self.assertIsNone(b["net_subscription_yi"])
+        # 份额未齐：资金申购榜不排名；明线资金榜仍独立按主动净买入展示
+        self.assertEqual(ov["rank_flow_kind"], "share_partial")
+        self.assertEqual(ov["rank_flow"], [])
+        self.assertEqual(ov["rank_market_kind"], "active")
+        self.assertEqual(len(ov["rank_market"]), 2)
+
+    def test_unified_quote_day_with_pending_shares(self):
+        pool, daily, shares, _quotes = self._build()
+        q_date = "2026-11-24"
+        quotes = {
+            "510300": {"trade_date": q_date, "price": 4.12, "pct": -1.5,
+                       "amount_yi": 300.0, "active_net_buy_yi": 12.5},
+            "159915": {"trade_date": q_date, "price": 1.95, "pct": -2.0,
+                       "amount_yi": 120.0, "active_net_buy_yi": -4.5},
+        }
+        ov = compute_overview(pool, daily, shares, quotes)
+        # 所有面板统一按 11-24：行情日即最新数据日，份额待披露（不借用 11-23 份额/评分）
+        self.assertEqual(ov["target_date"], q_date)
+        self.assertEqual(ov["view_date"], q_date)
+        self.assertEqual(ov["latest_share_date"], "2026-11-23")
+        self.assertFalse(ov["is_history"])
+        self.assertTrue(ov["share_pending"])
+        self.assertFalse(ov["share_complete"])
+        self.assertEqual(ov["signal"]["state"], "pending")
+        self.assertIn("份额待披露", ov["signal"]["verdict"])
+        self.assertIsNone(ov["summary"]["net_subscription_yi"])
+        sm = ov["summary"]
+        self.assertAlmostEqual(sm["active_net_buy_yi"], 8.0)
+        self.assertAlmostEqual(sm["total_amount_yi"], 420.0)
+        exp_avg20 = (19 * 100 + 200) / 20 + (19 * 50 + 100) / 20
+        self.assertAlmostEqual(sm["avg20_amount_yi"], exp_avg20, places=3)
+        self.assertAlmostEqual(sm["volume_ratio"], 420.0 / exp_avg20, places=3)
+        wa, wb = 300e8 * 4.12, 150e8 * 1.95  # 权重用最近披露份额(11-23)
+        exp_w = (-1.5 * wa + -2.0 * wb) / (wa + wb)
+        self.assertAlmostEqual(sm["weighted_pct"], exp_w, places=4)
+        mk = ov["market"]
+        self.assertTrue(mk["available"])
+        self.assertEqual(mk["date"], q_date)
+        self.assertEqual(mk["flow_kind"], "active")
+        self.assertAlmostEqual(mk["flow_value_yi"], 8.0)
+        self.assertEqual(mk["rank_flow"][0]["symbol"], "510300")
+        # 资金申购榜保持份额口径（待披露为空），明线资金榜独立显示主动净买入
+        self.assertEqual(ov["rank_flow_kind"], "share_pending")
+        self.assertEqual(ov["rank_flow"], [])
+        self.assertEqual(ov["rank_market_kind"], "active")
+        self.assertEqual(ov["rank_market"][0]["symbol"], "510300")
+        self.assertAlmostEqual(ov["rank_market"][0]["value"], 12.5)
+        cross = ov["cross"]
+        self.assertIn("份额待披露", cross["title"])
+        self.assertIn("不借用前一交易日", cross["desc"])
+        self.assertTrue(any("份额尚未披露" in n for n in ov["notes"]))
+        it = [x for x in ov["items"] if x["symbol"] == "510300"][0]
+        self.assertEqual(it["data_date"], q_date)
+        self.assertEqual(it["share_date"], "")
+        self.assertTrue(it["share_pending"])
+        self.assertIsNone(it["net_subscription_yi"])
+        self.assertAlmostEqual(it["active_net_buy_yi"], 12.5)
+        self.assertEqual(it["active_net_buy_date"], q_date)
+        self.assertAlmostEqual(it["quote_amount_yi"], 300.0)
+
+    def _share_only_fixture(self):
+        dates = [f"2026-11-{d:02d}" for d in range(3, 24)]
+        pool = [
+            {"symbol": "510300", "name": "沪深300ETF", "index": "沪深300",
+             "group": "core", "enabled": True},
+            {"symbol": "159915", "name": "创业板ETF", "index": "创业板指",
+             "group": "core", "enabled": True},
+        ]
+        daily = {
+            "510300": _daily_frame(dates, [100e8] * 21, [4.0] * 20 + [4.02],
+                                   [0.0] * 20 + [0.5]),
+            "159915": _daily_frame(dates, [50e8] * 21, [2.0] * 21, [0.0] * 21),
+        }
+        sh_a = [100e8] * 20 + [160e8]  # 单日 +60 亿份 × 4 ≈ +240 亿
+        sh_b = [50e8] * 20 + [70e8]    # 单日 +20 亿份 × 2 = +40 亿
+        shares = {
+            "510300": _share_frame(dates, sh_a, [4.0] * 20 + [4.02]),
+            "159915": _share_frame(dates, sh_b, [2.0] * 21),
+        }
+        return pool, dates, daily, shares
+
+    def test_share_only_cross_view_exact_proxy_and_pending(self):
+        pool, dates, daily, shares = self._share_only_fixture()
+        d = dates[-1]
+        # 1) 同日：份额异动（未放量）+ 主动净买入为负 → 盘面无主动买入确认
+        quotes_neg = {
+            "510300": {"trade_date": d, "price": 4.02, "active_net_buy_yi": -10.0},
+            "159915": {"trade_date": d, "price": 2.0, "active_net_buy_yi": -5.0},
+        }
+        ov = compute_overview(pool, daily, shares, quotes_neg)
+        self.assertIn("share_only", ov["signal"]["flags"])
+        self.assertIn("份额异动", ov["signal"]["verdict"])
+        cross = ov["cross"]
+        self.assertIn("盘面无主动买入确认", cross["title"])
+        self.assertIn("一级市场申购/套利", cross["desc"])
+        self.assertIn("不应直接视作二级市场扫货", cross["desc"])
+        self.assertEqual(cross["tone"], "warning")
+        # 2) 同日：份额异动 + 主动净买入为正 → 盘面有买盘配合但未放量确认
+        quotes_pos = {
+            "510300": {"trade_date": d, "price": 4.02, "active_net_buy_yi": 8.0},
+            "159915": {"trade_date": d, "price": 2.0, "active_net_buy_yi": 2.0},
+        }
+        ov_pos = compute_overview(pool, daily, shares, quotes_pos)
+        self.assertIn("share_only", ov_pos["signal"]["flags"])
+        self.assertIn("盘面主动净买入为正", ov_pos["cross"]["title"])
+        self.assertIn("仍待放量确认", ov_pos["cross"]["title"])
+        # 3) 历史日（as_of=11-23）无外盘内盘快照：用东财主力资金代理，明确标注非外盘−内盘
+        mf = {
+            "510300": {d: {"main_net_yi": -10.0, "super_large_net_yi": -4.0,
+                           "large_net_yi": -6.0, "medium_net_yi": 6.0,
+                           "small_net_yi": 4.0, "main_ratio": -5.0}},
+            "159915": {d: {"main_net_yi": -5.0, "super_large_net_yi": -2.0,
+                           "large_net_yi": -3.0, "medium_net_yi": 3.0,
+                           "small_net_yi": 2.0, "main_ratio": -4.0}},
+        }
+        ov_proxy = compute_overview(pool, daily, shares, {}, as_of_date=d, moneyflow=mf)
+        self.assertEqual(ov_proxy["target_date"], d)
+        self.assertEqual(ov_proxy["market"]["flow_kind"], "em_main_proxy")
+        self.assertAlmostEqual(ov_proxy["market"]["em_main_net_yi"], -15.0)
+        self.assertAlmostEqual(ov_proxy["summary"]["em_main_net_yi"], -15.0)
+        self.assertIsNone(ov_proxy["summary"]["active_net_buy_yi"])
+        self.assertIn("share_only", ov_proxy["signal"]["flags"])
+        self.assertIn("主力资金净流入（代理）为负/零", ov_proxy["cross"]["title"])
+        self.assertIn("非外盘−内盘", ov_proxy["cross"]["desc"])
+        self.assertIn("一级市场申购/套利", ov_proxy["cross"]["desc"])
+        self.assertTrue(any("东财主力净流入" in n and "代理" in n for n in ov_proxy["notes"]))
+        # 两榜独立：资金申购榜始终份额口径；明线资金榜才是东财代理（非外盘−内盘）
+        self.assertEqual(ov_proxy["rank_flow_kind"], "share")
+        self.assertEqual(ov_proxy["rank_flow"][0]["symbol"], "510300")
+        self.assertAlmostEqual(ov_proxy["rank_flow"][0]["value"], 241.2, places=1)
+        self.assertEqual(ov_proxy["rank_market_kind"], "em_main_proxy")
+        self.assertEqual(ov_proxy["rank_market"][0]["symbol"], "510300")
+        self.assertAlmostEqual(ov_proxy["rank_market"][0]["value"], -10.0)
+        # 4) 行情快照 11-24 领先时：最新页统一显示 11-24（份额待披露），不混入 11-23 的份额异动
+        quotes_lead = {
+            "510300": {"trade_date": "2026-11-24", "price": 4.02,
+                       "active_net_buy_yi": -12.0},
+            "159915": {"trade_date": "2026-11-24", "price": 2.0,
+                       "active_net_buy_yi": -3.0},
+        }
+        ov_lead = compute_overview(pool, daily, shares, quotes_lead)
+        self.assertEqual(ov_lead["target_date"], "2026-11-24")
+        self.assertTrue(ov_lead["share_pending"])
+        self.assertEqual(ov_lead["signal"]["verdict"], "份额待披露")
+        self.assertIn("份额待披露", ov_lead["cross"]["title"])
+        self.assertAlmostEqual(ov_lead["summary"]["active_net_buy_yi"], -15.0)
+        self.assertEqual(ov_lead["rank_flow_kind"], "share_pending")
+        self.assertEqual(ov_lead["rank_flow"], [])
+        self.assertEqual(ov_lead["rank_market_kind"], "active")
+        self.assertEqual(ov_lead["rank_market"][0]["symbol"], "510300")
+
+    def test_quote_history_enables_exact_active_on_history_date(self):
+        pool, dates, daily, shares = self._share_only_fixture()
+        d = dates[-2]  # 早于最新可查看日(dates[-1]) → 历史回看
+        qh = {d: {
+            "510300": {"trade_date": d, "price": 4.0, "active_net_buy_yi": 8.0},
+            "159915": {"trade_date": d, "price": 2.0, "active_net_buy_yi": 2.0},
+        }}
+        ov = compute_overview(pool, daily, shares, {}, as_of_date=d, quote_history=qh)
+        self.assertTrue(ov["is_history"])
+        self.assertEqual(ov["target_date"], d)
+        self.assertEqual(ov["market"]["flow_kind"], "active")
+        self.assertAlmostEqual(ov["summary"]["active_net_buy_yi"], 10.0)
+        self.assertTrue(any("历史回看" in n and "不使用未来数据" in n for n in ov["notes"]))
+        it = [x for x in ov["items"] if x["symbol"] == "510300"][0]
+        self.assertAlmostEqual(it["active_net_buy_yi"], 8.0)
+        self.assertEqual(it["active_net_buy_date"], d)
+
+    def test_stale_quote_from_other_date_not_mixed(self):
+        pool, daily, shares, _ = self._build()
+        # 行情快照是 11-20，而最新可查看日是 11-23：11-23 不得借用 11-20 的快照
+        quotes = {
+            "510300": {"trade_date": "2026-11-20", "price": 4.0,
+                       "active_net_buy_yi": 9.8},
+            "159915": {"trade_date": "2026-11-20", "price": 2.0,
+                       "active_net_buy_yi": -3.0},
+        }
+        ov = compute_overview(pool, daily, shares, quotes)
+        self.assertEqual(ov["target_date"], "2026-11-23")
+        mk = ov["market"]
+        self.assertTrue(mk["available"])  # 日线 D 有量价
+        self.assertEqual(mk["flow_kind"], "none")
+        self.assertIsNone(mk["active_net_buy_yi"])
+        self.assertIsNone(ov["summary"]["active_net_buy_yi"])
+        it = [x for x in ov["items"] if x["symbol"] == "510300"][0]
+        self.assertIsNone(it["active_net_buy_yi"])
+        self.assertIn("无主动净买入/主力资金历史源", " ".join(ov["notes"]))
+        self.assertIn("仅暗线评分", ov["cross"]["title"])
 
     def test_nav_fallback_marks_close_fallback(self):
         pool, daily, shares, quotes = self._build()
@@ -660,6 +914,10 @@ class TestComputeOverview(unittest.TestCase):
         self.assertEqual(ov["target_date"], "2026-11-20")
         # 未来行情（quotes 日期 11-23）不得用于历史日
         self.assertIsNone(ov["summary"]["active_net_buy_yi"])
+        # 历史日只按 11-20 当日数据：明线量价可用，但 11-23 快照不得混入
+        self.assertTrue(ov["market"]["available"])
+        self.assertEqual(ov["market"]["flow_kind"], "none")
+        self.assertIn("仅暗线评分", ov["cross"]["title"])
         self.assertTrue(any("历史回看" in n and "不使用未来数据" in n for n in ov["notes"]))
         for it in ov["items"]:
             if it.get("latest_share_date"):
@@ -676,14 +934,21 @@ class TestComputeOverview(unittest.TestCase):
                          ov2["summary"]["net_subscription_yi"])
         self.assertEqual([it["shares_yi"] for it in ov["items"]],
                          [it["shares_yi"] for it in ov2["items"]])
-        # 非交易日/无数据日：只向前回退（11-23 在深交所时滞下回退到 11-22）
+        # 所选日 11-23 是交易日：即使深交所份额滞后也不跳回 11-22，而是按 11-23 显示（份额未齐）
         pool_lag, daily_lag, shares_lag, quotes_lag = self._build(lag_szse=True)
         ov3 = compute_overview(pool_lag, daily_lag, shares_lag, quotes_lag,
                                as_of_date="2026-11-23")
         self.assertTrue(ov3["ok"])
         self.assertEqual(ov3["requested_date"], "2026-11-23")
-        self.assertEqual(ov3["target_date"], "2026-11-22")
-        self.assertTrue(any("向前回退" in n for n in ov3["notes"]))
+        self.assertEqual(ov3["target_date"], "2026-11-23")
+        self.assertTrue(ov3["share_partial"])
+        self.assertFalse(ov3["is_history"])  # 11-23 即最新可查看日
+        self.assertFalse(any("向前回退" in n for n in ov3["notes"]))
+        # 所选日超出本地最新可查看日：只向前回退到最近有数据日并标注
+        ov_back = compute_overview(pool, daily, shares, quotes, as_of_date="2026-11-25")
+        self.assertTrue(ov_back["ok"])
+        self.assertEqual(ov_back["target_date"], "2026-11-23")
+        self.assertTrue(any("向前回退" in n and "2026-11-25" in n for n in ov_back["notes"]))
         # 早于所有可用日：明确无数据，不往后借数据
         ov4 = compute_overview(pool, daily, shares, quotes, as_of_date="2026-11-01")
         self.assertFalse(ov4["ok"])
@@ -763,6 +1028,54 @@ class TestParsers(unittest.TestCase):
         self.assertAlmostEqual(q["active_net_buy_yi"], 9.80, places=1)
         self.assertEqual(q["trade_date"], "2026-12-15")
 
+    def test_parse_tencent_quotes_extended_fields(self):
+        f = [""] * 88
+        f[0], f[1], f[2] = "1", "沪深300ETF", "510300"
+        f[3], f[4], f[5] = "4.032", "4.065", "4.060"
+        f[6], f[7], f[8] = "48409245", "35446866", "12962378"
+        f[30] = "20261222161449"
+        f[33], f[34] = "4.072", "4.027"
+        f[35] = "4.032/48409245/19559191869"
+        f[37] = "1955919"
+        f[43] = "1.11"
+        out = parse_tencent_quotes('v_sh510300="' + "~".join(f) + '";')
+        q = out["510300"]
+        self.assertEqual(q["trade_date"], "2026-12-22")
+        self.assertAlmostEqual(q["prev_close"], 4.065)
+        self.assertAlmostEqual(q["pct"], -0.8118, places=3)
+        self.assertAlmostEqual(q["high"], 4.072)
+        self.assertAlmostEqual(q["low"], 4.027)
+        self.assertAlmostEqual(q["amplitude_pct"], 1.107, places=2)
+        self.assertAlmostEqual(q["amount_yi"], 195.5919, places=3)
+        self.assertAlmostEqual(q["active_net_buy_yi"], 90.66, places=1)
+        # 缺字段样本仍可解析：新增字段为 None，不造数
+        minimal = parse_tencent_quotes(
+            'v_sh510300="1~沪深300ETF~510300~4.065~4.070~4.050~8967281~5688577~3278704~'
+            '4.064~15748~~20261215161435~-0.005~-0.12";')["510300"]
+        self.assertIsNone(minimal["amount_yi"])
+        self.assertAlmostEqual(minimal["pct"], -0.1229, places=3)
+        self.assertIsNone(minimal["high"])
+
+    def test_parse_eastmoney_fflow(self):
+        payload = {"data": {"code": "510300", "klines": [
+            "2026-12-22,-376181568.0,290734974.0,85446576.0,-782820416.0,"
+            "406638848.0,-1.92,1.49,0.44,-4.00,2.08,4.032,-0.81,0.00,0.00",
+            "bad,1,2",
+        ]}}
+        out = parse_eastmoney_fflow(payload)
+        self.assertEqual(list(out), ["2026-12-22"])
+        rec = out["2026-12-22"]
+        self.assertAlmostEqual(rec["main_net_yi"], -3.7618, places=4)
+        self.assertAlmostEqual(rec["super_large_net_yi"], 4.0664, places=4)
+        self.assertAlmostEqual(rec["large_net_yi"], -7.8282, places=4)
+        self.assertAlmostEqual(rec["small_net_yi"], 2.9073, places=3)
+        self.assertAlmostEqual(rec["medium_net_yi"], 0.8545, places=4)
+        self.assertAlmostEqual(rec["main_ratio"], -1.92)
+        self.assertAlmostEqual(rec["close"], 4.032)
+        self.assertAlmostEqual(rec["pct"], -0.81)
+        self.assertEqual(parse_eastmoney_fflow({}), {})
+        self.assertEqual(parse_eastmoney_fflow({"data": {"klines": None}}), {})
+
     def test_parse_sse_szse_nav(self):
         sse = parse_sse_payload({"result": [
             {"SEC_CODE": "510300", "TOT_VOL": "5993238.77"},
@@ -807,6 +1120,14 @@ class TestRefreshService(unittest.TestCase):
         nav = {"510300": {d: 4.0 for d in dates}}
         quotes = {"510300": {"name": "沪深300ETF", "price": 4.0,
                              "active_net_buy_yi": 1.23, "trade_date": dates[-1]}}
+        flow = {"510300": {
+            dates[-1]: {"main_net_yi": 0.5, "super_large_net_yi": 0.3,
+                        "large_net_yi": 0.2, "medium_net_yi": -0.2,
+                        "small_net_yi": -0.3, "main_ratio": 0.5},
+            dates[-2]: {"main_net_yi": -0.2, "super_large_net_yi": -0.1,
+                        "large_net_yi": -0.1, "medium_net_yi": 0.1,
+                        "small_net_yi": 0.1, "main_ratio": -0.2},
+        }}
         with mock.patch("data.etf_flow_service.fetch_etf_daily_adjusted",
                         return_value=daily), \
                 mock.patch("data.etf_flow_service.fetch_sse_shares",
@@ -816,19 +1137,34 @@ class TestRefreshService(unittest.TestCase):
                 mock.patch("data.etf_flow_service.fetch_etf_nav",
                            return_value=(nav, [])), \
                 mock.patch("data.etf_flow_service.fetch_tencent_quotes",
-                           return_value=quotes):
+                           return_value=quotes), \
+                mock.patch("data.etf_flow_service.fetch_eastmoney_fflow",
+                           return_value=(flow, [])):
             res = refresh_pool(pool=pool, lookback=15)
             self.assertEqual(res["share_ok"], 1)
             self.assertEqual(res["daily_ok"], 1)
+            self.assertEqual(res["moneyflow_ok"], 1)
             ov = load_cached_overview(pool=pool)
             self.assertTrue(ov["ok"])
             self.assertEqual(ov["target_date"], dates[-1])
             self.assertEqual(ov["summary"]["net_subscription_yi"], 4.0)
+            self.assertEqual(ov["summary"]["active_net_buy_yi"], 1.23)
+            self.assertEqual(ov["market"]["flow_kind"], "active")
             self.assertEqual(ov["signal"]["state"], "normal")
             receipts = load_source_receipts()
             self.assertEqual(receipts["sse_share"]["status"], "ok")
             self.assertEqual(receipts["tencent_quote"]["rows"], 1)
-            # 历史回看：服务层返回可回看日 + 按所选日计算
+            self.assertEqual(receipts["eastmoney_fflow"]["rows"], 2)
+            # 刷新同时写入本地明线历史：行情快照归档 + 东财资金流代理
+            from data.etf_flow_store import (load_moneyflow_history,
+                                             load_quote_history)
+            qh = load_quote_history()
+            self.assertIn(dates[-1], qh)
+            self.assertAlmostEqual(qh[dates[-1]]["510300"]["active_net_buy_yi"], 1.23)
+            mf = load_moneyflow_history()
+            self.assertIn(dates[-1], mf["510300"])
+            self.assertIn(dates[-2], mf["510300"])
+            # 历史回看：服务层返回可回看日 + 按所选日计算（该日无外盘内盘→东财代理）
             meta = load_pool_overview_and_meta(pool=pool, as_of_date=dates[-2])
             # ★性能护栏：同一批 df 传同一个 cache 时行字典按对象身份复用（不再每个计算函数重转）
             _cache = {}
@@ -836,13 +1172,18 @@ class TestRefreshService(unittest.TestCase):
             self.assertIsNot(_frame_rows(daily), _frame_rows(daily))
             self.assertEqual(meta["history_dates"][-1], dates[-1])
             self.assertIn(dates[-1], meta["trading_dates"])
+            self.assertIn(dates[-1], meta["view_dates"])
+            self.assertEqual(meta["latest_view_date"], dates[-1])
             self.assertNotIn(dates[0], meta["history_dates"])
             hist = meta["overview"]
             self.assertTrue(hist["ok"])
             self.assertTrue(hist["is_history"])
             self.assertEqual(hist["target_date"], dates[-2])
             self.assertIsNone(hist["summary"]["active_net_buy_yi"])
+            self.assertEqual(hist["market"]["flow_kind"], "em_main_proxy")
+            self.assertAlmostEqual(hist["summary"]["em_main_net_yi"], -0.2)
             self.assertTrue(any("历史回看" in n for n in hist["notes"]))
+            self.assertTrue(any("代理" in n for n in hist["notes"]))
             # M2 元数据随页面刷新返回，且历史截止日不泄漏未来
             self.assertTrue(meta["structure"]["ok"])
             self.assertTrue(meta["trend"]["ok"])
@@ -899,6 +1240,8 @@ class TestRefreshService(unittest.TestCase):
                 mock.patch("data.etf_flow_service.fetch_szse_shares",
                            return_value=({}, [])), \
                 mock.patch("data.etf_flow_service.fetch_etf_nav", side_effect=fake_nav), \
+                mock.patch("data.etf_flow_service.fetch_eastmoney_fflow",
+                           return_value=({}, [])), \
                 mock.patch("data.etf_flow_service.fetch_etf_daily_adjusted",
                            side_effect=fake_daily):
             res = backfill_history(pool=pool, target_date=target, lookback=45)
@@ -921,7 +1264,9 @@ class TestRefreshService(unittest.TestCase):
 
             # 之后刷新最近 15 日，不得抹掉已回补的更早历史
             with mock.patch("data.etf_flow_service.fetch_tencent_quotes",
-                            return_value={}):
+                            return_value={}), \
+                    mock.patch("data.etf_flow_service.fetch_eastmoney_fflow",
+                               return_value=({}, [])):
                 res2 = refresh_pool(pool=pool, lookback=15)
             self.assertEqual(res2["share_ok"], 1)
             after_refresh = lake.load_data("etf_share_daily", "510300")

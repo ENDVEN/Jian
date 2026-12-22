@@ -43,7 +43,10 @@ PROVIDERS = (
     ProviderSpec("eastmoney_fund", ("etf_nav_daily",), "anon", "per_symbol", "measured",
                  "天天基金历史净值（每页 20 行，直连可用）"),
     ProviderSpec("tencent_quote", ("etf_flow_quote",), "anon", "batch", "measured",
-                 "外盘/内盘 + 最新价；仅最新交易日，作可选确认项"),
+                 "外盘/内盘 + 最新价/成交额/涨跌；仅最新交易日，按日归档为本地明线历史"),
+    ProviderSpec("eastmoney_fflow", ("etf_flow_moneyflow",), "anon", "per_symbol", "measured",
+                 "东财历史资金流：主力=超大单+大单（订单拆分口径，非外盘−内盘）；"
+                 "近约 120 交易日，作历史明线代理"),
 )
 
 

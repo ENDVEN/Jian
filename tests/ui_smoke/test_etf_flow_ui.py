@@ -294,8 +294,24 @@ class TestEtfFlowUI(unittest.TestCase):
         view._overview = orig_overview
         view._render()
         self.assertNotEqual(view.card_amount.lbl_value.text(), "—")
-        self.assertGreater(view.rank_volume._body.count(), 0)
-        self.assertGreater(view.rank_flow._body.count(), 0)
+        # 统一数据日：所有面板同日期；明暗双轨与判读卡
+        self.assertEqual(view.chip_date.text(), "数据日期 2026-11-30 · 最新")
+        self.assertEqual(view.chip_share.text(), "份额 已确认")
+        self.assertEqual(view.lbl_cards_title.text(), "核心指标 · 数据日 2026-11-30")
+        self.assertEqual(view.dual_track.panel_market.lbl_date.text(), "数据日 2026-11-30")
+        self.assertEqual(view.dual_track.panel_market.lbl_badge.text(), "外盘−内盘")
+        self.assertEqual(view.dual_track.panel_market.lbl_value.text(), "+6.4")
+        self.assertEqual(view.dual_track.panel_share.lbl_date.text(), "数据日 2026-11-30")
+        self.assertEqual(view.dual_track.panel_share.lbl_badge.text(), "已确认")
+        self.assertIn("同日明暗对照", view.dual_track.lbl_cross_title.text())
+        self.assertEqual(view.card_active.lbl_value.text(), "+6.4")
+        self.assertEqual(view.rank_volume._body.count(), 2)
+        self.assertEqual(view.rank_flow._body.count(), 2)
+        self.assertEqual(view.rank_flow.lbl_title.text(), "资金申购排行榜")
+        self.assertIn("份额净申购", view.rank_flow.lbl_meta.text())
+        self.assertEqual(view.rank_market.lbl_title.text(), "明线资金排行榜")
+        self.assertIn("主动净买入", view.rank_market.lbl_meta.text())
+        self.assertEqual(view.rank_market._body.count(), 2)
         # 概览速览：核心 2 只；明细：核心 2 + 扩展 1 = 3 只
         self.assertEqual(view.snapshot_model.data_row_count(), 2)
         self.assertEqual(view.detail_model.data_row_count(), 3)
@@ -312,6 +328,161 @@ class TestEtfFlowUI(unittest.TestCase):
         view._jump_to_detail("510300")
         self.assertEqual(view.tabs.currentIndex(), view._tab_index["detail"])
         self.assertEqual(view.detail_table.selected_symbol(), "510300")
+        view.close()
+        view.deleteLater()
+
+    def test_overview_unified_date_pending_then_history_proxy(self):
+        """统一数据日：最新页全部按今日(12-01)，份额待披露不借前一日；历史日(11-30)同日期对齐并用东财代理。"""
+        dates = pd.bdate_range("2026-11-02", periods=21)
+        ds = [d.strftime("%Y-%m-%d") for d in dates]
+        lake = get_lake()
+        # 份额异动：最后一日份额激增（+60 亿份 / +20 亿份），但成交额不放量（V=1.0）
+        for code, base, amt0, nav, jump in (
+                ("510300", 4.0, 100e8, 4.0, 60e8),
+                ("159915", 2.0, 50e8, 2.0, 20e8)):
+            closes = [base] * 21
+            daily = pd.DataFrame({
+                "date": dates, "open": closes, "high": closes, "low": closes,
+                "close": closes, "volume": [1e8] * 21, "symbol": [code] * 21,
+                "amount": [amt0] * 21, "pct": [0.0] * 21,
+            })
+            assert lake.save_data("etf_daily", code, daily)
+            shares = [100e8 + i * 1e8 for i in range(20)] + [100e8 + 19e8 + jump]
+            share_df = pd.DataFrame({
+                "date": ds, "shares": shares, "nav": [nav] * 21,
+                "nav_source": ["eastmoney"] * 21,
+                "shares_source": ["sse" if code == "510300" else "szse"] * 21,
+                "fetched_at": ["2026-12-22 20:00:00"] * 21,
+            })
+            assert lake.save_data("etf_share_daily", code, share_df)
+        q_date = "2026-12-01"  # 最新数据日（行情快照日），份额尚未披露
+        save_quotes({"updated_at": "2026-12-01 16:20:00", "quotes": {
+            "510300": {"trade_date": q_date, "price": 4.02, "pct": 0.5,
+                       "amount_yi": 200.0, "active_net_buy_yi": -10.0},
+            "159915": {"trade_date": q_date, "price": 2.0, "pct": 0.0,
+                       "amount_yi": 80.0, "active_net_buy_yi": -5.0},
+        }})
+        view = EtfFlowView(None)
+        ov = view._overview
+        # 1) 最新页全部按 12-01 对齐：份额待披露，四指标/榜单/明细均为 12-01
+        self.assertEqual(ov.get("target_date"), q_date)
+        self.assertTrue(ov.get("share_pending"))
+        self.assertEqual((ov.get("signal") or {}).get("verdict"), "份额待披露")
+        self.assertEqual(view.chip_date.text(), f"数据日期 {q_date} · 最新")
+        self.assertEqual(view.chip_share.text(), "份额 待披露")
+        self.assertFalse(view.btn_share_confirmed.isHidden())
+        self.assertIn(ds[-1], view.btn_share_confirmed.text())
+        self.assertEqual(view.lbl_cards_title.text(), f"核心指标 · 数据日 {q_date}")
+        self.assertIn("份额待披露", view.lbl_cards_meta.text())
+        self.assertEqual(view.card_amount.lbl_value.text(), "280.0")
+        self.assertEqual(view.card_ratio.lbl_value.text(), "1.87")
+        self.assertEqual(view.card_active.lbl_title.text(), "主动净买入")
+        self.assertEqual(view.card_active.lbl_value.text(), "-15.0")
+        self.assertIn("外盘−内盘", view.card_active.lbl_foot.text())
+        self.assertEqual(view.card_pct.lbl_value.text(), "+0.36%")
+        self.assertEqual(view.lbl_state.text(), "份额待披露")
+        # 双轨：同一日期；明线有值，暗线待披露
+        self.assertEqual(view.dual_track.panel_market.lbl_date.text(), f"数据日 {q_date}")
+        self.assertEqual(view.dual_track.panel_market.lbl_badge.text(), "外盘−内盘")
+        self.assertEqual(view.dual_track.panel_market.lbl_value.text(), "-15.0")
+        self.assertEqual(view.dual_track.panel_share.lbl_date.text(), f"数据日 {q_date}")
+        self.assertEqual(view.dual_track.panel_share.lbl_badge.text(), "待披露")
+        self.assertEqual(view.dual_track.panel_share.lbl_value.text(), "—")
+        cross_title = view.dual_track.lbl_cross_title.text()
+        cross_desc = view.dual_track.lbl_cross_desc.text()
+        self.assertIn("份额待披露", cross_title)
+        self.assertIn("不借用前一交易日", cross_desc)
+        self.assertIn(q_date, cross_desc)
+        self.assertIn(q_date, view.lbl_detail_foot.text())
+        # 三榜口径固定：资金申购榜（暗线）待披露为空；明线资金榜独立显示主动净买入
+        self.assertEqual(ov.get("rank_flow_kind"), "share_pending")
+        self.assertEqual(ov.get("rank_market_kind"), "active")
+        self.assertEqual(view.rank_flow.lbl_title.text(), "资金申购排行榜")
+        self.assertIn("份额待披露", view.rank_flow.lbl_meta.text())
+        self.assertEqual(view.rank_flow._body.count(), 1)
+        self.assertEqual(view.rank_flow._body.itemAt(0).widget().text(), "份额待披露，暂无申购排行")
+        self.assertEqual(view.rank_market.lbl_title.text(), "明线资金排行榜")
+        self.assertIn("主动净买入", view.rank_market.lbl_meta.text())
+        self.assertEqual(view.rank_market._body.count(), 2)
+        # 明细：所有列按 12-01；份额列待披露；主动净买入为 12-01 快照
+        from ui.widgets.etf_flow_table import DETAIL_COLUMNS, format_cell
+        specs = {c.key: c for c in DETAIL_COLUMNS}
+        row = [it for it in view.detail_model.items() if it["symbol"] == "510300"][0]
+        self.assertEqual(row.get("data_date"), q_date)
+        self.assertTrue(row.get("share_pending"))
+        self.assertEqual(format_cell(row, specs["active"]), "-10.00")
+        self.assertEqual(format_cell(row, specs["flow"]), "待披露")
+        self.assertEqual(format_cell(row, specs["shares"]), "待披露")
+        self.assertEqual(row.get("active_net_buy_date"), q_date)
+        # 历史弹窗：今天/最新数据日可直接查看，不标回补、不跳回 11-30
+        dlg_dates = sorted(set(view._history_dates) | {view._latest_view_date})
+        dlg = HistoryDateDialog(view, dlg_dates, current=None,
+                                trading_dates=view._trading_dates,
+                                calendar_dates=view._calendar_dates,
+                                latest_view_date=view._latest_view_date)
+        self.assertEqual(dlg.selected_date(), q_date)
+        self.assertFalse(dlg.needs_backfill())
+        self.assertEqual(dlg.btn_ok.text(), "查看最新")
+        dlg._on_clicked(QDate(2026, 12, 1))
+        self.assertEqual(dlg._resolved, q_date)
+        self.assertFalse(dlg.needs_backfill())
+        self.assertEqual(dlg.btn_ok.text(), "查看最新")
+        dlg.deleteLater()
+        # 2) 历史回看 11-30：份额异动（未放量）+ 无外盘历史、无代理 → 明线仅量价
+        view._apply_history_date(ds[-1])
+        self.assertEqual(view._as_of_date, ds[-1])
+        self.assertEqual(view.btn_history.text(), "历史 · 11-30")
+        ov_h = view._overview
+        self.assertEqual(ov_h.get("target_date"), ds[-1])
+        self.assertIn("share_only", (ov_h.get("signal") or {}).get("flags") or [])
+        self.assertEqual(ov_h.get("market", {}).get("flow_kind"), "none")
+        self.assertEqual(view.card_active.lbl_value.text(), "—")
+        self.assertEqual(view.dual_track.panel_share.lbl_value.text(), "+280.0")
+        self.assertEqual(view.dual_track.panel_share.lbl_badge.text(), "历史")
+        self.assertIn("仅暗线评分", view.dual_track.lbl_cross_title.text())
+        # 无明线资金源：资金申购榜仍有份额排行；明线资金榜为空并注明仅量价
+        self.assertEqual(view.rank_flow.lbl_title.text(), "资金申购排行榜")
+        self.assertIn("份额净申购", view.rank_flow.lbl_meta.text())
+        self.assertEqual(view.rank_flow._body.count(), 2)
+        self.assertEqual(view.rank_market.lbl_title.text(), "明线资金排行榜")
+        self.assertIn("无主动净买入/主力资金历史源", view.rank_market.lbl_meta.text())
+        self.assertEqual(view.rank_market._body.count(), 1)
+        self.assertEqual(view.rank_market._body.itemAt(0).widget().text(),
+                         "该日暂无明线资金排行（仅有量价）")
+        # 3) 归档该日东财主力资金代理后重算：明线代理为负 → 份额异动盘面无主动买入确认（代理标注）
+        from data.etf_flow_store import merge_moneyflow_history
+        merge_moneyflow_history({
+            "510300": {ds[-1]: {"main_net_yi": -10.0, "super_large_net_yi": -4.0,
+                                "large_net_yi": -6.0, "medium_net_yi": 6.0,
+                                "small_net_yi": 4.0, "main_ratio": -5.0}},
+            "159915": {ds[-1]: {"main_net_yi": -5.0, "super_large_net_yi": -2.0,
+                                "large_net_yi": -3.0, "medium_net_yi": 3.0,
+                                "small_net_yi": 2.0, "main_ratio": -4.0}},
+        })
+        view.refresh_page()
+        ov_p = view._overview
+        self.assertEqual(ov_p.get("market", {}).get("flow_kind"), "em_main_proxy")
+        self.assertEqual(view.card_active.lbl_title.text(), "主力净流入·代理")
+        self.assertEqual(view.card_active.lbl_value.text(), "-15.0")
+        self.assertIn("代理", view.card_active.lbl_foot.text())
+        self.assertEqual(view.dual_track.panel_market.lbl_badge.text(), "主力代理")
+        self.assertEqual(view.dual_track.panel_market.lbl_value.text(), "-15.0")
+        self.assertIn("非外盘−内盘", view.dual_track.panel_market.lbl_sub.text())
+        self.assertIn("盘面无主动买入确认", view.dual_track.lbl_cross_title.text())
+        self.assertIn("一级市场申购/套利", view.dual_track.lbl_cross_desc.text())
+        # 有代理：资金申购榜仍为份额净申购；明线资金榜标「代理·非外盘−内盘」
+        self.assertIn("份额净申购", view.rank_flow.lbl_meta.text())
+        self.assertEqual(view.rank_flow._body.count(), 2)
+        self.assertIn("代理", view.rank_market.lbl_meta.text())
+        self.assertIn("非外盘−内盘", view.rank_market.lbl_meta.text())
+        self.assertEqual(view.rank_market._body.count(), 2)
+        row_p = [it for it in view.detail_model.items() if it["symbol"] == "510300"][0]
+        self.assertEqual(format_cell(row_p, specs["em_main"]), "-10.00")
+        # 4) 选择今天/最新数据日 = 回到最新（按钮恢复「历史」）
+        view._apply_history_date(q_date)
+        self.assertIsNone(view._as_of_date)
+        self.assertEqual(view._overview.get("target_date"), q_date)
+        self.assertEqual(view.btn_history.text(), "历史")
         view.close()
         view.deleteLater()
 

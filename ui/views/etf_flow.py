@@ -45,9 +45,10 @@ from ui.widgets.etf_cost_parts import (CostDailyChart, CostGroupTable,
                                        ReflowKpiCard, RoundTimelineWidget)
 from ui.widgets.etf_flow_m2 import (M2SummaryCard, TrendLegendItem,
                                    TrendLineChart)
-from ui.widgets.etf_flow_parts import (CompCard, MetricCard, MiniBar, RankList,
-                                       SignalGauge, build_etf_flow_qss,
-                                       make_chip, qss_color, tone_color)
+from ui.widgets.etf_flow_parts import (CompCard, DualTrackCard, MetricCard,
+                                       MiniBar, RankList, SignalGauge,
+                                       build_etf_flow_qss, make_chip,
+                                       qss_color, tone_color)
 from ui.widgets.etf_flow_specs import visible_views
 from ui.widgets.etf_flow_table import (DETAIL_COLUMNS, SNAPSHOT_COLUMNS,
                                       EtfFlowTableModel, EtfFlowTableView)
@@ -65,7 +66,7 @@ logger = logging.getLogger(__name__)
 
 UI_PREFS_KEY = "etf_flow_ui"
 _SOURCE_ORDER = ("pool", "sse_share", "szse_share", "eastmoney_nav",
-                 "sina_daily", "tencent_quote")
+                 "sina_daily", "tencent_quote", "eastmoney_fflow")
 _STATUS_META = {
     "ok": ("正常", "positive"),
     "partial": ("部分", "warning"),
@@ -88,6 +89,9 @@ _FLAG_LABELS = {
     "no_amplitude": "振幅不足",
     "directional_flow": "份额方向性较强",
     "turnover_no_volume": "放量不足",
+    "share_pending": "份额待披露 · 交易所 T+1",
+    "share_partial": "份额未齐 · 暂不评分",
+    "share_missing": "份额数据不足",
 }
 
 
@@ -147,6 +151,9 @@ class EtfFlowView(QWidget):
         self._trend_view: dict = {}
         self._tab_index: dict[str, int] = {}
         self._as_of_date: str | None = None
+        self._latest_view_date: str = ""
+        self._latest_share_date: str = ""
+        self._view_dates: list[str] = []
         self._worker: EtfFlowRefreshWorker | None = None
         self._backfill_worker: EtfFlowBackfillWorker | None = None
         self._range_worker: EtfFlowRangeBackfillWorker | None = None
@@ -218,10 +225,11 @@ class EtfFlowView(QWidget):
         status = QHBoxLayout()
         status.setSpacing(6)
         status.addStretch(1)
-        self.chip_date = make_chip("数据截至 —", "blue")
+        self.chip_date = make_chip("数据日期 —", "blue")
+        self.chip_share = make_chip("份额 —", "normal")
         self.chip_cov = make_chip("核心覆盖 —")
         self.chip_src = make_chip("来源更新 —")
-        for c in (self.chip_date, self.chip_cov, self.chip_src):
+        for c in (self.chip_date, self.chip_share, self.chip_cov, self.chip_src):
             status.addWidget(c)
         right.addLayout(status)
         actions = QHBoxLayout()
@@ -344,27 +352,52 @@ class EtfFlowView(QWidget):
         hl.addLayout(rv, 1)
         lay.addWidget(hero)
 
-        # 指标卡
+        # 指标卡：统一数据日四指标（明线口径；份额/行情同一日）
+        card_head = QHBoxLayout()
+        card_head.setSpacing(8)
+        self.lbl_cards_title = QLabel("核心指标 · 统一数据日")
+        self.lbl_cards_title.setObjectName("EtfCardTitle")
+        card_head.addWidget(self.lbl_cards_title)
+        self.lbl_cards_meta = QLabel("")
+        self.lbl_cards_meta.setObjectName("EtfCardMeta")
+        card_head.addWidget(self.lbl_cards_meta)
+        self.btn_share_confirmed = QPushButton("")
+        self.btn_share_confirmed.setObjectName("EtfLinkBtn")
+        self.btn_share_confirmed.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_share_confirmed.setToolTip("跳转到最近一个份额已确认的数据日（届时所有面板同样按该日对齐）")
+        self.btn_share_confirmed.clicked.connect(self._goto_last_share_confirmed)
+        self.btn_share_confirmed.setVisible(False)
+        card_head.addWidget(self.btn_share_confirmed)
+        card_head.addStretch(1)
+        lay.addLayout(card_head)
         mrow = QHBoxLayout()
         mrow.setSpacing(10)
-        self.card_amount = MetricCard("合计成交额", "核心 20 只")
-        self.card_ratio = MetricCard("放量倍数", "阈值 1.8×")
-        self.card_active = MetricCard("主动净买入", "可选 · 最新日")
-        self.card_pct = MetricCard("池内加权涨跌", "规模加权")
+        self.card_amount = MetricCard("合计成交额", "数据日 —")
+        self.card_ratio = MetricCard("放量倍数", "数据日 — · 阈值 1.8×")
+        self.card_active = MetricCard("主动净买入", "数据日 — · 外盘−内盘")
+        self.card_pct = MetricCard("池内加权涨跌", "数据日 — · 规模加权")
         for c in (self.card_amount, self.card_ratio, self.card_active, self.card_pct):
             mrow.addWidget(c, 1)
         lay.addLayout(mrow)
 
-        # 双榜
+        # 明暗对照：明线（二级盘面·行情日）vs 暗线（一级申赎·份额日）+ 判读
+        self.dual_track = DualTrackCard()
+        self.dual_track.setToolTip("同一数据日：左明线=二级市场盘面，右暗线=一级市场申赎；份额未披露/缺失显示待披露或 —")
+        lay.addWidget(self.dual_track)
+
+        # 三榜（互不混口径）：放量 / 资金申购（暗线，始终份额净申购）/ 明线资金（主动净买入或东财代理）
         rrow = QHBoxLayout()
         rrow.setSpacing(10)
         self.rank_volume = RankList("放量排行榜", "成交额 / 前 20 日均额",
                                     legend="≥1.8× 热区")
         self.rank_volume.row_clicked.connect(self._jump_to_detail)
-        self.rank_flow = RankList("资金流向排行榜", "份额净申购（亿元）· 正值 = 净申购")
+        self.rank_flow = RankList("资金申购排行榜", "份额净申购（亿元）· 正值 = 净申购 · 暗线")
         self.rank_flow.row_clicked.connect(self._jump_to_detail)
+        self.rank_market = RankList("明线资金排行榜", "主动净买入（亿元）· 外盘−内盘")
+        self.rank_market.row_clicked.connect(self._jump_to_detail)
         rrow.addWidget(self.rank_volume, 1)
         rrow.addWidget(self.rank_flow, 1)
+        rrow.addWidget(self.rank_market, 1)
         lay.addLayout(rrow)
 
         # 核心池速览
@@ -391,8 +424,12 @@ class EtfFlowView(QWidget):
         self.snapshot_model = EtfFlowTableModel(SNAPSHOT_COLUMNS, grouped=False)
         self.snapshot_table = EtfFlowTableView(self.snapshot_model, compact=True)
         sl.addWidget(self.snapshot_table)
-        sfoot = QLabel("份额净申购 = Δ份额 × 净值；缺净值时退回收盘价并标注。"
-                       "主动净买入仅最新交易日可得，作为可选确认项，不进主评分。")
+        sfoot = QLabel("所有面板统一按同一数据日显示；份额未披露/未齐显示「待披露/未齐」，不借用前一交易日。"
+                       "暗线：份额净申购 = Δ份额 × 净值（交易所 T+1）；"
+                       "明线：主动净买入 =（外盘−内盘）× 100份 × 现价（最新快照或本地按日归档）；"
+                       "历史日无外盘−内盘时，明线资金采用东财主力净流入（超大单+大单，订单拆分代理）并明确标注，"
+                       "非外盘−内盘，不进主评分。三榜口径固定互不混用：放量榜（量价）、"
+                       "资金申购排行榜（份额净申购，暗线）、明线资金排行榜（主动净买入，或用代理并标注）。")
         sfoot.setObjectName("EtfNote")
         sfoot.setWordWrap(True)
         sfoot.setContentsMargins(14, 4, 14, 10)
@@ -404,7 +441,9 @@ class EtfFlowView(QWidget):
         self.lbl_notes.setWordWrap(True)
         lay.addWidget(self.lbl_notes)
         self.lbl_footer = QLabel("口径：上交所份额按交易日查询；深交所份额按 90 天分块，"
-                                 "存在 T+1 发布时滞，概览使用共同可得日。"
+                                 "存在 T+1 发布时滞；所有面板与四个指标均按同一数据日对齐。"
+                                 "主动净买入/明线快照每次刷新按日归档本地（此后历史回看可用真实外盘−内盘）；"
+                                 "更早历史日用手上东财主力资金净流入作代理并标注，代理与真实口径不混用。"
                                  "所有判断由公开量价与份额数据推算，不构成投资建议。")
         self.lbl_footer.setObjectName("EtfNote")
         self.lbl_footer.setWordWrap(True)
@@ -470,8 +509,9 @@ class EtfFlowView(QWidget):
         fl = QHBoxLayout(foot_wrap)
         fl.setContentsMargins(14, 7, 14, 10)
         fl.setSpacing(10)
-        lfoot = QLabel("缺失字段显示 —，不补 0；深交所份额未更新时标「旧」。")
+        lfoot = QLabel("缺失字段显示 —，不补 0；所有列按同一数据日对齐。")
         lfoot.setObjectName("EtfNote")
+        self.lbl_detail_foot = lfoot
         fl.addWidget(lfoot)
         fl.addStretch(1)
         rfoot = QLabel("点击行可选中；点击分组行可折叠；搜索/分组筛选即时生效。")
@@ -527,14 +567,22 @@ class EtfFlowView(QWidget):
         ctitle.setObjectName("EtfCardTitle")
         cl.addWidget(ctitle)
         lines = [
-            "<b>份额净申购（主口径）</b>：(期末份额 − 期初份额) × 净值；"
-            "净值缺失时退回收盘价并在明细中标注。",
-            "<b>主动净买入（可选确认）</b>：(外盘 − 内盘) × 100份 × 现价；"
-            "仅最新交易日可得，无源显示 —，不进入主评分。",
-            "<b>共同可得日</b>：上交所份额按交易日查询；深交所份额按 90 天分块，"
-            "存在 T+1 发布时滞；若深交所尚未更新，概览使用双方共同可得日，不补 0、不混日期。",
-            "<b>推测标签</b>：评分衡量“疑似国家队 / 宽基异动”的护盘承接强度，"
-            "不是官方持仓，也不预测涨跌。",
+            "<b>统一数据日</b>：概览/指标卡/三榜/快照/明细全部按同一个数据日 D 显示；"
+            "份额未披露（交易所通常 T+1）时显示「待披露」，不借用前一交易日的份额或评分。"
+            "<b>三榜口径固定</b>：放量榜 = 成交额/前20日均额（量价）；"
+            "资金申购排行榜 = 份额净申购（暗线，不随日期改成主动净买入）；"
+            "明线资金排行榜 = 主动净买入（外盘−内盘；历史日无源时明确标「代理」）。",
+            "<b>暗线 · 份额净申购（主口径）</b>：(期末份额 − 期初份额) × 净值；"
+            "净值缺失时退回收盘价并在明细中标注；反映一级市场申赎（份额变化）。",
+            "<b>明线 · 主动净买入（二级盘面）</b>：(外盘 − 内盘) × 100份 × 现价；"
+            "最新交易日来自腾讯行情快照，每次刷新按日归档到本地，之后历史回看可用真实外盘−内盘；"
+            "不进入主评分。",
+            "<b>历史明线代理</b>：外盘−内盘无公开历史接口（同花顺资金流/高频接口仅端内不开放，"
+            "腾讯仅当日、东财/新浪资金流为订单拆分口径）；因此东财历史资金流（主力=超大单+大单，"
+            "近约 120 交易日）作为明线代理落本地，界面明确标注「代理·非外盘−内盘」；"
+            "更早日期无代理时仅展示成交额/放量/涨跌/振幅等量价，不猜、不补 0。",
+            "<b>份额异动</b>：未放量且盘面无主动买入确认时，更可能来自一级申购/套利，"
+            "不等于二级市场扫货；评分衡量“疑似国家队 / 宽基异动”，不是官方持仓。",
         ]
         self.lbl_source_callout = QLabel("<br>".join(f"• {x}" for x in lines))
         self.lbl_source_callout.setObjectName("EtfDesc")
@@ -2233,6 +2281,7 @@ class EtfFlowView(QWidget):
                 pool = []
         sig: list[float] = []
         for fn in ("etf_flow_pool.json", "etf_flow_sources.json", "etf_flow_quotes.json",
+                   "etf_flow_quotes_history.json", "etf_flow_moneyflow.json",
                    "etf_flow_round_overrides.json", "etf_flow_trend_groups.json"):
             try:
                 sig.append(float(os.path.getmtime(os.path.join(settings.USER_DATA_DIR, fn))))
@@ -2290,23 +2339,31 @@ class EtfFlowView(QWidget):
                                                as_of_date=self._as_of_date)
         except Exception as exc:  # noqa: BLE001
             meta = {"pool": load_pool(), "overview": {"ok": False, "reason": str(exc)},
-                    "receipts": {}, "history_dates": [], "trading_dates": [],
-                    "calendar_dates": [], "coverage": {},
+                    "receipts": {}, "history_dates": [], "view_dates": [],
+                    "latest_view_date": "", "latest_share_date": "",
+                    "trading_dates": [], "calendar_dates": [], "coverage": {},
                     "structure": {}, "trend": {}}
         self._pool = list(meta.get("pool") or [])
         self._overview = dict(meta.get("overview") or {})
         self._receipts = dict(meta.get("receipts") or {})
         self._history_dates = list(meta.get("history_dates") or [])
+        self._view_dates = list(meta.get("view_dates") or [])
+        self._latest_view_date = str(meta.get("latest_view_date") or "")
+        self._latest_share_date = str(meta.get("latest_share_date") or "")
         self._trading_dates = list(meta.get("trading_dates") or [])
         self._calendar_dates = list(meta.get("calendar_dates") or [])
         self._coverage = dict(meta.get("coverage") or {})
         self._structure = dict(meta.get("structure") or {})
         self._trend = dict(meta.get("trend") or {})
         if self._as_of_date:
-            ov = self._overview
-            if ov.get("ok") and ov.get("target_date"):
-                # 回看日期以实际生效日为准（非交易日/无数据日已向前回退）
-                self._as_of_date = str(ov.get("target_date"))
+            if self._latest_view_date and self._as_of_date >= self._latest_view_date:
+                # 所选日期即最新数据日（如今天）→ 与「回到最新」等价，不进入历史回看
+                self._as_of_date = None
+            else:
+                ov = self._overview
+                if ov.get("ok") and ov.get("target_date"):
+                    # 回看日期以实际生效日为准（无数据日已向前回退到最近可查看日）
+                    self._as_of_date = str(ov.get("target_date"))
         try:
             self._last_refresh_sig = self._data_refresh_signature()
         except Exception:  # noqa: BLE001
@@ -2345,17 +2402,44 @@ class EtfFlowView(QWidget):
         sig = ov.get("signal") or {}
         sm = ov.get("summary") or {}
         target = str(ov.get("target_date") or "")
-        self.chip_date.setText(f"数据截至 {target or '—'}")
+        market = ov.get("market") or {}
+        flow_kind = str(market.get("flow_kind") or "none")
+        is_history = bool(ov.get("is_history"))
+        share_pending = bool(ov.get("share_pending", sm.get("share_pending")))
+        share_partial = bool(ov.get("share_partial", sm.get("share_partial")))
+        share_complete = bool(ov.get("share_complete", sm.get("share_complete")))
+        self.chip_date.setText(f"数据日期 {target or '—'}" + (" · 历史" if is_history else " · 最新"))
+        self.chip_date.setToolTip("所有面板统一按该日期显示；份额未披露/缺失显示待披露或 —，不借用其他日期")
+        core_total_s = int(sm.get("core_total") or 0)
+        if share_pending:
+            self.chip_share.setText("份额 待披露")
+            self.chip_share.setToolTip("交易所通常 T+1 披露；当日暗线（份额/信号）显示待披露")
+        elif share_partial:
+            self.chip_share.setText(f"份额 部分 {sm.get('core_valid', 0)}/{core_total_s}")
+            self.chip_share.setToolTip("部分成分份额已披露；暂不评分，份额合计仅含已有成分")
+        elif share_complete:
+            self.chip_share.setText("份额 已确认")
+            self.chip_share.setToolTip("当日份额已覆盖核心池，暗线评分可用")
+        else:
+            self.chip_share.setText("份额 数据不足")
+            self.chip_share.setToolTip("缺少份额/前一份额，无法计算净申购")
         enabled_n = sum(1 for e in self._pool if e.get("enabled", True))
         cov = sm.get("coverage")
-        core_total = int(sm.get("core_total") or 0)
+        core_total = core_total_s
         core_listed = int(sm.get("core_listed") or core_total)
         core_pool = int(sm.get("core_pool_total") or core_total)
         if core_total:
-            if core_pool and core_listed < core_pool:
+            if share_pending:
+                self.chip_cov.setText(
+                    f"核心 {core_total} 只 · 盘面覆盖 {market.get('core_valid', 0)}/{core_total}")
+                self.chip_cov.setToolTip("份额待披露；明线盘面/量价按同一数据日计算")
+            elif core_pool and core_listed < core_pool:
                 self.chip_cov.setText(
                     f"核心覆盖 {sm.get('core_valid', 0)}/{core_listed} · 当时上市 {core_listed}/{core_pool}")
                 self.chip_cov.setToolTip("历史回看按当时已上市核心成分计算覆盖与评分")
+            elif not share_complete:
+                self.chip_cov.setText(f"份额覆盖 {sm.get('core_valid', 0)}/{core_total} · 未齐")
+                self.chip_cov.setToolTip("份额未齐时暂不评分")
             else:
                 self.chip_cov.setText(f"核心覆盖 {sm.get('core_valid', 0)}/{core_total}")
                 self.chip_cov.setToolTip("")
@@ -2380,6 +2464,8 @@ class EtfFlowView(QWidget):
             "turnover": ("疑似腾挪/做T", t.turnover_soft, t.turnover_border, t.turnover),
             "normal": ("常规申赎", t.normal_soft, t.normal_border, t.normal_flow),
             "neutral": ("中性", t.surface_alt, t.border, t.muted),
+            "pending": ("份额待披露", t.surface_alt, t.border, t.muted),
+            "partial": ("份额未齐", t.warning_soft, t.warning_border, t.warning),
             # v2 兼容
             "entry": ("疑似进场", t.watch_entry_soft, t.watch_entry_border, t.watch_entry),
             "exit": ("疑似离场", t.watch_exit_soft, t.watch_exit_border, t.watch_exit),
@@ -2393,6 +2479,17 @@ class EtfFlowView(QWidget):
             f" color:{qss_color(state_fg)};")
         desc = str(sig.get("desc") or ov.get("reason") or "尚未抓取数据")
         self.lbl_desc.setText(desc)
+        if share_pending:
+            sig_tip = f"数据日 {target} 份额尚未披露（交易所通常 T+1），暂不评分；明线盘面/量价均已按 {target} 对齐"
+        elif share_partial:
+            sig_tip = f"数据日 {target} 份额仅部分披露（{sm.get('core_valid', 0)}/{core_total}），暂不评分"
+        elif share_complete:
+            sig_tip = f"信号统一基于数据日 {target} 的份额与量价（不使用其他日期数据）"
+        else:
+            sig_tip = f"数据日 {target or '—'} 缺少可计算份额净申购的数据"
+        self.lbl_verdict.setToolTip(sig_tip)
+        self.lbl_desc.setToolTip(sig_tip)
+        self.gauge.setToolTip(sig_tip)
         comp = sig.get("components") or {}
         exit_states = {"exit_strong", "exit_watch", "exit", "normal_out"}
         if state in exit_states or (state == "normal" and sig.get("flow_direction") == "out"):
@@ -2409,7 +2506,7 @@ class EtfFlowView(QWidget):
                 ("P", "A 日内振幅", "25%", t.heat),
                 ("C", "Q 主动对冲", "15%", t.accent),
             )
-        elif state == "neutral":
+        elif state in ("neutral", "pending", "partial"):
             comp_specs = (
                 ("V", "V 放量", "30%", t.accent),
                 ("F", "F 当日净申赎", "40%", t.muted),
@@ -2439,64 +2536,160 @@ class EtfFlowView(QWidget):
         self.lbl_cap.setText("提示：" + " / ".join(labels))
         self.lbl_cap.setVisible(bool(labels))
 
-        # 指标卡
+        # 指标卡：全部使用同一数据日 D（summary 已统一按 D 计算，不混日期）
+        items = ov.get("items") or []
+        core_n = core_total or sum(1 for it in items if it.get("group") == "core")
+        short_date = target[5:10] if len(target) >= 10 else (target or "—")
+        if share_pending:
+            meta_txt = f"数据日 {target} · 份额待披露（仅明线盘面/量价）"
+        elif share_partial:
+            meta_txt = f"数据日 {target} · 份额部分披露（暂不评分）"
+        elif is_history:
+            meta_txt = f"数据日 {target} · 历史回看（全部同日期）"
+        else:
+            meta_txt = f"数据日 {target} · 全部同日期对齐"
+        self.lbl_cards_title.setText(f"核心指标 · 数据日 {target or '—'}")
+        self.lbl_cards_meta.setText(meta_txt)
+        show_share_btn = bool(share_pending and self._latest_share_date
+                              and self._latest_share_date != target)
+        self.btn_share_confirmed.setText(
+            f"查看最近份额确认日 {self._latest_share_date} →" if show_share_btn else "")
+        self.btn_share_confirmed.setVisible(show_share_btn)
         total = sm.get("total_amount_yi")
         avg20 = sm.get("avg20_amount_yi")
         ratio = sm.get("volume_ratio")
+        self.card_amount.lbl_hint.setText(f"数据日 {short_date} · 核心 {core_n} 只")
         self.card_amount.set_data(
             _fmt_num(total, 1), "亿",
             f"20 日均 {_fmt_num(avg20, 0)} 亿" if avg20 is not None else "20 日均 —",
             bar_ratio=(min(1.0, (total or 0) / (avg20 * 2)) if avg20 else None),
             color=t.accent)
+        self.card_ratio.lbl_hint.setText(f"数据日 {short_date} · 阈值 1.8×")
         self.card_ratio.set_data(
             f"{ratio:.2f}" if ratio is not None else "—", "×",
             "1.8× 以上为放量门槛",
             bar_ratio=(min(1.0, (ratio or 0) / 3.0) if ratio is not None else None),
             color=(t.heat if (ratio is not None and ratio >= 1.8) else t.accent))
         active = sm.get("active_net_buy_yi")
+        proxy = sm.get("em_main_net_yi")
+        if flow_kind == "em_main_proxy":
+            self.card_active.lbl_title.setText("主力净流入·代理")
+            self.card_active.lbl_hint.setText(f"数据日 {short_date} · 代理口径")
+            card_flow_val = proxy
+            active_foot = "东财超大单+大单 · 订单拆分口径代理，非外盘−内盘"
+        else:
+            self.card_active.lbl_title.setText("主动净买入")
+            self.card_active.lbl_hint.setText(f"数据日 {short_date} · 外盘−内盘")
+            card_flow_val = active
+            if flow_kind == "active":
+                active_foot = "外盘−内盘推算 · 不进主评分"
+            elif share_pending:
+                active_foot = "该日行情快照无外盘/内盘 · 请刷新数据"
+            else:
+                active_foot = "该日无主动净买入/主力资金历史源"
         self.card_active.set_data(
-            _fmt_num(active, 1, signed=True), "亿",
-            "外盘−内盘推算 · 不进主评分",
-            bar_ratio=(min(1.0, abs(active) / 80.0) if active is not None else None),
-            color=(t.positive if (active is not None and active > 0)
-                   else (t.negative if (active is not None and active < 0) else t.muted)),
-            tone=("pos" if (active is not None and active > 0)
-                  else ("neg" if (active is not None and active < 0) else "muted")))
+            _fmt_num(card_flow_val, 1, signed=True), "亿",
+            active_foot,
+            bar_ratio=(min(1.0, abs(card_flow_val) / 80.0) if card_flow_val is not None else None),
+            color=(t.positive if (card_flow_val is not None and card_flow_val > 0)
+                   else (t.negative if (card_flow_val is not None and card_flow_val < 0) else t.muted)),
+            tone=("pos" if (card_flow_val is not None and card_flow_val > 0)
+                  else ("neg" if (card_flow_val is not None and card_flow_val < 0) else "muted")))
         wpct = sm.get("weighted_pct")
+        self.card_pct.lbl_hint.setText(f"数据日 {short_date} · 规模加权")
         self.card_pct.set_data(
             _fmt_pct(wpct, 2) if wpct is not None else "—", "",
-            "按份额 × 收盘价加权",
+            "按最近披露份额 × 当日价格加权",
             bar_ratio=(min(1.0, abs(wpct) / 5.0) if wpct is not None else None),
             color=(t.positive if (wpct is not None and wpct >= 0)
                    else (t.negative if wpct is not None else t.muted)),
             tone=("pos" if (wpct is not None and wpct >= 0)
                   else ("neg" if wpct is not None else "muted")))
 
-        # 双榜
+        # 明暗对照卡（同一数据日）：明线二级盘面 vs 暗线一级申赎 + 自动判读
+        self._render_dual_track(ov, market, target)
+
+        # 三榜（统一数据日 D；标题/口径固定，不随日期切换口径）
+        self.rank_volume.setToolTip(f"数据日 {target or '—'}：成交额 ÷ 前 20 日均额（明线量价）")
+        self.rank_flow.setToolTip(
+            f"数据日 {target or '—'}：份额净申购（Δ份额×净值，暗线）；"
+            "只展示份额口径，不会切换成主动净买入")
+        flow_kind_rank = str(ov.get("rank_flow_kind") or "none")
+        if flow_kind_rank == "share":
+            self.rank_flow.set_header("资金申购排行榜", "份额净申购（亿元）· 正值 = 净申购 · 暗线")
+            flow_empty = "暂无份额净申购数据（先刷新）"
+        elif flow_kind_rank == "share_partial":
+            self.rank_flow.set_header("资金申购排行榜", "份额仅部分披露 · 暂不排名 · 暗线")
+            flow_empty = "份额未齐，暂不计算申购排行"
+        elif flow_kind_rank == "share_pending":
+            self.rank_flow.set_header("资金申购排行榜", "份额待披露（交易所 T+1）· 暗线")
+            flow_empty = "份额待披露，暂无申购排行"
+        else:
+            self.rank_flow.set_header("资金申购排行榜", "份额数据不足 · 暗线")
+            flow_empty = "份额数据不足，暂无申购排行"
+        market_kind = str(ov.get("rank_market_kind") or "none")
+        if market_kind == "active":
+            self.rank_market.setToolTip(
+                f"数据日 {target or '—'}：主动净买入（外盘−内盘推算，明线二级市场买盘）")
+            self.rank_market.set_header("明线资金排行榜", "主动净买入（亿元）· 外盘−内盘")
+            market_empty = "该日暂无主动净买入数据"
+        elif market_kind == "em_main_proxy":
+            self.rank_market.setToolTip(
+                f"数据日 {target or '—'}：东财主力净流入（超大单+大单，订单拆分口径代理，"
+                "不是外盘−内盘；仅当无真实外盘−内盘时作为历史明线代理）")
+            self.rank_market.set_header(
+                "明线资金排行榜", "主力净流入（代理）· 非外盘−内盘")
+            market_empty = "该日暂无主力资金代理数据"
+        else:
+            self.rank_market.setToolTip(
+                f"数据日 {target or '—'}：无主动净买入/主力资金历史源；明线仅展示量价")
+            self.rank_market.set_header(
+                "明线资金排行榜", "无主动净买入/主力资金历史源")
+            market_empty = "该日暂无明线资金排行（仅有量价）"
         self.rank_volume.set_rows(
             ov.get("rank_volume") or [],
             formatter=lambda v: f"{v:.2f}×", hot=1.8,
-            empty_text="暂无放量数据（先刷新）")
+            empty_text=("份额待披露；放量榜需行情/日线成交额（先刷新）"
+                        if share_pending and total is None else "暂无放量数据（先刷新）"))
         self.rank_flow.set_rows(
             ov.get("rank_flow") or [],
             formatter=lambda v: f"{v:+.2f}亿", diverging=True,
-            empty_text="暂无份额净申购数据（先刷新）")
+            empty_text=flow_empty)
+        self.rank_market.set_rows(
+            ov.get("rank_market") or [],
+            formatter=lambda v: f"{v:+.2f}亿", diverging=True,
+            empty_text=market_empty)
 
-        items = ov.get("items") or []
-        # 核心池速览前 6
+        # 核心池速览前 6（同一数据日 D；有成交额/盘面/份额任一即可展示）
         core = [it for it in items if it.get("group") == "core"
-                and it.get("amount_yi") is not None]
+                and (it.get("amount_yi") is not None or it.get("pct") is not None
+                     or it.get("share_date") or it.get("active_net_buy_yi") is not None
+                     or it.get("em_main_net_yi") is not None)]
         core.sort(key=lambda x: x.get("amount_yi") or 0, reverse=True)
         self.snapshot_model.set_items(core[:6])
         core_total = sum(1 for it in items if it.get("group") == "core")
-        self.card_amount.lbl_hint.setText(f"核心 {core_total} 只")
-        self.lbl_snap_meta.setText(f"按成交额前 6 · 共 {core_total} 只核心成分")
+        self.lbl_snap_meta.setText(
+            f"数据日 {target or '—'} · 按成交额前 6 · 共 {core_total} 只核心成分")
         self.snapshot_table._after_reset()
 
         # 明细
         self.detail_model.set_items(items)
         self._refresh_group_labels()
         self._update_detail_count()
+        if share_pending:
+            self.lbl_detail_foot.setText(
+                f"数据日 {target}：份额列显示「待披露」（交易所 T+1）；成交额/放量/涨跌/主动净买入同为 {target}。"
+                "缺失字段显示 —，不补 0。")
+        elif flow_kind == "em_main_proxy":
+            self.lbl_detail_foot.setText(
+                f"数据日 {target} 无外盘−内盘历史快照：主动净买入显示 —；"
+                "「主力净流入·代」列为东财超大单+大单口径代理，非外盘−内盘。")
+        elif is_history:
+            self.lbl_detail_foot.setText(
+                f"历史回看：所有列统一按 {target}；缺失字段显示 —，不补 0。")
+        else:
+            self.lbl_detail_foot.setText(
+                f"所有列统一按数据日 {target or '—'}；缺失字段显示 —，不补 0。")
         self._render_sources(ov)
         self._render_source_coverage()
         notes = ov.get("notes") or []
@@ -2507,6 +2700,127 @@ class EtfFlowView(QWidget):
         self._render_trend()
         if self._cost_loaded:
             self._render_cost()
+
+    def _render_dual_track(self, ov: dict, market: dict, target: str) -> None:
+        """明暗对照卡（同一数据日 D）：左=明线二级盘面，右=暗线一级申赎，底部判读。"""
+        sig = ov.get("signal") or {}
+        sm = ov.get("summary") or {}
+        mk = market or {}
+        d = target or str(mk.get("date") or "")
+        flow_kind = str(mk.get("flow_kind") or "none")
+        flow_val = mk.get("flow_value_yi")
+        share_pending = bool(ov.get("share_pending", sm.get("share_pending")))
+        share_partial = bool(ov.get("share_partial", sm.get("share_partial")))
+        share_complete = bool(ov.get("share_complete", sm.get("share_complete")))
+        # ---- 明线（同一数据日 D）----
+        line_parts: list[str] = []
+        if mk.get("total_amount_yi") is not None:
+            line_parts.append(f"成交额 {mk['total_amount_yi']:.1f} 亿")
+        if mk.get("volume_ratio") is not None:
+            line_parts.append(f"放量 {mk['volume_ratio']:.2f}×")
+        if mk.get("weighted_pct") is not None:
+            line_parts.append(f"加权涨跌 {_fmt_pct(mk['weighted_pct'])}")
+        if mk.get("avg_amplitude_pct") is not None:
+            line_parts.append(f"加权振幅 {mk['avg_amplitude_pct']:.2f}%")
+        light: dict = {
+            "date_text": f"数据日 {d}" if d else "数据日 —",
+            "badge": "", "tone": "muted", "unit": "亿",
+            "value_text": "—", "sub": "", "line": " · ".join(line_parts), "top": "",
+        }
+        rank = mk.get("rank_flow") or []
+        if flow_kind == "active":
+            tone = ("pos" if (flow_val is not None and flow_val > 0)
+                    else ("neg" if (flow_val is not None and flow_val < 0) else "muted"))
+            top = ""
+            if rank:
+                top = "主动净买入前三：" + " · ".join(
+                    f"{r.get('name') or r.get('symbol')} {float(r.get('value') or 0):+.1f}亿"
+                    for r in rank[:3])
+            light.update({
+                "badge": "外盘−内盘",
+                "tone": tone,
+                "value_text": _fmt_num(flow_val, 1, signed=True),
+                "sub": (f"主动净买入（外盘−内盘推算）· 覆盖 "
+                        f"{mk.get('active_net_buy_count', 0)}/{mk.get('core_total', 0)} 只"),
+                "top": top,
+            })
+        elif flow_kind == "em_main_proxy":
+            tone = ("pos" if (flow_val is not None and flow_val > 0)
+                    else ("neg" if (flow_val is not None and flow_val < 0) else "muted"))
+            top = ""
+            if rank:
+                top = "主力净流入(代理)前三：" + " · ".join(
+                    f"{r.get('name') or r.get('symbol')} {float(r.get('value') or 0):+.1f}亿"
+                    for r in rank[:3])
+            light.update({
+                "badge": "主力代理",
+                "tone": tone,
+                "value_text": _fmt_num(flow_val, 1, signed=True),
+                "sub": "主力净流入（东财超大单+大单）· 订单拆分口径代理，非外盘−内盘",
+                "top": top,
+            })
+        else:
+            light.update({
+                "badge": "仅量价",
+                "sub": ("该日行情快照未含外盘/内盘（请刷新数据）"
+                        if share_pending else "该日无主动净买入/主力资金历史源，仅展示量价"),
+            })
+
+        # ---- 暗线（同一数据日 D）----
+        if share_pending:
+            dark = {
+                "date_text": f"数据日 {d}" if d else "数据日 —",
+                "badge": "待披露", "tone": "muted", "unit": "亿",
+                "value_text": "—",
+                "sub": "份额/净值尚未披露（交易所通常 T+1）",
+                "line": "待披露后自动评估信号；不借用前一交易日",
+                "top": "",
+            }
+        elif not share_complete and not share_partial:
+            dark = {
+                "date_text": f"数据日 {d}" if d else "数据日 —",
+                "badge": "数据不足", "tone": "muted", "unit": "亿",
+                "value_text": "—",
+                "sub": "缺少份额/前一份额，无法计算净申购",
+                "line": "暂不评分", "top": "",
+            }
+        else:
+            net = sm.get("net_subscription_yi")
+            ratio = sm.get("net_subscription_ratio")
+            tone_d = ("pos" if (net is not None and net > 0)
+                      else ("neg" if (net is not None and net < 0) else "muted"))
+            sub_parts = ["Δ份额×净值 · 交易所 T+1 披露"]
+            if ratio is not None:
+                sub_parts.append(f"占成交额 {_ratio_pct(ratio)}")
+            line_d: list[str] = []
+            if sm.get("volume_ratio") is not None:
+                line_d.append(f"放量 {sm['volume_ratio']:.2f}×")
+            if sm.get("net_subscription_20d_ratio") is not None:
+                line_d.append(f"20日 {_ratio_pct(sm['net_subscription_20d_ratio'])}")
+            if sm.get("breadth_flow") is not None:
+                line_d.append(f"广度 {sm['breadth_flow'] * 100:.0f}%")
+            if sig.get("verdict"):
+                line_d.append(f"信号：{sig.get('verdict')}")
+            top_d = ""
+            if share_complete:
+                rank_flow = ov.get("rank_flow") or []
+                if rank_flow and str(ov.get("rank_flow_kind") or "") == "share":
+                    top_d = "份额净申购前三：" + " · ".join(
+                        f"{r.get('name') or r.get('symbol')} {float(r.get('value') or 0):+.1f}亿"
+                        for r in rank_flow[:3])
+            dark = {
+                "date_text": f"数据日 {d}" if d else "数据日 —",
+                "badge": ("历史" if ov.get("is_history") else "已确认") if share_complete
+                         else f"部分 {sm.get('core_valid', 0)}/{sm.get('core_total', 0)}",
+                "tone": tone_d,
+                "unit": "亿",
+                "value_text": _fmt_num(net, 1, signed=True),
+                "sub": " · ".join(sub_parts),
+                "line": " · ".join(line_d),
+                "top": top_d,
+            }
+        cross = ov.get("cross") or {"tone": "muted", "title": "明暗对照", "desc": ""}
+        self.dual_track.set_data(light, dark, cross)
 
     def _refresh_group_labels(self) -> None:
         counts = self.detail_model.group_counts()
@@ -2907,26 +3221,40 @@ class EtfFlowView(QWidget):
             else:
                 self._set_tabs_meta("池已更新；新增标的如无缓存请点「刷新数据」")
 
+    def _apply_history_date(self, new_date: str | None,
+                            needs_backfill: bool = False) -> None:
+        """应用历史弹窗选择：最新数据日（含今天）与「回到最新」等价；其余进入历史回看。"""
+        if needs_backfill and new_date:
+            self.start_backfill(new_date)
+            return
+        if not new_date or (self._latest_view_date and new_date >= self._latest_view_date):
+            new_date = None
+        if new_date != self._as_of_date:
+            self._as_of_date = new_date
+            self.refresh_page()
+        self._update_history_button()
+
+    def _goto_last_share_confirmed(self) -> None:
+        if (self._latest_share_date
+                and self._latest_share_date != str(self._overview.get("target_date") or "")):
+            self._apply_history_date(self._latest_share_date)
+
     def open_history_dialog(self) -> None:
         if (self._backfill_worker is not None and self._backfill_worker.isRunning()):
             return
+        dates = sorted(set(self._history_dates)
+                       | ({self._latest_view_date} if self._latest_view_date else set()))
         dlg = HistoryDateDialog(
-            self, self._history_dates, current=self._as_of_date,
+            self, dates, current=self._as_of_date,
             trading_dates=self._trading_dates,
-            calendar_dates=self._calendar_dates)
+            calendar_dates=self._calendar_dates,
+            latest_view_date=self._latest_view_date)
         accepted = dlg.exec()
         if dlg.wants_batch():
             self.open_batch_backfill()
             return
         if accepted:
-            new_date = dlg.selected_date()
-            if dlg.needs_backfill() and new_date:
-                self.start_backfill(new_date)
-                return
-            if new_date != self._as_of_date:
-                self._as_of_date = new_date
-                self.refresh_page()
-            self._update_history_button()
+            self._apply_history_date(dlg.selected_date(), dlg.needs_backfill())
 
     # ---------------- 批量回补历史（区间） ----------------
     def open_batch_backfill(self) -> None:
@@ -3067,7 +3395,10 @@ class EtfFlowView(QWidget):
         self._backfill_prev_date = None
         self._set_history_busy(False)
         if res.get("ok") and target:
-            self._as_of_date = target
+            if self._latest_view_date and target >= self._latest_view_date:
+                self._as_of_date = None
+            else:
+                self._as_of_date = target
             self.refresh_page()
             self._set_tabs_meta(
                 f"已回补历史：{res.get('start_date', '')}~{res.get('end_date', '')} · "

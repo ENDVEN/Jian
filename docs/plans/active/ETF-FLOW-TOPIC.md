@@ -3,12 +3,12 @@ status: active
 topic: 宽基 ETF 份额专题（内部使用 · 布局重构 · 可扩展地基）
 read_when: 要新增/重构“宽基 ETF 份额与资金流”专题，或要接第三方份额/估值数据源时
 skip_if: 只是修现有 ETF 日线下载或组合页 ETF 展示
-verified: 2026-12-16
+verified: 2026-12-22
 ---
 
 # 宽基 ETF 份额专题 · 后续更新计划
 
-> **现状（2026-12-16 核对）**：**M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已实现并提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt（工作区，待实机验收）**；④ 估值量价、⑤ 历史研究已整体移除（后续重新分类再议）；用户已拍板入口/数据口径/评分/默认池/首期范围（§9、§13、§16、§17、§18、§20、§21）；数据源验证 spike 已完成（§12）；实施记录见 §14–§21。
+> **现状（2026-12-22 第二轮核对）**：**M1 + UI 重设计 + 历史回看 B/C + 批量历史回补（方案 B）+ signal_v4 两层评分已实现并提交 2.35；M2 ② 资金走势 / ③ 资金结构已落 Qt；成本跟踪/救市监测/指数估值子分类已上线；概览「明暗双轨」已落工作区（§22）；概览「统一数据日 + 历史明线本地归档/东财代理 + 历史日期导向修复」已落工作区（§23，待实机验收）**；④ 估值量价、⑤ 历史研究已整体移除（后续重新分类再议）；用户已拍板入口/数据口径/评分/默认池/首期范围（§9、§13、§16、§17、§18、§20、§21、§22、§23）；数据源验证 spike 已完成（§12）；实施记录见 §14–§24。
 > **2026-12-16 UI 追加**：用户反馈国家队跟踪子页面设计需重做（仪表重叠/排行榜条弱/顶部交易系统占版面/明细表像 Excel），样式稿见 `design/2.30-etf-flow-ui/`（浅/深色截图 + README）。**用户 2026-12-16 已确认设计语言**：① 放量热区用暖橙；② 概览保留核心池速览前 6 行 + 查看全部链接；③ 页签改为「概览 / 成分明细 / 数据来源」；④ 明细表用 `QTableView + model + delegate` 重做；⑤ 全局深色 S2-3 另立项（`THEME-DARK.md`，排在 DATA-PACK 之后），本期只做 token 层与页面 token 化；⑥ 管理排序移到页签栏右侧（子分类 >1 时显示）。**已按确认样式落地（工作区，待实机验收），见 §15。**
 > 2026-12-16 新增参考站 **stockmap.net「国家队 ETF 跟踪器」** 分析并整合进本计划（见 §11）；用户决定：**入口 = 侧边栏一级「交易系统」→ 子分类「国家队跟踪」（子分类顺序用户可调）**；评分用**自研算法**（参考思路、不照搬）；默认种子池沿用参考站 20 核心 + 4 扩展观察但**可编辑/可添加**；**汇金年报参考份额列删除**（十大持有人不再公布，无意义）；评分有效性回溯**后置**；涨跌配色沿用本软件现有约定。
 > **2026-12-19 成本跟踪扩展立项**：国家队跟踪新增「成本跟踪（测算持仓成本）」页签（页签顺序：概览 / 资金走势 / 成本跟踪 / 资金结构 / 成分明细 / 数据来源）；方案、轮次/成本/置信度口径与样式稿见 [`active/ETF-COST-TRACKING.md`](ETF-COST-TRACKING.md) 与 `design/2.53-etf-cost-tracking/`，本计划的 ETF 份额/历史/评分是它的上游数据基础。
@@ -867,3 +867,168 @@ cum_log_return_t      = ln(close_t / close_start)
 | 页面 | `ui/widgets/etf_flow_specs.py` 启用 trend/structure 并移除 valuation/history；`ui/views/etf_flow.py` 页签顺序 `概览 / 资金走势 / 资金结构 / 成分明细 / 数据来源`；资金结构页（4 摘要卡 + 20 行逐日表：行内条/箭头/红绿强度条/占比高亮胶囊/最新标记）；资金走势页（3 摘要卡 + 归一化分组折线 + 区间 60/120/全部 + 图例点选 + 悬停读数 + 编辑分组入口） |
 | 测试 | unit：`test_trend_groups_default_normalize_and_store`、`test_structure_20d_and_trend_groups`、视图注册表断言更新、刷新元数据断言；ui_smoke：新增 `test_m2_trend_and_structure_tabs`（结构 20 行/历史跟随、走势归一化/区间/图例/悬停/分组弹窗保存与接线、深色重绘），更新页签/跳转索引断言 |
 | 验证（2026-12-16 工作区） | unit **267 / 0** · integration **3 / 0** · ui_smoke **36 / 0** · smoke_boot **8 / 0**；chart / overlay 见收工实测 |
+
+---
+
+## 22. 概览「明暗双轨」：行情日明线 + 份额日暗线（2026-12-22 第一轮工作区，已被 §23 统一数据日取代）
+
+> 用户反馈（2026-12-22）：① 收盘后点「刷新数据」，交易所份额/净值要到当晚或次日早才更新，概览目标日回退到 T-1，而腾讯行情快照已是 T 日，旧逻辑要求「快照日期 == 目标日」才显示主动净买入 ⇒ 收盘看概览主动净买入永远为空；② 回看昨日看到「份额异动」但盘面没有买入痕迹，希望分清「一级申赎（暗线）」与「二级市场买盘（明线）」；③ 参考 stockmap.net 当日即可看到外盘−内盘推算的主动净买入，希望概览统一呈现明暗两条线，无最新数据仍不显示、历史记录另看。
+
+### 22.1 口径与展示
+
+| 项 | 实现 |
+|---|---|
+| 明线 · 二级市场盘面（行情日 Q） | 腾讯行情快照（外盘/内盘/现价/昨收/最高/最低/成交额）+ 同一行情日日线回退；`market` 汇总：主动净买入、成交额、放量（前 20 日均额）、池内加权涨跌（最新份额×现价）、主动净买入榜、覆盖只数 |
+| 暗线 · 一级申赎（份额日 S） | 保持原口径：份额净申购（Δ份额×净值）、放量、20日、广度、持续性、signal_v4 信号；`target_date` 仍按交易所共同可得日 |
+| 日期规则 | 行情日按核心池快照覆盖只数最多、并列取较新日期，严格只取同一交易日快照；最新模式允许 Q == S（同日）或 Q > S（领先份额日，份额待披露）；Q < S 视为过时快照不显示；历史回看仅当 Q == S 才展示，绝不用未来快照 |
+| 概览指标卡 | 优先展示明线（行情日）四指标：合计成交额 / 放量倍数 / 主动净买入 / 池内加权涨跌；无最新行情快照或历史回看时回落份额日（暗线）口径并标注 |
+| 明暗对照卡（新） | 左=明线（行情日主动净买入/成交额/放量/涨跌/前三），右=暗线（份额日净申购/占比/放量/20日/广度/信号/前三），底部「明暗判读」自动生成标题+说明；`warning` 提示日期错位/份额异动/明暗分歧，`positive/negative` 给同日共振，`muted` 给历史回看或无快照 |
+| 份额异动（share_only）说明 | 同日：份额大增未放量且主动净买入 ≤0 → 明确提示「盘面没有主动买入痕迹；更像一级市场申购/套利，不应直接视作二级市场扫货」；主动净买入 >0 → 「盘面有主动买盘配合，仍待放量确认」；日期错位：说明一级申赎不等同于二级市场主动买卖，待份额披露后再确认是否共振 |
+| 明细与口径 | 明细「主动净买入」列优先显示行情日值（`quote_active_net_buy_yi`），`active_net_buy_date` 与 tooltip 标明行情日/份额日；快照表/双榜仍为暗线份额日；`summary.active_net_buy_yi` 保持同日口径（兼容评分与旧断言），新增 `market`/`cross` 与 `summary.quote_*`；页头新增「行情日」chip；页脚/来源口径说明同步更新 |
+
+### 22.2 改动文件
+
+| 文件 | 内容 |
+|---|---|
+| `data/etf_flow_feed.py` | `parse_tencent_quotes` 增补昨收/今开/成交量/涨跌幅/最高/最低/振幅/成交额（字段 35 现价/量/额 或字段 37 万元），缺失字段保持 None 不造数 |
+| `core/etf_flow_metrics.py` | 新增 `_empty_market`/`_empty_cross`/`_compute_market_snapshot`/`_build_cross_view`；`compute_overview` 返回 `market`、`cross`，items 增加 `quote_date`/`quote_active_net_buy_yi`/`quote_price`/`quote_pct`/`quote_amount_yi`/`active_net_buy_date`；notes 改为说明行情日领先/过时/无快照，历史回看不使用未来快照 |
+| `ui/widgets/etf_flow_parts.py` | 新增 token 化 `DualTrackCard`（左明线/右暗线/判读条）与 QSS（`EtfTrack*`/`EtfCross*`），浅/深主题复用现有 token |
+| `ui/widgets/etf_flow_table.py` | 主动净买入列优先 `quote_active_net_buy_yi`（回落同日值），tooltip 注明行情日与份额日 |
+| `ui/views/etf_flow.py` | 页头行情日 chip；指标卡标题/脚注/值按明线/暗线回落；新增明暗对照卡与 `_render_dual_track`；明细脚注与来源口径说明更新；双榜 tooltip 标注暗线份额日；信号 tooltip 标注份额日/行情日关系 |
+| `ui/widgets/etf_flow_specs.py` | 概览规格说明更新为「暗线信号 + 明线四指标 + 明暗对照 + 双榜 + 快照」 |
+| `data/etf_flow_service.py` | 腾讯快照回执备注更新为「仅最新交易日；明线盘面（外盘−内盘/量价），可选确认项」 |
+| `tests/unit/test_etf_flow_metrics.py` | 新增腾讯扩展字段解析、行情日领先+明暗判读+权重/放量断言、share_only 同日负/正主动净买入与领先盘面偏卖、过时快照不显示；历史回看断言 `market.available=False` 与 cross 标题 |
+| `tests/ui_smoke/test_etf_flow_ui.py` | 新增 `test_overview_dual_track_quote_lag_and_share_only`（行情日领先+份额异动+主动净买入可见+明细列显示行情日值+历史回看回退）；既有同日用例补明暗对照断言 |
+
+### 22.3 验证（2026-12-22 工作区）
+
+- 本机真实缓存（2026-12-22 20:18 刷新）：`target_date=2026-12-21`、行情快照 `2026-12-22`，实盘验证 `market.available=True`、核心 20/20 只主动净买入 **+100.98 亿**、成交额 654.71 亿、放量 1.28×、加权涨跌 -1.60%；判读标题「明暗日期错位 · 暗线份额异动（2026-12-21）· 盘面偏主动买入（2026-12-22）」。
+- 验证（2026-12-22 工作区）：unit `test_etf_flow_metrics` **33 / 0**；ui_smoke `test_etf_flow_ui` **16 / 0**；全量 unit **461 / 0**、integration **3 / 0**、ui_smoke 离屏 **100 / 0**；`py scripts/check_docs.py` 全过（MODULE_INDEX 已重生成）。旧两份全量冒烟（chart/overlay）本轮未跑。
+
+---
+
+## 23. 统一数据日 + 历史明线本地归档/代理 + 历史日期导向修复（2026-12-22 第二轮工作区，待实机验收）
+
+> 用户反馈（2026-12-22 第二轮）：① 同一个页面里不要「这个框是昨天的、这个框是今天的」，影响判断；② 历史回看看不到主动净买入和明线，要求从数据源/同花顺 API/东财找数据并本地自算储存，找不到给替代口径；③ 历史回看选今天（12-22）看不了，点「回看并补历史」会自动跳到 12-21，只有「回到最新」才能回到 22 号页面。
+
+### 23.1 数据源调研（2026-12-22 实测，只读）
+
+| 来源 | 实测结论 |
+|---|---|
+| 腾讯行情快照 `qt.gtimg.cn/q=` | 外盘/内盘/现价/昨收/今开/最高最低/振幅/成交额/涨跌 **仅当日**可得；`day/query` 只给近 5 个交易日分时（无外盘内盘）；历史分笔下载返回「暂无数据」 ⇒ **每次刷新按 trade_date 归档本地**，此后历史回看可用真实外盘−内盘 |
+| 同花顺扶摇 API（已配置 Key） | 实测 `/docs` 与 `/llms-full.txt`：`capital-flow`（股票资金快照/历史/分钟）、`etf-net-flow`（宽基 ETF 申购净流入）、`high-frequency`（高频动向/分时）全部标注「仅供同花顺 AI 客户端，暂未开放外部接入」；公开 `prices`/`fund-market` 仅 OHLCV；**全站无外盘/内盘字段** ⇒ 不可用 |
+| 东财历史资金流 `push2his.eastmoney.com/api/qt/stock/fflow/daykline/get` | 24 只 ETF 全部可用（24/24，无错误）；实测返回约 **121 个交易日**（2026-06-29~2026-12-22）；字段：主力净额、超大单/大单/中单/小单净额及占比、收盘、涨跌；**主力=超大单+大单，订单拆分口径，不是外盘−内盘** ⇒ 作为历史明线资金**代理**落本地并显式标注 |
+| 新浪资金流 `MoneyFlow.ssl_qsfx_zjlrqs` | ETF 可用，约 461 个交易日（2025-01-27~2026-12-22），同为订单拆分口径；本轮不接，保留后续扩长历史选项（避免与东财代理混口径） |
+| 日线 OHLCV（本地全历史） | 本地自算明线量价：成交额、放量（前 20 日均额）、涨跌、振幅、加权涨跌、主动净买入/代理榜；覆盖全部历史日期，不依赖外盘内盘 |
+
+> 结论：**主动净买入（外盘−内盘）没有公开历史接口**。方案 = ① 腾讯快照按日归档（真实口径，自升级起逐日积累）；② 东财主力资金近约 120 交易日代理（明确标注非外盘−内盘）；③ 更早日期用本地日线自算量价作为明线；三者都按同一数据日 D 展示、不冒充、不混日期。
+
+### 23.2 口径与页面规则
+
+| 项 | 实现 |
+|---|---|
+| 统一数据日 D | 概览所有面板（Hero/四指标卡/双轨对照/双榜/快照/明细/备注）全部按同一个 D 计算；`target_date = view_date = D`；D=最新可查看日（日线/份额/行情快照任一有数据，今天份额未披露仍可看今天）；历史所选日按 `available_view_dates` 只向前回退到最近可查看日，**不因份额滞后跳到前一交易日** |
+| 份额待披露/未齐 | 份额未披露（D 无份额且 D 晚于最近份额确认日）→ 暗线显示「待披露」，信号 `state=pending`/「份额待披露」；部分成分有份额（0<覆盖<90%）→ `state=partial`/「份额未齐 · 暂不评分」，份额合计仅含已有成分；均不借用前一日份额/评分 |
+| 同日量价合并 | 同一 D 内以日线为底、当日行情快照优先补价格/涨跌/成交额/主动净买入/振幅；历史日优先本地行情快照归档（外盘−内盘），无归档用东财主力净流入代理，再无则仅量价 |
+| 明线资金优先级 | ① 外盘−内盘（快照/本地归档，标签「主动净买入」）；② 东财主力净流入（卡片标题「主力净流入·代理」、双轨徽标「主力代理」、明细列「主力净流入·代(亿)」，均注明非外盘−内盘）；③ 仅量价（注明无历史源，不猜、不补 0） |
+| 三榜固定口径（2026-12-22 第二轮反馈后调整） | 放量排行榜：始终按 D（成交额÷前 20 日均额，量价）；**资金申购排行榜**（原「资金流向排行榜」改名）：始终是暗线份额净申购，份额待披露/未齐时为空并注明，**绝不切换成主动净买入**；**明线资金排行榜**（独立第三榜）：同一 D 的主动净买入（外盘−内盘），历史日无外盘−内盘时用东财主力净流入代理并在标题/meta 标注「代理·非外盘−内盘」，都无则空并注明仅量价。核心字段：`rank_flow`（暗线份额）、`rank_market`（明线资金）、`rank_flow_kind`（share/share_partial/share_pending/none）、`rank_market_kind`（active/em_main_proxy/none） |
+| 加权涨跌 | 权重 = 最近已披露份额 × D 价格（D 有份额用 D，否则用 D 之前最近一份；仅作权重，不把前一日份额展示为 D 份额） |
+| 历史日期导向 | 历史弹窗 `latest_view_date`（含今天）可直接查看（按钮「查看最新」、不需回补、不向前跳）；「回到最新」与选择最新数据日等价；`_apply_history_date` 对 `>= latest_view_date` 一律回最新视图；`refresh_page` 若 `_as_of_date >= latest_view_date` 自动归一为最新；待披露日卡片头提供「查看最近份额确认日 →」一键进入最近份额确认日（该日同样全部同日期对齐） |
+| 明细 | 新增「主力净流入·代(亿)」列（东财代理）；份额/份额净申购在待披露日显示「待披露」；分组汇总行待披露时显示「份额待披露」；tooltip 标注数据日与口径 |
+
+### 23.3 改动文件
+
+| 文件 | 内容 |
+|---|---|
+| `data/etf_flow_feed.py` | 新增 `parse_eastmoney_fflow`（解析 fflow daykline 字段，金额转亿元）与 `fetch_eastmoney_fflow`（并发 4、取消/重试、返回 `({code:{date:rec}}, errors)`） |
+| `data/etf_flow_store.py` | 新增 `etf_flow_quotes_history.json`（`load_quote_history`/`append_quotes_history` 按 trade_date 合并归档，保留旧日期）与 `etf_flow_moneyflow.json`（`load_moneyflow_history`/`merge_moneyflow_history` 按代码/日期合并）；导出常量 |
+| `data/etf_flow_service.py` | `load_cached_overview`/`load_pool_overview_and_meta` 传入 quote_history/moneyflow；返回 `view_dates`/`latest_view_date`/`latest_share_date`，`trading_dates` 纳入 view dates；`refresh_pool` 新增「6.5 东财历史资金流」步骤（total n+5）、行情快照归档、回执 `eastmoney_fflow`、返回 `moneyflow_ok/merged`；`backfill_history` 同步抓东财资金流并合并（步骤 5 步） |
+| `data/provider_registry.py` | 登记 `eastmoney_fflow`（`etf_flow_moneyflow`）与 tencent_quote 归档说明 |
+| `core/etf_flow_metrics.py` | 重写概览为**统一数据日**：新增 `available_view_dates`、`_pending_signal`；`compute_overview(..., quote_history=, moneyflow=)` 全量按 D 聚合；市场块新增 `flow_kind/flow_value_yi/flow_label/em_*`；`summary` 新增 `share_complete/share_pending/share_partial/flow_kind/em_main_net_yi/...`；`_build_cross_view` 重写为同日明暗判读（待披露/部分/代理/仅量价/共振/分歧/份额异动）；items 新增 `share_pending`/`em_main_net_yi` 等；移除日期错位旧逻辑 |
+| `ui/views/etf_flow.py` | 页头改为「数据日期 D · 最新/历史」+「份额 待披露/部分/已确认/数据不足」；四指标卡统一用 D 的 summary，代理时标题切「主力净流入·代理」；新增待披露日「查看最近份额确认日 →」链接；**三榜固定口径**：放量榜 / 资金申购排行榜（原资金流向排行榜，始终份额净申购）/ 独立明线资金排行榜（主动净买入或东财代理并标注）；双轨卡/快照/明细脚注全部按 D 与口径切换；`_apply_history_date` 统一处理最新数据日/回看；历史弹窗传 `latest_view_date`；`refresh_page` 归一最新日期；签名纳入两个新归档文件 |
+| `ui/dialogs/etf_flow_history.py` | 新增 `latest_view_date`；选择最新数据日（含今天）→ 直接可看（按钮「查看最新」，不标回补、不向前跳）；高亮/范围/说明同步 |
+| `ui/widgets/etf_flow_parts.py` | `RankList` 暴露 `lbl_title/lbl_meta` 并新增 `set_header`（三榜标题/口径设置）；双轨头文案更新为「同一数据日」 |
+| `ui/widgets/etf_flow_table.py` | 明细新增「主力净流入·代(亿)」列与渲染；待披露日「份额」「份额净申购」显示「待披露」；tooltip 注明数据日/代理口径；分组汇总待披露文案 |
+| `tests/unit/test_etf_flow_metrics.py` | 更新/新增：统一行情日份额待披露、部分份额不跳回、share_only 同日/代理/待披露、本地行情快照使历史日显示真实外盘−内盘、跨日期快照不混用、`available_view_dates`、`parse_eastmoney_fflow`、行情/资金流归档合并、刷新写入归档与历史日代理断言 |
+| `tests/ui_smoke/test_etf_flow_ui.py` | 更新同日用例断言；重写 `test_overview_unified_date_pending_then_history_proxy`：最新页全 12-01 对齐+份额待披露+榜单自适应+明细待披露+历史弹窗今天可选+历史日仅量价→东财代理→盘面无主动买入确认+回到最新；新增快捷链接断言 |
+
+### 23.4 真实数据验证（2026-12-22 本机缓存 + 实时抓取，内存计算不落盘）
+
+- 实时腾讯快照 24/24：`trade_date=2026-12-22`；最新页 D=2026-12-22（份额待披露）：成交额 654.71 亿、放量 1.28×、主动净买入 +100.98 亿、加权涨跌 -1.60%；信号「份额待披露」；资金流向榜切换为主动净买入。
+- 东财资金流 24/24 成功（无错误，约 121 交易日）；历史回看 2026-12-21：份额完整（份额异动 +125.9 亿、放量 0.66×、占成交额 +36.9%）；明线无外盘−内盘归档 → 东财主力净流入代理 +2.13 亿（超大单 -13.03、大单 +15.16，非外盘−内盘），判读「份额异动 · 盘面主力资金净流入（代理）为正（仍待放量确认）」，备注注明代理口径；`rank_flow_kind=share`。
+- 验证：unit **465 / 0**、integration **3 / 0**、ui_smoke 离屏 **100 / 0**；`py scripts/check_docs.py` 全过（MODULE_INDEX 已重生成）。旧两份全量冒烟（chart/overlay）本轮未跑。
+
+### 23.5 第三轮微调（榜单口径彻底拆分，2026-12-22）
+
+> 用户反馈：资金流向排行榜在“今天用主动净买入、历史用份额净申购”之间切换同一标题，存在误导；应单独放一个明线排行榜，原榜改名资金申购排行榜。
+
+- 原「资金流向排行榜」改名 **资金申购排行榜**，永远是暗线份额净申购（`rank_flow`），份额待披露/未齐时为空并写明原因，不再切换成主动净买入/代理。
+- 新增独立第三榜 **明线资金排行榜**（`rank_market`，核心字段 `rank_market_kind`）：同一数据日 D 的主动净买入（外盘−内盘）；历史日无真实源时用东财主力净流入代理并在 meta 显示「主力净流入（代理）· 非外盘−内盘」；都没有则空并注明「无主动净买入/主力资金历史源」。
+- 测试断言同步拆分（`rank_flow` 与 `rank_market` 各自口径、待披露为空、历史代理只进明线榜）；全量 unit 465/0、integration 3/0、ui_smoke 100/0 通过。
+
+---
+
+## 24. 数据源缺口与替代口径登记（后续接入必读，2026-12-22）
+
+> 目的：后续任何大模型/开发者在接入数据源或修改「国家队跟踪」时，先读本节，明确**缺什么数据、现在用什么替代、替代口径边界在哪、真实源到位后改哪里**。禁止把代理口径（东财主力资金）当真实外盘−内盘展示或评分；缺数据一律显示 `—`/待披露，不造数。
+
+### 24.1 缺口数据（需要什么）
+
+| 需要的数据 | 粒度 | 用途 | 当前状态 |
+|---|---|---|---|
+| ETF 历史每日「外盘、内盘」（手）或「主动买入额、主动卖出额」 | 交易日 × 代码，全历史 | 历史回看也能看到与最新日同口径的「主动净买入 =（外盘−内盘）×100份×现价」，以及历史日明暗同口径对照 | **无公开历史源** |
+| 可还原主动买卖方向的逐笔/分笔成交明细（或分钟成交带方向） | 交易日 × 代码 × 逐笔（历史） | 由本地按逐笔方向自算每日外盘/内盘并存入本地历史 | **无公开历史源** |
+| 最新交易日快照（外盘/内盘/现价/昨收/成交额/涨跌等） | 当日 × 代码 | 最新页明线四指标、主动净买入榜、双轨明线 | **已有**：腾讯 `qt.gtimg.cn/q=` |
+
+### 24.2 已探测来源与限制（2026-12-22 实测）
+
+| 来源 | 实测结果 | 能否填补缺口 |
+|---|---|---|
+| 腾讯 `qt.gtimg.cn/q=` | 字段 7/8=外盘/内盘（手），3=现价，4=昨收，35/37=成交额，33/34=最高/最低；仅最新交易日 `trade_date` | 只解决最新日；历史不回补 |
+| 腾讯 `web.ifzq.gtimg.cn/appstock/app/day/query` | 仅近 5 个交易日分时（分钟累计量额/价，无外盘内盘字段），且仅分钟级 | 不能还原历史外盘−内盘（可用作逐分钟代理但不采用，避免口径混杂） |
+| 腾讯历史分笔 `stock.gtimg.cn/data/index.php?appn=detail&action=download&c=sh510300&d=YYYYMMDD` | 20261221 等日期返回「暂无数据」 | 不可用 |
+| 同花顺扶摇 API（已配置 Key） | `/docs` 与 `/llms-full.txt` 实测：`/docs/api-reference/capital-flow/`（股票资金快照/历史/分钟）、`/docs/api-reference/etf-net-flow/`（宽基 ETF 申购净流入）、`/docs/api-reference/high-frequency/`（高频动向/分时）均标注「仅供同花顺 AI 客户端使用，暂未开放外部接入」；公开 `prices`/`fund-market` 仅 OHLCV；**全站无外盘/内盘字段** | 不可用；若未来开放 `capital-flow`/`high-frequency` 需重新评估字段是否含主动买/卖或可算 | 
+| 东财历史资金流 `push2his.eastmoney.com/api/qt/stock/fflow/daykline/get` | 24/24 只 ETF 可用；约 **121 个交易日**（实测 2026-06-29~2026-12-22）；字段：主力净额/占比、超大单/大单/中单/小单净额/占比、收盘、涨跌；现金额单位元；**主力=超大单+大单，订单拆分口径，不是外盘−内盘**（实测 12-22 例：外盘−内盘 +100.98 亿 vs 东财主力 -3.76 亿，方向可相反） | 只能作**明线代理**，不能替代真实外盘−内盘；已接入并标注 |
+| 新浪资金流 `vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_zjlrqs?daima=sh510300` | 可用；约 461 个交易日（2025-01-27~2026-12-22）；字段 `netamount/r0_net/...`；同为订单拆分口径（r0+r1+r2+r3=netamount） | 未接入；可作更长代理，但与东财代理口径不同，若要接必须保留「代理」标注并明确来源，不能混算 |
+| 东财/新浪/本地日线 OHLCV | 全历史 | 本地自算明线量价：成交额、放量（前 20 日均额）、涨跌、振幅、加权涨跌、放量榜 | 已作为兜底，全历史可用 |
+
+### 24.3 当前替代方案（已实现，勿重复造）
+
+1. **最新日真实外盘−内盘 + 本地按日归档**
+   - 抓取：`data/etf_flow_feed.py::fetch_tencent_quotes` → `parse_tencent_quotes`（解析 `active_net_buy_yi`/`amount_yi`/`pct`/`amplitude_pct` 等）。
+   - 归档：每次 `refresh_pool` 调 `data/etf_flow_store.py::append_quotes_history`，写入 `~/.jian_data/etf_flow_quotes_history.json`（结构 `{"version":1,"dates":{"YYYY-MM-DD":{"code":{trade_date,price,pct,amount_yi,active_net_buy_yi,outer,inner,...}}}}`；按 trade_date 合并，同日覆盖、旧日期保留）。
+   - 读取：`load_quote_history()` → `load_cached_overview`/`load_pool_overview_and_meta` 传入 `compute_overview(..., quote_history=...)`。
+   - 效果：升级后每日刷新一次即积累真实历史外盘−内盘；历史回看该日 `flow_kind="active"`，卡片/双轨/明细/明线资金榜全部是真实口径。
+2. **历史日代理：东财主力资金（明确标注，不冒充）**
+   - 抓取/解析：`fetch_eastmoney_fflow` / `parse_eastmoney_fflow`（`data/etf_flow_feed.py`），每次刷新及历史回补合并到 `~/.jian_data/etf_flow_moneyflow.json`（`merge_moneyflow_history`，结构 `{"version":1,"source":"eastmoney_fflow","codes":{"code":{"YYYY-MM-DD":{main_net_yi,super_large_net_yi,large_net_yi,medium_net_yi,small_net_yi,main_ratio,close,pct}}}}`）。
+   - 计算：`compute_overview(..., moneyflow=...)` 中仅当某数据日**没有**真实外盘−内盘且代理覆盖核心池 ≥50% 时，`flow_kind="em_main_proxy"`、`flow_value_yi=em_main_total`；`summary.em_main_net_yi`、`market.em_*`、`items[].em_main_net_yi` 保留明细。
+   - 展示边界（所有位置都必须带「代理/非外盘−内盘」）：
+     - 四指标卡：`card_active` 标题变为「主力净流入·代理」，foot 注明「东财超大单+大单 · 订单拆分口径代理，非外盘−内盘」。
+     - 双轨明线：徽标「主力代理」，sub 注明非外盘−内盘。
+     - 明线资金排行榜：meta「主力净流入（代理·亿元）· 东财超大单+大单 · 非外盘−内盘」。
+     - 明细：新增独立列「主力净流入·代(亿)」；**「主动净买入(亿)」列只放真实外盘−内盘**（无则 `—`），不拿代理填主动列。
+     - 判读 `_build_cross_view`：标题/描述明确「（代理）」并说明订单拆分口径。
+     - 备注/来源页/日历等文案同步。
+   - 资金申购排行榜（暗线份额净申购）**绝不使用代理/主动净买入填充**，始终独立。
+3. **更早历史：仅量价**
+   - 无真实外盘−内盘、无东财代理的日期：`flow_kind="none"`、资金/主动净买入相关显示 `—`，只展示本地日线自算的成交额/放量/涨跌/振幅/加权涨跌/放量榜/明细量价列，并在 notes/判读/明线资金榜 meta 写明「无主动净买入/主力资金历史源，仅展示量价」。
+4. **日期对齐铁律（改代码不得破坏）**
+   - 所有面板统一按 `compute_overview` 的 `view_date = target_date = D` 对齐；份额未披露/未齐显示待披露/未齐并暂不评分，不借前一日份额/信号；历史回看只向前回退到最近可查看日（`available_view_dates`），不因份额 T+1 跳回前一交易日；未披露的“今天”也可选择查看。历史弹窗 `latest_view_date` 可直接查看，不触发回补/跳回。
+
+### 24.4 后续接入真实历史数据源的改造清单（给后续大模型）
+
+1. **落库/接口**：新增解析/抓取函数（放 `data/etf_flow_feed.py`），把外部数据整理为 `{date: {code: {trade_date, price, pct, amount_yi, active_net_buy_yi, outer, inner, ...}}}` 或最小字段 `active_net_buy_yi`；若源是逐笔/分钟，需在本地按统一规则（外盘=主动买成交量、内盘=主动卖成交量；说明算法并单测）自算后按日存。存储优先复用 `etf_flow_quotes_history.json`（`append_quotes_history`/`load_quote_history`）或按仓库 A 层数据湖契约新增分区（需同步 `data/contracts.py`、`data/lake_schema.py`、`data/provider_registry.py`、`data/market_db.py` 与测试），禁止写临时文件不落盘。
+2. **调度与回补**：在 `data/etf_flow_service.py::refresh_pool` / `backfill_history`（必要时 `backfill_range`）加抓取/回补步骤、回执 `_receipt`、错误汇总；取消/进度回调要支持；不改变现有「原子写」。
+3. **计算优先级**：在 `core/etf_flow_metrics.py::compute_overview` 中把真实历史源作为 `active_net` 的可用来源之一（当前顺序：当日腾讯快照 > 本地 `quote_history` > 新真实历史源；只有这些都缺时才回退 `moneyflow` 代理 > 量价）。真实值就绪时 `flow_kind="active"`，`summary.active_net_buy_yi` / `items[].active_net_buy_yi` / `market.rank_flow` / `rank_market` 均走真实值；`em_main_net_yi` 仅保留为备用/代理，不得混入同字段。
+4. **UI 文案**：真实源覆盖的日期不再显示「代理」；仅缺失日期回退代理/量价。同步检查：`ui/views/etf_flow.py`（`card_active`/双轨/三榜/明细脚注/来源 callout）、`ui/widgets/etf_flow_table.py`（`active` 与 `em_main` 列）、`ui/widgets/etf_flow_parts.py`、`ui/widgets/etf_flow_specs.py`、`data/etf_flow_service.py` 回执备注、`data/provider_registry.py`。
+5. **测试（改口径必须补断言）**：`tests/unit/test_etf_flow_metrics.py` 中 `test_unified_quote_day_with_pending_shares`、`test_quote_history_enables_exact_active_on_history_date`、`test_share_only_cross_view_exact_proxy_and_pending`、`test_partial_share_on_latest_date_visible`、`test_stale_quote_from_other_date_not_mixed`、`test_quote_history_and_moneyflow_store`、`test_parse_eastmoney_fflow`、`test_overview_metrics_and_rankings`；`tests/ui_smoke/test_etf_flow_ui.py` 中 `test_overview_renders_...`、`test_overview_unified_date_pending_then_history_proxy`、`test_history_dialog_and_history_mode`；再加新源解析/自算/回补/历史回看断言；跑 unit/integration/ui_smoke + `check_docs.py` + `gen_codemap.py`。
+6. **文档更新**：在本节把新来源的接口、字段、覆盖范围、口径、限制写清；把「已解决/仍缺失」状态标明，不删除历史限制记录；同步 `plans/README.md`、`STATUS.md`、`provider_registry.py` 与来源页口径说明。
+
+### 24.5 关键文件与字段索引（快速定位）
+
+- 抓取/解析：`data/etf_flow_feed.py`（`parse_tencent_quotes`、`fetch_tencent_quotes`、`parse_eastmoney_fflow`、`fetch_eastmoney_fflow`）
+- 本地存储：`data/etf_flow_store.py`（`QUOTE_HISTORY_FILE`/`MONEYFLOW_FILE`、`append_quotes_history`、`load_quote_history`、`merge_moneyflow_history`、`load_moneyflow_history`）
+- 编排：`data/etf_flow_service.py`（`load_cached_overview`、`load_pool_overview_and_meta`、`refresh_pool`、`backfill_history`）
+- 计算：`core/etf_flow_metrics.py`（`compute_overview` 的参数 `quotes` / `quote_history` / `moneyflow`，输出 `market.{flow_kind,flow_value_yi,em_main_net_yi,...}`、`summary.{flow_kind,em_main_net_yi,...}`、`rank_flow` / `rank_market`、`cross`）
+- 页面：`ui/views/etf_flow.py`（`_render`、`_render_dual_track`、`_render_sources`）、`ui/widgets/etf_flow_table.py`（`DETAIL_COLUMNS` 含 `active` 与 `em_main`）、`ui/dialogs/etf_flow_history.py`
+- 口径文档：`docs/plans/active/ETF-FLOW-TOPIC.md` §22–§24、`docs/STATUS.md`。
